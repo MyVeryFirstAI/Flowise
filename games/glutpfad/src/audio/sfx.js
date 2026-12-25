@@ -944,10 +944,20 @@ export function createSfx(K, out, reverbIn) {
     }
   }
 
+  /** Voices currently sounding (voices that are being faded out after a steal do not count). */
+  function liveVoices() {
+    let n = 0;
+    for (let i = 0; i < voices.length; i++) if (voices[i].prio < 3) n++;
+    return n;
+  }
+
+  /** Fade out the oldest voice of the lowest priority still sounding (already stolen voices have prio 3). */
   function steal(now) {
     let idx = -1;
     for (let i = 0; i < voices.length; i++) {
-      if (voices[i].prio < 2 && (idx < 0 || voices[i].start < voices[idx].start)) idx = i;
+      const v = voices[i];
+      if (v.prio > 2) continue;
+      if (idx < 0 || v.prio < voices[idx].prio || (v.prio === voices[idx].prio && v.start < voices[idx].start)) idx = i;
     }
     if (idx < 0) return false;
     const v = voices[idx];
@@ -971,8 +981,9 @@ export function createSfx(K, out, reverbIn) {
     const t = o?.time ?? now + 0.008;
     const [vol, vary, rev, prio, gap] = mix;
     if (t - (lastPlayed.get(name) ?? -10) < gap) return false;
-    if (voices.length >= SOFT_VOICES && prio === 0) return false;
-    if (voices.length >= MAX_VOICES && (prio < 2 || !steal(now))) return false;
+    const live = liveVoices();
+    if (live >= SOFT_VOICES && prio === 0) return false;
+    if (live >= MAX_VOICES && (prio < 2 || !steal(now))) return false;
     lastPlayed.set(name, t);
 
     const gain = K.gain(vol * (o?.vol ?? 1));
@@ -991,6 +1002,6 @@ export function createSfx(K, out, reverbIn) {
   return {
     play, sweep,
     has: (name) => !!S[name],
-    get active() { return voices.length; },
+    get active() { return liveVoices(); },
   };
 }

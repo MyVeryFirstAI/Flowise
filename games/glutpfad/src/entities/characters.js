@@ -3,7 +3,7 @@
 // weapons and gear are embedded into that mesh.
 import * as THREE from '../three.js';
 import { buildHumanoidBlueprint, Rig } from './rig.js';
-import { Animator } from './anim.js';
+import { Animator, solveArm } from './anim.js';
 import { weaponAttachment } from './weapons.js';
 import { smoothstep } from '../core/util.js';
 
@@ -90,20 +90,16 @@ export function buildHumanoid(spec, opts = {}) {
   if (spec.glow != null) rig.setGlow(spec.glow);
 
   if (bow) {
-    // The string follows the drawing hand while the bow is drawn (uses last frame's matrices).
-    const ctrl = bow.control, hand = rig.sockets.handR, nock = new THREE.Vector3();
+    // While the bow is drawn the string hand is locked onto the nock (arm IK), so string, arrow and hand always agree.
+    const ctrl = bow.control, nock = rig.sockets.nock;
     anim.addHook((a) => {
-      const d = a.draw;
-      if (d > 0.02 && !bow.stowed) {
-        _v.setFromMatrixPosition(hand.matrixWorld);
-        bow.bone.worldToLocal(_v);
-        ctrl.setDraw(d);
-        nock.copy(bow.bone.children.includes(ctrl.stringBone) ? ctrl.stringBone.position : _v);
-        ctrl.setDraw(d, nock.lerp(_v, smoothstep(0.2, 0.7, d)));
-      } else ctrl.setDraw(0);
-      ctrl.setArrow(d > 0.04);
+      const d = bow.stowed || !bow.visible ? 0 : a.draw;
+      ctrl.setDraw(d);
+      ctrl.setArrow(d > 0.03);
+      if (d <= 0.02) return;
+      nock.updateWorldMatrix(true, false);
+      solveArm(rig, 'R', _v.setFromMatrixPosition(nock.matrixWorld), smoothstep(0.03, 0.4, d));
     });
-    ctrl.stringBone = rig.bones[bow.def.subBones.string];
   }
 
   const character = {
@@ -143,11 +139,11 @@ export function disposeCharacterCache() {
 /** Sylwen Nachtlaub – elven ranger: dark green hooded cloak, leather armour, silver-blonde braid, longbow, quiver. */
 export const SPEC_ELF = {
   id: 'elf', height: 1.85, legRatio: 0.53, shoulderWidth: 0.37, bulk: 0.86, headScale: 0.97, neck: 1.25, armScale: 1.03, bust: 0.5, footScale: 0.92,
-  colors: { skin: 0xd9b89e, hair: 0xd8d0b0, eye: 0x2f4a34, torso: 0x4b3927, sleeve: 0x2c3a2a, legs: 0x26261f, boots: 0x33261a, belt: 0x241a12,
-    cloak: 0x1d3023, lining: 0x121c15, trim: 0xb7a468, metal: 0x8c8f8a, accent: 0x5a6b3a },
-  face: { jaw: 0.9, nose: 0.8, ears: 'long', earSize: 1.0, brow: -0.06, browSize: 0.85, eyeSize: 1.08, eyeColor: 0x3f6a48 },
-  hair: { style: 'braid', length: 0.42, beads: 9, volume: 1.0, tie: 0x5a6b3a },
-  outfit: [['boots', { height: 0.86, cuff: 0x4a3826 }], ['skirt', { length: 0.3, color: 0x4b3927, mat: 'leather', flare: 0.28, trim: 0x2a2015 }],
+  colors: { skin: 0xd8bfae, hair: 0xd8d0b0, eye: 0x1c2a20, torso: 0x5a4430, sleeve: 0x36473a, legs: 0x2e2e26, boots: 0x3c2c1e, belt: 0x2a1e14,
+    cloak: 0x2a4634, lining: 0x16241b, trim: 0xb7a468, metal: 0x8c8f8a, accent: 0x5a6b3a },
+  face: { jaw: 0.84, nose: 0.75, ears: 'long', earSize: 1.0, brow: 0.0, browSize: 0.8, eyeSize: 1.16, lips: 0x9c5548 },
+  hair: { style: 'braid', side: 'R', beads: 10, volume: 1.15, fringe: true, tie: 0x5a6b3a },
+  outfit: [['boots', { height: 0.86, cuff: 0x4a3826 }], ['skirt', { length: 0.3, color: 0x5a4430, mat: 'leather', flare: 0.28, trim: 0x2f2318 }],
     ['belt', { buckleColor: 0xb7a468 }], ['pouch', { side: 'L' }], ['strap', { side: 'R' }],
     ['bracers', { mat: 'leather', color: 0x3c2c1c }], ['cloak', { length: 0.66, clasp: 0xb7a468 }], ['hood', { up: false }],
     ['quiver', { at: 'hip', fletch: 0xd9d2bf }]],
@@ -159,7 +155,7 @@ export const SPEC_ELF = {
 export const SPEC_DWARF = {
   id: 'dwarf', height: 1.35, legRatio: 0.41, shoulderWidth: 0.56, bulk: 1.5, headScale: 1.14, neck: 0.5, armScale: 1.12, belly: 0.25, bust: 0.35,
   handScale: 1.12, footScale: 1.18,
-  colors: { skin: 0xcf9676, hair: 0xb4551f, eye: 0x2a2018, torso: 0x70747c, sleeve: 0x666a72, legs: 0x392e27, boots: 0x281e17, belt: 0x3a2618,
+  colors: { skin: 0xcfa088, hair: 0xb4551f, eye: 0x1c1410, torso: 0x70747c, sleeve: 0x666a72, legs: 0x392e27, boots: 0x281e17, belt: 0x3a2618,
     metal: 0x8b8e96, trim: 0xb8862f, cloak: 0x4a3524, glow: 0x6ccfff, accent: 0x7a2e22 },
   mats: { torso: 'mail', sleeve: 'mail' },
   face: { width: 1.08, jaw: 1.14, nose: 1.3, cheeks: 0.5, browSize: 1.15, brow: 0.02, eyeSize: 1.05 },
@@ -175,25 +171,26 @@ export const SPEC_DWARF = {
 
 /** Kael Rabenmark – human blade mage: dark blue-grey coat, light plates, long sword, glowing rune glove on the off hand. */
 export const SPEC_HUMAN = {
-  id: 'human', height: 1.8, legRatio: 0.5, shoulderWidth: 0.44, bulk: 1.0, neck: 1,
-  colors: { skin: 0xbd8e6c, hair: 0x1c1816, eye: 0x1a1612, torso: 0x2e3947, sleeve: 0x2e3947, legs: 0x22242a, boots: 0x1c1815, belt: 0x241c16,
-    metal: 0x7d848e, trim: 0x9a8a5c, cloak: 0x2e3947, glow: 0xff8c32, glove: 0x1a181e, accent: 0x6a2a24 },
+  id: 'human', height: 1.8, legRatio: 0.5, shoulderWidth: 0.47, bulk: 1.08, neck: 1,
+  colors: { skin: 0xc09a80, hair: 0x221c18, eye: 0x14100c, torso: 0x3f5068, sleeve: 0x3f5068, legs: 0x2a2d35, boots: 0x241e1a, belt: 0x2a2018,
+    metal: 0x8b929c, trim: 0x9a8a5c, cloak: 0x3f5068, glow: 0xff8c32, glove: 0x1a181e, accent: 0x6a2a24 },
   face: { jaw: 1.06, nose: 1.0, brow: 0.06 },
-  hair: { style: 'short', volume: 1 },
+  hair: { style: 'short', volume: 1, fringe: true },
   beard: { style: 'stubble' },
   hands: 'gloveL',
-  outfit: [['boots', { height: 0.78 }], ['greaves', { knee: true }], ['skirt', { length: 0.52, split: 'front', flare: 0.3, trim: 0x1c232d, top: null }],
-    ['belt', {}], ['pouch', { side: 'R' }], ['breastplate', { color: 0x717882 }], ['pauldrons', { side: 'R', style: 'layered', size: 1.0 }],
-    ['bracers', { side: 'R' }], ['runeGlove', { side: 'L' }], ['collar', { fur: false, color: 0x26303c, size: 0.9 }], ['scarf', { color: 0x6a2a24, tail: false, size: 0.8 }]],
+  outfit: [['boots', { height: 0.78 }], ['greaves', { knee: true }], ['skirt', { length: 0.46, split: 'front', flare: 0.2, trim: 0x26303e }],
+    ['belt', {}], ['pouch', { side: 'R' }], ['breastplate', { color: 0x7c848f, trim: 0x9a8a5c, high: 0.62 }], ['pauldrons', { side: 'R', style: 'layered', size: 1.0 }],
+    ['bracers', { side: 'R' }], ['runeGlove', { side: 'L' }], ['collar', { fur: false, color: 0x33415a, size: 0.9 }], ['strap', { side: 'L', color: 0x2a2018 }],
+    ['cloak', { length: 0.5, color: 0x2f3c4e, mantle: false, width: 0.82, bones: 2 }]],
   weapons: [{ id: 'sword', slot: 'handR', opts: { length: 0.9 } }],
   dodge: 'roll',
 };
 
 /** Milo Distelkamm – halfling lamp-warden's apprentice: curly brown hair, mustard waistcoat, patched cloak, bare feet, lantern. */
 export const SPEC_HALFLING = {
-  id: 'halfling', height: 1.05, legRatio: 0.42, shoulderWidth: 0.31, bulk: 1.12, headScale: 1.22, neck: 0.6, belly: 0.75, footScale: 1.5, handScale: 1.05,
+  id: 'halfling', height: 1.05, legRatio: 0.4, shoulderWidth: 0.32, bulk: 1.2, headScale: 1.22, neck: 0.6, belly: 0.75, footScale: 1.5, handScale: 1.05,
   feet: 'bare', legwear: 'short', lantern: 'handL',
-  colors: { skin: 0xdcaa86, hair: 0x5b3a22, eye: 0x2a1c12, torso: 0xd5c6a4, sleeve: 0xd5c6a4, legs: 0x4a3626, belt: 0x4a3420, trim: 0xb8923a,
+  colors: { skin: 0xdbb298, hair: 0x5b3a22, eye: 0x1c120c, torso: 0xd5c6a4, sleeve: 0xd5c6a4, legs: 0x4a3626, belt: 0x4a3420, trim: 0xb8923a,
     cloak: 0x47583a, lining: 0x2a3524, accent: 0xc2952c, glow: 0xffb054 },
   face: { width: 1.08, jaw: 0.94, nose: 1.1, cheeks: 1, eyeSize: 1.3, brow: -0.24, browSize: 0.9 },
   hair: { style: 'curly', volume: 1.05, count: 24 },

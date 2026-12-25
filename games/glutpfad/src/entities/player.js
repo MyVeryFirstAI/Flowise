@@ -17,6 +17,8 @@ const POTION_HEAL = 0.45;       // fraction of max hp per potion
 const POTION_COOLDOWN = 1.5;
 const STAMINA_DELAY = 0.7;      // s after spending stamina before it regenerates
 const LOCK_RANGE = 24;
+const GUARD_RANGE = 7;           // a raised guard turns toward threats within this distance
+const LOCK_STRAFE_RANGE = 12;   // within this distance a locked-on hero keeps facing the target
 const MELEE_CONE = 1.4;         // half angle (rad) of the melee aim assist
 const RANGED_CONE = 1.25;
 const FAIL_DELAY = 1.6;         // s between death and the game-over screen
@@ -55,7 +57,7 @@ export class Player extends Actor {
     /** Current committed action or null: light | heavy | draw | shot | cast | dodge | interact | revive. */
     this.act = null;
     this.aim = { target: null, x: 0, y: 0, z: 0, yaw: 0 };
-    this.buffer = { action: null, t: 0 };
+    this.buffer = { action: null, t: 0, draw: false };
     this.comboIndex = 0; this.comboTimer = 0;
     this.attackDown = false; this.attackHeldT = 0; this.heavyUsed = false; this.heavyQueued = 0;
     this.wantBlock = false; this.guard = false; this.guardDownT = 1;
@@ -69,6 +71,7 @@ export class Player extends Actor {
     this.lockTarget = null; this.softTarget = null; this._softT = 0;
     /** Nearest thing the interact button would use: InteractiveObject, NPC or downed Milo. */
     this.interactTarget = null;
+    /** 0..1 while Milo is being helped up (the HUD shows it). */
     this.reviveProgress = 0;
     this._reviveT = 0; this._scanT = 0; this._prompt = null;
 
@@ -79,7 +82,7 @@ export class Player extends Actor {
     this._secondWindUsed = false;
     this._deathT = 0; this._failed = false;
     this._clip = null; this._blockHitT = 0;
-    this._clock = 0; this._softStamp = -1; this._forceDraw = false;
+    this._clock = 0; this._softStamp = -1;
 
     this.applyStats(true);
   }
@@ -135,12 +138,18 @@ export class Player extends Actor {
     return this.muzzle(out);
   }
 
+  /** Show/hide a weapon embedded in the hero's model (no-op when the model has no such weapon). */
+  showWeapon(name, visible) {
+    if (this.visual?.weapons?.[name]) this.visual.setWeaponVisible?.(name, visible);
+  }
+
   /** Enchant the weapon with fire (Flammenklinge). */
   setFlameBlade(dur, bonus) {
     const f = this.flame;
     f.t = dur; f.bonus = bonus;
     f.trail?.stop?.();
-    f.trail = this.sockets?.handR ? G.fx?.trail?.(this.sockets.handR, { color: 0xff7a2a, width: 0.5, life: 0.35 }) ?? null : null;
+    const tip = this.sockets?.weaponTip ?? this.sockets?.handR;
+    f.trail = tip ? G.fx?.trail?.(tip, { color: 0xff7a2a, width: 0.5, life: 0.35 }) ?? null : null;
   }
 
   // ───────────────────────────── frame ─────────────────────────────
@@ -157,7 +166,8 @@ export class Player extends Actor {
     this.runtime.update(dt);
     if (!this.canAct) {
       this._cancelAct();
-      this.buffer.action = null; this.heavyQueued = 0; this.attackDown = false;
+      this.buffer.action = null; this.heavyQueued = 0;
+      this.attackHeldT = 0; this.heavyUsed = false;       // a hold that survives the stun starts charging anew
       this._setGuard(false);
       this.wish.mag = 0;
     } else {
@@ -239,7 +249,7 @@ export class Player extends Actor {
         if (!this.heavyUsed && this.attackHeldT >= HEAVY_HOLD) {
           this.heavyUsed = true;
           if (this.classDef.heavy) this.heavyQueued = 0.45;
-          else if (this.act?.type !== 'draw') { this._forceDraw = true; this._buffer('attack'); }   // bow: a hold always draws
+          else if (this.act?.type !== 'draw') this._buffer('attack', true);
         }
       } else this.attackDown = false;
     }
@@ -252,7 +262,8 @@ export class Player extends Actor {
     if (this.act?.type === 'draw' || this.act?.type === 'revive') this._cancelAct();
   }
 
-  _buffer(action) { this.buffer.action = action; this.buffer.t = BUFFER_TIME; }
+  // Remember a press for a moment; `draw` marks a held bow attack that must draw even with an enemy adjacent.
+  _buffer(action, draw = false) { this.buffer.action = action; this.buffer.t = BUFFER_TIME; this.buffer.draw = draw; }
 
   _consumeBuffer() {
     if (this.heavyQueued > 0 && this._canInterruptForAttack()) {
@@ -285,9 +296,8 @@ export class Player extends Actor {
     if (a && !this._canInterruptForAttack()) return false;
     if (basic.type === 'bow') {
       const dg = basic.dagger;
-      const close = !this.aiming && !this._forceDraw && G.combat?.nearestHostile(this, dg.trigger + this.radius);
-      this._forceDraw = false;
-      if (close) { this.softTarget = close; this._softT = 2.5; this._startLight(dg, 0); } else this._startDraw();
+      const close = !this.aiming && !this.buffer.draw && G.combat?.nearestHostile(this, dg.trigger + this.radius);
+      if (close) { this.softTarget = close; this._softT = 2.5; this._startLight(dg, 0); this.showWeapon('dagger', true); } else this._startDraw();
       return true;
     }
     const combo = basic.combo;
@@ -300,7 +310,24 @@ export class Player extends Actor {
     return true;
   }
 
+  /**
+   * Play a one-shot clip. With `at` (seconds) the clip is sped up or slowed down so that its mark (default the 'hit'
+   * mark) lands exactly at that time; without, with `fit` the whole clip is stretched to that length.
+   */
+  _play(clip, at, fit, markName = 'hit') {
+    const anim = this.anim;
+    if (!anim) return;
+    let speed = 1;
+    const dur = anim.duration?.(clip) ?? 0;
+    if (dur > 0) {
+      if (at > 0) speed = dur * (anim.mark?.(clip, markName, 0.5) ?? 0.5) / at;
+      else if (fit > 0) speed = dur / fit;
+    }
+    anim.play(clip, { fade: 0.07, loop: false, restart: true, speed: clamp(speed, 0.5, 4) });
+  }
+
   _begin(type, dur, clip, state) {
+    if (this.act) this._cancelAct();
     const a = this._act;
     a.type = type; a.t = 0; a.dur = dur; a.def = null; a.hitDone = false; a.stepSpeed = 0; a.stepTime = 0; a.ability = null; a.slot = '';
     this.act = a;
@@ -308,7 +335,7 @@ export class Player extends Actor {
     this.superArmor = false;
     this._clip = null;
     if (this.guard && type !== 'draw' && type !== 'shot') this._setGuard(false);
-    if (clip) this.anim?.play(clip, { fade: 0.07, loop: false, restart: true });
+    if (clip) this._play(clip);
     return a;
   }
 
@@ -329,7 +356,8 @@ export class Player extends Actor {
 
   _startLight(def, index) {
     const t = this._pick(def.range + def.step + 1.4, this.wish.mag > 0.3 ? yawOf(this.wish.x, this.wish.z) : this.yaw, MELEE_CONE, 3.6, false);
-    const a = this._begin('light', def.dur, def.clip, 'attack');
+    const a = this._begin('light', def.dur, null, 'attack');
+    this._play(def.clip, def.hit);
     a.def = def; a.index = index;
     const step = this._commitFacing(a, t, def.step, def.range);
     a.stepTime = def.hit; a.stepSpeed = step / def.hit;
@@ -340,7 +368,8 @@ export class Player extends Actor {
   _startHeavy(h) {
     const t = this._pick(h.range + h.step + 2, this.wish.mag > 0.3 ? yawOf(this.wish.x, this.wish.z) : this.yaw, MELEE_CONE, 4, false);
     this._spendStamina(Math.min(this.stamina, h.cost));
-    const a = this._begin('heavy', h.dur, h.clip, 'heavy');
+    const a = this._begin('heavy', h.dur, null, 'heavy');
+    this._play(h.clip, h.hit);
     a.def = h;
     const step = this._commitFacing(a, t, h.step, h.range);
     a.stepTime = h.hit; a.stepSpeed = step / h.hit;
@@ -363,7 +392,8 @@ export class Player extends Actor {
   }
 
   _startDraw() {
-    this._begin('draw', 0, 'bow_draw', 'attack');
+    this._begin('draw', 0, null, 'attack');
+    this._play('bow_draw', 0, this.classDef.basic.minDraw + 0.06);
     this.charge01 = 0; this._chargeCue = false;
     G.audio?.playSfx?.('bow_draw', { pos: this.pos, vol: 0.6 });
   }
@@ -422,7 +452,8 @@ export class Player extends Actor {
     this._cancelAct();
     this._spendStamina(Math.min(this.stamina, cost));
     const w = this.wish;
-    const d = this._begin('dodge', dg.dur, 'dodge', 'dodge');
+    const d = this._begin('dodge', dg.dur, null, 'dodge');
+    this._play('dodge', 0, dg.dur * 1.25);
     if (w.mag > 0.2) { d.dirX = w.x; d.dirZ = w.z; this.yaw = yawOf(w.x, w.z); }
     else { d.dirX = -Math.sin(this.yaw); d.dirZ = -Math.cos(this.yaw); }      // neutral = backstep
     d.dist = dg.dist;
@@ -445,10 +476,14 @@ export class Player extends Actor {
     if (on) {
       this.blockTime = this.guardDownT < 0.3 ? 99 : 0;         // no perfect-block window when mashing
       this.guardDownT = 0;
-      if (!isAim) this.blocking = true;
+      if (!isAim) {
+        this.blocking = true;
+        // Snap the guard toward the most pressing threat so a raised shield actually faces the blow.
+        const threat = this.lockTarget ?? this._pickThreat();
+        if (threat) this.faceTowards(threat.pos.x, threat.pos.z);
+      }
     } else this.blocking = false;
-    this.aiming = on && isAim;
-    G.cam?.setAim?.(this.aiming);
+    this.aiming = on && isAim;          // the camera narrows its view while this is set
     this._clip = null;
   }
 
@@ -493,7 +528,8 @@ export class Player extends Actor {
     if (target) this.yaw = yawOf(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
     else if (ab.range > 0 && w.mag > 0.3) this.yaw = refYaw;
     aim.yaw = this.yaw;
-    const act = this._begin('cast', ab.castTime, ab.clip, 'cast');
+    const act = this._begin('cast', ab.castTime, null, 'cast');
+    this._play(ab.clip, ab.castPoint);
     act.ability = ab; act.slot = slot;
     if (ab.armor) this.superArmor = true;
     return true;
@@ -570,7 +606,7 @@ export class Player extends Actor {
       case 'dodge': {
         const k = clamp01(a.t / a.dur);
         const sp = (2 * a.dist / a.dur) * (1 - k);
-        this.moveBy(a.dirX * sp * dt, a.dirZ * sp * dt);
+        if (this.canMove) this.moveBy(a.dirX * sp * dt, a.dirZ * sp * dt);      // rooted: i-frames only
         if (a.t >= a.dur) this._endAct();
         break;
       }
@@ -592,7 +628,8 @@ export class Player extends Actor {
   _cancelAct() {
     const a = this.act;
     if (!a) return;
-    if (a.type === 'revive') { this._reviveT = 0; this.reviveProgress = 0; G.ui?.progressBar?.(null); }
+    if (a.type === 'revive') { this._reviveT = 0; this.reviveProgress = 0; }
+    if (a.def === this.classDef.basic.dagger) this.showWeapon('dagger', false);
     this.act = null;
     this.superArmor = false;
     this.charge01 = 0;
@@ -624,13 +661,15 @@ export class Player extends Actor {
       this._footsteps(speed * dt);
     } else { mv.x = 0; mv.z = 0; }
 
-    // Facing: toward the target while aiming/guarding/drawing, else along the movement.
-    const facingTarget = this.guard || a?.type === 'draw' || a?.type === 'shot';
-    if (facingTarget) {
+    // Facing: toward the target while aiming/guarding/drawing or locked on (strafing), else along the movement.
+    const lock = this.lockTarget;
+    if (this.guard || a?.type === 'draw' || a?.type === 'shot') {
       const t = this._facingTarget();
       if (t) this.faceTowards(t.pos.x, t.pos.z, dt, 16);
       else if (this.aiming || a?.type === 'draw') this.yaw = dampAngle(this.yaw, this.camYaw, 14, dt);
-    } else if (!a && speed > 0.3) this.yaw = dampAngle(this.yaw, yawOf(mv.x, mv.z), 14, dt);
+    } else if (a) return;
+    else if (lock && this.distanceTo(lock) < LOCK_STRAFE_RANGE) this.faceTowards(lock.pos.x, lock.pos.z, dt, 12);
+    else if (speed > 0.3) this.yaw = dampAngle(this.yaw, yawOf(mv.x, mv.z), 14, dt);
   }
 
   _facingTarget() {
@@ -643,7 +682,27 @@ export class Player extends Actor {
       }
       return this.softTarget;
     }
-    return this.softTarget?.alive && this.distanceTo(this.softTarget) < 9 ? this.softTarget : null;
+    if (this._clock - this._softStamp > 0.3) this._pickThreat();
+    return this.softTarget?.alive && this.distanceTo(this.softTarget) < GUARD_RANGE + 2 ? this.softTarget : null;
+  }
+
+  // Whom to guard against: close enemies first, attackers in mid-swing before everyone else.
+  _pickThreat() {
+    this._softStamp = this._clock;
+    const actors = G.actors;
+    let best = null, bestScore = Infinity;
+    for (let i = 0; i < actors.length; i++) {
+      const t = actors[i];
+      if (!this._hostile(t)) continue;
+      const dx = t.pos.x - this.pos.x, dz = t.pos.z - this.pos.z;
+      const d = Math.hypot(dx, dz) - t.radius;
+      if (d > GUARD_RANGE) continue;
+      const swinging = t.state === 'attack' || t.state === 'heavy';
+      const score = d + Math.abs(angleDiff(this.yaw, yawOf(dx, dz))) * 1.2 - (swinging ? 3 : 0);
+      if (score < bestScore) { best = t; bestScore = score; }
+    }
+    if (best) { this.softTarget = best; this._softT = 2.5; }
+    return best;
   }
 
   _footsteps(dist) {
@@ -792,7 +851,6 @@ export class Player extends Actor {
         }
         this._reviveT += dt;
         this.reviveProgress = clamp01(this._reviveT / REVIVE_TIME);
-        G.ui?.progressBar?.('Milo aufhelfen', this.reviveProgress);
         if (this._reviveT >= REVIVE_TIME) {
           this._cancelAct();
           milo.revive?.();
@@ -820,8 +878,15 @@ export class Player extends Actor {
     const anim = this.anim;
     if (!anim) return;
     const a = this.act;
-    const speed01 = clamp01(Math.hypot(this.mv.x, this.mv.z) / Math.max(0.1, this.base.speed));
-    anim.setMoveBlend?.(speed01);
+    const mv = this.mv;
+    const speed = Math.hypot(mv.x, mv.z);
+    const speed01 = clamp01(speed / Math.max(0.1, this.base.speed));
+    anim.setMoveBlend?.(speed01, speed);
+    if (anim.setStrafe) {
+      // Local movement direction (x = right, z = forward) so guarding/aiming heroes side-step instead of sliding.
+      const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+      if (speed > 0.3) anim.setStrafe(mv.z * sin - mv.x * cos, mv.x * sin + mv.z * cos); else anim.setStrafe(0, 1);
+    }
     let clip = null;
     if (a) {
       if (a.type === 'draw' && a.t > 0.3) clip = 'bow_hold';
@@ -901,6 +966,7 @@ export class Player extends Actor {
 
   onStagger() {
     this._cancelAct();
+    this._clip = null;
     this._setGuard(false);
     this.buffer.action = null; this.heavyQueued = 0;
     this.mv.x = 0; this.mv.z = 0;

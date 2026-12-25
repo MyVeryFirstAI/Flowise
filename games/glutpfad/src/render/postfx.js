@@ -106,7 +106,7 @@ void main() {
   col = col + uLift * (1.0 - col);
 
   vec2 q = (vUv - 0.5) * vec2(mix(1.0, uAspect, 0.5), 1.0);
-  col *= mix(1.0, smoothstep(1.1, 0.35, length(q)), uVignette);
+  col *= mix(1.0, 1.0 - smoothstep(0.35, 1.1, length(q)), uVignette);
 
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
   // film grain; also dithers the dark gradients against banding
@@ -119,7 +119,8 @@ void main() {
  * Create the post chain for a WebGLRenderer.
  * @param {THREE.WebGLRenderer} three
  * @returns {object} postfx — params (mutable look values), setSize(w, h), setOptions({bloom, bloomDiv, samples,
- *   sharpen}), render(scene, camera, time), reset() (after context restore), dispose(), hdr (bool)
+ *   sharpen}), render(scene, camera, time), dispose(), hdr (bool). After a restored WebGL context three.js
+ *   re-creates the targets by itself on the next frame.
  */
 export function createPostFx(three) {
   const hdr = three.capabilities.isWebGL2
@@ -270,9 +271,6 @@ export function createPostFx(three) {
       u.uTime.value = time % 64; u.uAspect.value = width / height;
       draw(composite, null);
     },
-
-    /** Drop GPU targets so they are re-created on the next frame (call after a restored WebGL context). */
-    reset() { disposeTargets(); },
 
     dispose() {
       disposeTargets();

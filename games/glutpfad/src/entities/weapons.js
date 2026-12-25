@@ -9,7 +9,9 @@ import { TAU, clamp01, lerp } from '../core/util.js';
 const STEEL = 0xb4bac4, WOOD = 0x5c4026, DARKWOOD = 0x3a2a1c, BRASS = 0xb08a3c, LEATHER = 0x3a2a20;
 
 /**
- * Weapon definitions: id -> { emit(sculpt, opts), bones?(opts), tip?(opts), sockets?(opts), control?(parts), hold, slot, stow }.
+ * Weapon definitions: id -> { emit(sculpt, opts), bones?(opts), tip?(opts), sockets?(opts), control?(parts), hold, slot, stow, tilt? }.
+ * tilt = how far (rad) a hand-held weapon leans away from the forearm's perpendicular (relaxed grip of swung weapons);
+ * rot = full default attachment rotation [x,y,z] (kite shield hangs upright, crossbow points along the forearm).
  * hold = name of the arm pose in anim.js HOLDS; slot = default humanoid slot; stow = where it goes when sheathed.
  */
 export const WEAPONS = {};
@@ -35,6 +37,7 @@ function blade(s, y0, L, w, o = {}) {
 }
 
 registerWeapon('sword', {
+  tilt: 0.5,
   hold: 'sword', slot: 'handR', stow: { slot: 'back', pos: [0.16, 0.12, 0.03], rot: [0, 0, 2.5] },
   tip: (o) => [0, 0.1 + (o.length ?? 0.86), 0],
   emit(s, o) {
@@ -47,6 +50,7 @@ registerWeapon('sword', {
 });
 
 registerWeapon('dagger', {
+  tilt: 0.5,
   hold: 'sword', slot: 'handR', stow: { slot: 'hipR', pos: [0, -0.02, 0], rot: [Math.PI, 0, 0.2] },
   tip: (o) => [0, 0.07 + (o.length ?? 0.26), 0],
   emit(s, o) {
@@ -58,6 +62,7 @@ registerWeapon('dagger', {
 });
 
 registerWeapon('sabre', {
+  tilt: 0.5,
   hold: 'sword', slot: 'handR', stow: { slot: 'hipL', pos: [0, 0, 0], rot: [2.6, 0, 0] },
   tip: (o) => [0, 0.1 + (o.length ?? 0.74), 0.11],
   emit(s, o) {
@@ -73,6 +78,7 @@ registerWeapon('sabre', {
 });
 
 registerWeapon('axe', {
+  tilt: 0.5,
   hold: 'axe', slot: 'handR', stow: { slot: 'back', pos: [0.14, 0.1, 0.03], rot: [0, 0, 2.6] },
   tip: (o) => [0, 0.5 * (o.length ?? 1), 0.17],
   emit(s, o) {
@@ -92,14 +98,15 @@ registerWeapon('axe', {
     s.ball([0, hy + 0.08, 0], [0.02, 0.024, 0.02], { color: BRASS, mat: 'gold', seg: 6, rows: 4 });
     if (o.rune != null) {
       for (const sd of [1, -1]) {
-        s.slab([sd * 0.014, hy - 0.06 * h, 0.085 * h], [sd * 0.014, hy + 0.03 * h, 0.085 * h], 0.003, 0.009, { color: o.rune, mat: 'glow', noise: 0, seg: 4 });
-        s.slab([sd * 0.016, hy - 0.012 * h, 0.05 * h], [sd * 0.012, hy - 0.03 * h, 0.115 * h], 0.003, 0.008, { color: o.rune, mat: 'glow', noise: 0, seg: 4, axes: 'xy' });
+        s.slab([sd * 0.0125, hy - 0.07 * h, 0.115 * h], [sd * 0.0165, hy - 0.018 * h, 0.06 * h], 0.003, 0.008, { color: o.rune, mat: 'glow', noise: 0, seg: 4, axes: 'xy' });
+        s.slab([sd * 0.0165, hy - 0.018 * h, 0.06 * h], [sd * 0.0125, hy + 0.02 * h, 0.115 * h], 0.003, 0.008, { color: o.rune, mat: 'glow', noise: 0, seg: 4, axes: 'xy' });
       }
     }
   },
 });
 
 registerWeapon('hammer', {
+  tilt: 0.5,
   hold: 'axe', slot: 'handR', stow: { slot: 'back', pos: [0.14, 0.1, 0.03], rot: [0, 0, 2.6] },
   tip: () => [0, 0.52, 0.1],
   emit(s, o) {
@@ -111,6 +118,7 @@ registerWeapon('hammer', {
 });
 
 registerWeapon('club', {
+  tilt: 0.5,
   hold: 'club', slot: 'handR', stow: { slot: 'back', pos: [0.14, 0.1, 0.03], rot: [0, 0, 2.6] },
   tip: (o) => [0, 0.6 * (o.length ?? 1), 0],
   emit(s, o) {
@@ -224,6 +232,7 @@ registerWeapon('shield_round', {
 });
 
 registerWeapon('shield_kite', {
+  rot: [0, 0, 1.4],
   hold: 'shield', slot: 'armL', stow: { slot: 'back', pos: [0, -0.1, 0.05], rot: [0, 0, 0] },
   tip: () => [0, 0, 0.06],
   emit(s, o) {
@@ -239,13 +248,16 @@ registerWeapon('shield_kite', {
       ] });
     if (o.emblem !== null) {
       const ec = o.emblem ?? 0xb08a3c, glow = o.emblemGlow ? 'glow' : 'gold';
-      s.slab([0, -0.16 * k, 0.05], [0, 0.2 * k, 0.056], 0.016 * k, 0.005, { color: ec, mat: glow, noise: 0 });
-      s.slab([-0.1 * k, 0.09 * k, 0.054], [0.1 * k, 0.09 * k, 0.054], 0.005, 0.016 * k, { color: ec, mat: glow, noise: 0, axes: 'zy' });
+      const ring = [];
+      for (let i = 0; i <= 12; i++) { const a = (i / 12) * TAU; ring.push({ p: [Math.cos(a) * 0.085 * k, 0.1 * k + Math.sin(a) * 0.085 * k, 0.052], rx: 0.005, rz: 0.014 * k }); }
+      s.tube({ seg: 4, sq: 3, axes: 'z', mat: glow, color: ec, rings: ring, cap: ['none', 'none'], noise: 0 });
+      s.slab([0, -0.26 * k, 0.046], [0, 0.0, 0.056], 0.013 * k, 0.005, { color: ec, mat: glow, noise: 0 });
     }
   },
 });
 
 registerWeapon('crossbow', {
+  rot: [Math.PI / 2, 0, 0],
   hold: 'crossbow', slot: 'handR', stow: { slot: 'back', pos: [0, 0.0, 0.05], rot: [0, 0, 2.2] },
   tip: () => [0, 0.48, -0.03],
   emit(s, o) {
@@ -323,29 +335,34 @@ registerWeapon('bow', {
     }
     arrowParts(s, BOW_NOCK_Z, o.arrowLength ?? 0.76, { x: 0.021, ...o.arrow }, 'arrow');
   },
-  /** parts: {main, tipU, tipL, string, arrow} bones, quat: orientation of the weapon space relative to those bones. */
+  /** parts: {main, tipU, tipL, string, arrow} bones; quat: orientation of the weapon space relative to those bones. */
   control(parts, quat) {
     const back = new THREE.Vector3(0, 0, -1).applyQuaternion(quat), axis = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
     const rest = parts.string.position.clone();
     const state = { draw: 0, arrow: false, pull: 0.56 };
-    const apply = () => {
-      const d = state.draw;
-      parts.string.position.copy(rest).addScaledVector(back, d * state.pull);
-      parts.tipU.quaternion.setFromAxisAngle(axis, d * 0.2);
-      parts.tipL.quaternion.setFromAxisAngle(axis, -d * 0.2);
-      parts.arrow.scale.setScalar(state.arrow ? 1 : 0);
-    };
-    apply();
+    parts.arrow.scale.setScalar(0);
     return {
       state,
-      /** Draw amount 0..1; optional nock position (in the main bone's local space) to follow the drawing hand. */
-      setDraw(d, nockLocal) {
-        state.draw = clamp01(d);
-        apply();
-        if (nockLocal) parts.string.position.copy(nockLocal);
-      },
-      setArrow(v) { state.arrow = !!v; parts.arrow.scale.setScalar(v ? 1 : 0); },
+      /** Nock rest position in the bow bone's local space. */
       restNock: rest,
+      /**
+       * Bend the bow. d: draw amount 0..1; target (optional Vector3 in the bow bone's local space, e.g. the drawing
+       * hand) pulls the nock towards it by blend 0..1.
+       */
+      setDraw(d, target, blend = 1) {
+        d = clamp01(d);
+        state.draw = d;
+        const p = parts.string.position.copy(rest).addScaledVector(back, d * state.pull);
+        if (target) p.lerp(target, blend);
+        parts.tipU.quaternion.setFromAxisAngle(axis, -d * 0.2);
+        parts.tipL.quaternion.setFromAxisAngle(axis, d * 0.2);
+      },
+      /** Show / hide the nocked arrow. */
+      setArrow(v) {
+        if (state.arrow === !!v) return;
+        state.arrow = !!v;
+        parts.arrow.scale.setScalar(v ? 1 : 0);
+      },
     };
   },
 });
@@ -398,7 +415,8 @@ export function weaponAttachment(id, o = {}) {
   const def = WEAPONS[id] ?? WEAPONS.club;
   const opts = o.opts ?? {};
   return {
-    id, name: o.name ?? id, slot: o.slot ?? def.slot, emit: def.emit, opts, hidden: !!o.hidden, scale: o.scale, pos: o.pos, rot: o.rot,
+    id, name: o.name ?? id, slot: o.slot ?? def.slot, emit: def.emit, opts, hidden: !!o.hidden, scale: o.scale, pos: o.pos,
+    rot: o.rot ?? def.rot ?? (def.tilt ? [def.tilt, 0, 0] : undefined),
     bones: def.bones ? def.bones(opts) : [], tip: def.tip ? def.tip(opts) : null, sockets: def.sockets ? def.sockets(opts) : null,
     stow: o.stow === false ? null : (o.stow ?? def.stow), meta: { hold: def.hold, control: def.control ?? null },
   };

@@ -5,11 +5,12 @@ import { clamp, clamp01, lerp, smoothstep, TAU } from '../core/util.js';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Surface presets: [roughness, metalness, emissive strength] stored per vertex (attribute `surf`).
+// Metalness is kept moderate on purpose: the game renders without an environment map, so pure metals would go black.
 // ---------------------------------------------------------------------------------------------------------------------
 export const SURF = {
-  cloth: [0.94, 0, 0], wool: [1, 0, 0], skin: [0.66, 0, 0], leather: [0.62, 0, 0], hair: [0.52, 0, 0], fur: [1, 0, 0],
-  metal: [0.4, 0.7, 0], steel: [0.3, 0.85, 0], gold: [0.36, 0.8, 0], mail: [0.52, 0.55, 0], wood: [0.82, 0, 0],
-  bone: [0.6, 0, 0], eye: [0.25, 0, 0], glow: [0.5, 0, 1.6], eyeglow: [0.3, 0, 2.4], glass: [0.12, 0, 3], gem: [0.18, 0.2, 0.9],
+  cloth: [0.94, 0, 0], wool: [1, 0, 0], skin: [0.7, 0, 0], leather: [0.62, 0, 0], hair: [0.56, 0, 0], fur: [1, 0, 0],
+  metal: [0.42, 0.38, 0], steel: [0.3, 0.5, 0], gold: [0.36, 0.45, 0], mail: [0.55, 0.28, 0], wood: [0.82, 0, 0],
+  bone: [0.6, 0, 0], eye: [0.22, 0, 0], glow: [0.5, 0, 1.15], eyeglow: [0.3, 0, 1.7], glass: [0.12, 0, 1.5], gem: [0.18, 0.2, 0.7],
   stone: [0.9, 0, 0], ice: [0.2, 0.1, 0.25],
 };
 
@@ -142,6 +143,7 @@ export class Sculpt {
    * o.cap [start,end] of 'round'|'flat'|'none' · o.arc [a0,a1] open sweep (angle 0 = +right axis, PI/2 = +forward axis)
    * o.inner colour of an inner shell (for open sweeps) · o.thick shell thickness · o.grad [mulStart, mulEnd]
    * o.ripple(theta, t01) radial modulation · o.color / o.mat / o.w defaults · o.noise colour jitter
+   * o.paint(x, y, z, rgb) -> rgb  per-vertex colour override (soft painted shading)
    * @returns {[number, number]} [firstVertex, vertexCount]
    */
   tube(o) {
@@ -219,7 +221,7 @@ export class Sculpt {
         const k = o.ripple ? 1 + o.ripple(th, tt) : 1;
         const sx = sgnPow(Math.cos(th), e) * rx * k, sz = sgnPow(Math.sin(th), e) * rz * k;
         const x = ring.p[0] + r[0] * sx + f[0] * sz, y = ring.p[1] + r[1] * sx + f[1] * sz, z = ring.p[2] + r[2] * sx + f[2] * sz;
-        this._vert(x, y, z, col, rsurf, typeof w === 'function' ? w(th, x, y, z, tt) : w, noise);
+        this._vert(x, y, z, o.paint ? o.paint(x, y, z, col) : col, rsurf, typeof w === 'function' ? w(th, x, y, z, tt) : w, noise);
       }
     }
     const flip = (hand < 0) !== !!o.flip;
@@ -423,7 +425,8 @@ export class Rig {
     this.group.add(this.mesh);
 
     this.joints = bp.joints.map((n) => all[n]);
-    this.restHipY = bp.boneMap.hips ? bp.boneMap.hips.pos[1] : 0;
+    /** Rest position of the first animated joint (the animator adds its root offset to it). */
+    this.restRoot = this.joints.length ? this.joints[0].position.clone() : new THREE.Vector3();
 
     for (const s of bp.sockets) {
       const o = new THREE.Object3D();
@@ -626,6 +629,16 @@ function chainWeights(d, pivots, names, parent) {
   return names[names.length - 1];
 }
 
+/** Glowing diamond-shaped rune glyph lying in the XY plane (centre c, half width hw, half height hh, stroke t). */
+export function runeDiamond(s, c, hw, hh, t, color, w) {
+  const pts = [[0, hh], [hw, 0], [0, -hh], [-hw, 0]];
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i], b = pts[(i + 1) % 4];
+    s.slab([c[0] + a[0], c[1] + a[1], c[2]], [c[0] + b[0], c[1] + b[1], c[2]], t, t * 0.6, { color, mat: 'glow', w, noise: 0, seg: 4, axes: 'zy', cap: ['flat', 'flat'] });
+  }
+  s.ball(c, [t * 1.3, t * 1.3, t * 0.6], { color, mat: 'glow', w, seg: 6, rows: 4, noise: 0 });
+}
+
 /** Outfit piece registry: name -> (k, opts) => void. k is the humanoid build context (see buildHumanoidBlueprint). */
 export const OUTFIT = {};
 /** Register an additional outfit piece builder. */
@@ -739,7 +752,7 @@ export function buildHumanoidBlueprint(specIn) {
   const lanternHand = spec.lantern === 'handL' || spec.lantern === 'handR';
   const lp = lanternHand ? slots[spec.lantern].pos : [pelvisX * 0.9, hipsY - 0.02 * u, pelvisZ * 0.7];
   addBone('lanternPivot', lanternHand ? spec.lantern : 'hips', [lp[0], lp[1] - (lanternHand ? 0.03 * hs : 0), lp[2] + (lanternHand ? 0.01 : 0)]);
-  chains.push({ bones: ['lanternPivot'], stiff: 55, damp: 5, drag: 0.07, sway: 0.02, upright: false, minX: -1.2, maxX: 1.2, maxZ: 1.2 });
+  chains.push({ bones: ['lanternPivot'], stiff: 55, damp: 5, drag: 0.07, sway: 0.02, upright: false, minX: -3.1, maxX: 3.1, maxZ: 1.5 });
   slots.lantern = { bone: 'lanternPivot', pos: boneMap.lanternPivot.pos, rot: [0, 0, 0] };
 
   // --- attachments (weapons & gear embedded into the same mesh) -----------------------------------------------------
@@ -835,7 +848,7 @@ function sculptTorso(k) {
   s.tube({
     seg: D.seg + 2, mat: spec.mats?.torso ?? 'cloth', color: C.torso, cap: ['round', 'none'],
     rings: rows.map((r, i) => ({ p: [0, r.y, r.cz], rx: r.rx, rz: r.rz, w: r.w, m: r.skin ? 'skin' : undefined,
-      c: r.skin ? shade(C.skin, 0.93) : shade(C.torso, 0.86 + 0.14 * (i / 7)) })),
+      c: r.skin ? shade(C.skin, 0.93) : i < 3 ? shade(C.pelvis ?? C.legs, 0.9) : shade(C.torso, 0.86 + 0.14 * (i / 7)) })),
   });
 }
 
@@ -929,112 +942,155 @@ function sculptLimbs(k) {
 }
 
 // --- head, face ------------------------------------------------------------------------------------------------------
+const HEAD_PROFILE = [ // [height, half width, half depth, forward offset] in head units
+  [0.0, 0.34, 0.36, 0.34], [0.07, 0.6, 0.64, 0.2], [0.2, 0.82, 0.86, 0.09], [0.36, 0.95, 0.97, 0.03], [0.52, 1.0, 1.0, 0],
+  [0.68, 0.98, 1.0, -0.02], [0.8, 0.88, 0.92, -0.04], [0.88, 0.72, 0.76, -0.05], [0.94, 0.48, 0.52, -0.06],
+];
+
 function sculptHead(k) {
   const { s, D, C, spec } = k;
   const f = spec.face;
   const h = D.headH, hy = D.headY, w = h * 0.4 * f.width, d = h * 0.46, zc = d * 0.14;
-  const eyeY = hy + h * 0.5;
-  k.head = { h, hy, w, d, zc, eyeY };
-  const jaw = f.jaw;
-  const prof = [
-    [0.0, 0.34 * jaw, 0.36, 0.34], [0.07, 0.6 * jaw, 0.64, 0.2], [0.2, 0.82 * Math.sqrt(jaw), 0.86, 0.09], [0.36, 0.95, 0.97, 0.03],
-    [0.52, 1.0, 1.0, 0], [0.7, 0.98, 1.0, -0.02], [0.86, 0.8, 0.84, -0.05], [0.96, 0.5, 0.54, -0.06],
-  ];
+  const eyeY = hy + h * 0.5, jaw = f.jaw;
+  const prof = HEAD_PROFILE.map(([y, rx, rz, cz]) => [y, rx * (y < 0.1 ? jaw : y < 0.3 ? Math.sqrt(jaw) : 1), rz, cz]);
+  /** Skull cross-section at a normalised head height: {rx, rz, cz} in metres (cz = centre z). */
+  const at = (y) => {
+    let i = 0;
+    while (i < prof.length - 2 && prof[i + 1][0] < y) i++;
+    const a = prof[i], b = prof[i + 1], t = clamp01((y - a[0]) / (b[0] - a[0]));
+    return { rx: lerp(a[1], b[1], t) * w, rz: lerp(a[2], b[2], t) * d, cz: zc + lerp(a[3], b[3], t) * d };
+  };
+  k.head = { h, hy, w, d, zc, eyeY, at };
+  const eyeX = w * 0.4;
+  const blush = rgb(0xc9614a), stubble = spec.beard?.style === 'stubble' ? rgb(spec.beard.color ?? C.hair) : null;
+  const paint = (x, y, z, col) => {
+    if (z < zc) return col;
+    let c = col;
+    if (f.eyes !== 'none') { // soft shadow band around the eyes
+      const ex = (Math.abs(x) - eyeX) / (w * 0.42), ey = (y - eyeY - h * 0.015) / (h * 0.13);
+      const sh = Math.exp(-(ex * ex + ey * ey)) * 0.34;
+      c = [c[0] * (1 - sh), c[1] * (1 - sh * 1.05), c[2] * (1 - sh)];
+    }
+    if (f.cheeks > 0) {
+      const cx = (Math.abs(x) - w * 0.62) / (w * 0.4), cy = (y - hy - h * 0.3) / (h * 0.13);
+      c = mixColor(c, blush, Math.exp(-(cx * cx + cy * cy)) * 0.3 * f.cheeks);
+    }
+    if (stubble) c = mixColor(c, stubble, 0.42 * smoothstep(hy + h * 0.36, hy + h * 0.2, y) * smoothstep(zc, zc + d * 0.3, z));
+    return c;
+  };
   s.tube({
-    seg: D.seg + 2, mat: 'skin', color: C.skin, w: 'head', cap: ['flat', 'round'], capLen: 0.5, noise: 0.03,
+    seg: D.seg + 6, mat: 'skin', color: C.skin, w: 'head', cap: ['flat', 'round'], capLen: 0.35, noise: 0.025, paint,
     rings: prof.map(([y, rx, rz, cz], i) => ({ p: [0, hy + y * h, zc + cz * d], rx: rx * w, rz: rz * d, c: shade(C.skin, 0.9 + 0.1 * Math.min(1, i / 4)) })),
   });
-  const cheek = f.cheeks;
-  const eyeX = w * 0.4, eyeZ = zc + d * 0.86;
+  // surface depth of the face at the eyes
+  const eyeZ = zc + d * Math.sqrt(Math.max(0.05, 1 - (eyeX / w) * (eyeX / w)));
   for (const sd of [1, -1]) {
-    // socket shadow, eye, brow
     if (f.eyes !== 'none') {
-      s.ball([sd * eyeX, eyeY + h * 0.005, eyeZ - d * 0.04], [w * 0.27, h * 0.085, d * 0.16], { color: shade(C.skin, 0.5), mat: 'skin', w: 'head', seg: 8, rows: 5, noise: 0 });
       const glow = f.eyes === 'glow';
-      const es = f.eyeSize * (glow ? 1.15 : 1);
-      const ec = glow ? (f.eyeColor ?? C.glow) : 0xd9d2c2;
-      const narrow = f.eyes === 'narrow' ? 0.6 : 1;
-      s.ball([sd * eyeX, eyeY, eyeZ + d * 0.07], [w * 0.135 * es, h * 0.05 * es * narrow, d * 0.07], { color: ec, mat: glow ? 'eyeglow' : 'eye', w: 'head', seg: 8, rows: 5, noise: 0 });
-      if (!glow) {
-        s.ball([sd * eyeX * 0.97, eyeY, eyeZ + d * 0.125], [w * 0.075 * es, h * 0.04 * es * narrow, d * 0.035], { color: f.eyeColor ?? C.eye, mat: 'eye', w: 'head', seg: 6, rows: 4, noise: 0 });
+      const es = f.eyeSize * (glow ? 1.1 : 1), narrow = f.eyes === 'narrow' ? 0.55 : 1;
+      s.ball([sd * eyeX, eyeY, eyeZ - d * 0.012], [w * 0.145 * es, h * 0.044 * es * narrow, d * 0.065],
+        { color: glow ? (f.eyeColor ?? C.glow) : (f.eyeColor ?? C.eye), mat: glow ? 'eyeglow' : 'eye', w: 'head', seg: 8, rows: 5, noise: 0, rot: [0, sd * 0.38, -sd * 0.06] });
+      if (f.browSize > 0) {
+        s.ball([sd * eyeX * 1.04, eyeY + h * 0.088, eyeZ - d * 0.0], [w * 0.25 * f.browSize, h * 0.024 * f.browSize, d * 0.075],
+          { color: shade(C.brow ?? C.hair, 0.7), mat: 'hair', w: 'head', seg: 6, rows: 4, rot: [0, sd * 0.4, sd * (0.1 + f.brow)] });
       }
-      s.ball([sd * eyeX * 1.02, eyeY + h * 0.085, eyeZ + d * 0.05], [w * 0.25 * f.browSize, h * 0.026 * f.browSize, d * 0.09],
-        { color: shade(C.brow ?? C.hair, 0.75), mat: 'hair', w: 'head', seg: 6, rows: 4, rot: [0, sd * 0.25, sd * (0.1 + f.brow)] });
-    }
-    if (cheek > 0) {
-      s.ball([sd * w * 0.58, hy + h * 0.3, zc + d * 0.62], [w * 0.3, h * 0.12, d * 0.3], { color: mixColor(C.skin, 0xc9614a, 0.3 * cheek), mat: 'skin', w: 'head', seg: 6, rows: 4, noise: 0 });
     }
     // ears
     const es = f.earSize;
     if (f.ears === 'round') {
-      s.ball([sd * w * 1.0, eyeY - h * 0.03, zc - d * 0.08], [w * 0.09, h * 0.1 * es, d * 0.14 * es], { color: shade(C.skin, 0.92), mat: 'skin', w: 'head', seg: 6, rows: 4 });
+      s.ball([sd * w * 0.99, eyeY - h * 0.03, zc - d * 0.08], [w * 0.09, h * 0.1 * es, d * 0.14 * es], { color: shade(C.skin, 0.9), mat: 'skin', w: 'head', seg: 6, rows: 4 });
     } else if (f.ears === 'pointed' || f.ears === 'long') {
-      const L = (f.ears === 'long' ? 0.34 : 0.2) * h * es;
+      const long = f.ears === 'long', L = (long ? 0.36 : 0.22) * h * es;
       s.tube({
         seg: 6, mat: 'skin', color: shade(C.skin, 0.93), w: 'head', cap: ['round', 'round'], axes: 'zx',
         rings: [
-          { p: [sd * w * 0.96, eyeY - h * 0.06, zc - d * 0.06], rx: d * 0.13, rz: w * 0.07 },
-          { p: [sd * (w * 1.02 + L * 0.22), eyeY + L * 0.3, zc - d * 0.14], rx: d * 0.12, rz: w * 0.05 },
-          { p: [sd * (w * 1.06 + L * (f.ears === 'long' ? 0.75 : 0.42)), eyeY + L * (f.ears === 'long' ? 0.62 : 0.85), zc - d * 0.3], rx: d * 0.035, rz: w * 0.02 },
+          { p: [sd * w * 0.94, eyeY - h * 0.05, zc - d * 0.06], rx: d * 0.14, rz: w * 0.08 },
+          { p: [sd * (w * 1.04 + L * 0.2), eyeY + L * 0.25, zc - d * 0.16], rx: d * 0.12, rz: w * 0.05 },
+          { p: [sd * (w * 1.1 + L * (long ? 0.62 : 0.4)), eyeY + L * (long ? 0.72 : 0.85), zc - d * 0.36], rx: d * 0.03, rz: w * 0.018 },
         ],
       });
     }
   }
-  // nose
   if (f.nose > 0) {
     const nz = f.nose;
     s.tube({
-      seg: 6, mat: 'skin', color: shade(C.skin, 1.02), w: 'head', cap: ['none', 'round'], noise: 0.02,
+      seg: 6, mat: 'skin', color: shade(C.skin, 1.03), w: 'head', cap: ['none', 'round'], noise: 0.02,
       rings: [
-        { p: [0, eyeY + h * 0.03, zc + d * 0.93], rx: w * 0.07, rz: d * 0.05 },
-        { p: [0, eyeY - h * 0.09, zc + d * (0.99 + 0.07 * nz)], rx: w * 0.105 * Math.sqrt(nz), rz: d * 0.09 * nz },
-        { p: [0, eyeY - h * 0.165, zc + d * (1.0 + 0.1 * nz)], rx: w * 0.15 * Math.sqrt(nz), rz: d * 0.11 * nz, c: mixColor(C.skin, 0xb86a50, 0.18) },
+        { p: [0, eyeY + h * 0.04, zc + d * 0.95], rx: w * 0.065, rz: d * 0.04 },
+        { p: [0, eyeY - h * 0.08, zc + d * (0.99 + 0.06 * nz)], rx: w * 0.095 * Math.sqrt(nz), rz: d * 0.08 * nz },
+        { p: [0, eyeY - h * 0.15, zc + d * (1.0 + 0.09 * nz)], rx: w * 0.135 * Math.sqrt(nz), rz: d * 0.1 * nz, c: mixColor(C.skin, 0xb86a50, 0.2) },
       ],
     });
   }
   if (f.mouth) {
-    s.ball([0, hy + h * 0.2, zc + d * 0.86], [w * 0.26, h * 0.017, d * 0.06], { color: shade(mixColor(C.skin, 0x70201a, 0.5), 0.55), mat: 'skin', w: 'head', seg: 6, rows: 4, noise: 0 });
+    const mz = at(0.2);
+    s.ball([0, hy + h * 0.2, mz.cz + mz.rz * 0.985], [w * 0.2, h * 0.012, d * 0.035], { color: f.lips ?? shade(mixColor(C.skin, 0x6a2018, 0.55), 0.62), mat: 'skin', w: 'head', seg: 6, rows: 4, noise: 0 });
   }
 }
 
+/**
+ * Hair shell hugging the skull. rows: [[height, half opening angle at the face in degrees], …] bottom → hairline;
+ * above the last row the shell closes over the crown.
+ */
+function hairCap(k, col, rows, thick = 0.05) {
+  const { s } = k;
+  const { h, hy, at } = k.head;
+  const off = thick * h, DEG = Math.PI / 180;
+  const ring = (y, phi, grow, lift = 0) => {
+    const p = at(Math.min(y, 0.94)), o2 = grow < 0.1 ? 0 : off;
+    return { p: [0, hy + y * h + lift, p.cz - off * 0.3], rx: p.rx * grow + o2, rz: p.rz * grow + o2,
+      a: [FRONT + phi * DEG + 0.002, FRONT + TAU - phi * DEG - 0.002], c: shade(col, 0.74 + 0.36 * clamp01(y)) };
+  };
+  const rings = rows.map(([y, phi]) => ring(y, phi, 1));
+  rings.push(ring(0.8, 0, 1), ring(0.88, 0, 1), ring(0.94, 0, 1, off * 0.3), ring(0.94, 0, 0.5, h * 0.06 + off * 0.75), ring(0.94, 0, 0.02, h * 0.075 + off * 0.5));
+  s.tube({ seg: 14, mat: 'hair', color: col, w: 'head', rings, inner: shade(col, 0.35), thick: off * 0.7, noise: 0.07 });
+}
+
+const HAIRLINES = {
+  short: [[0.3, 118], [0.4, 106], [0.5, 86], [0.6, 64], [0.69, 46], [0.75, 22]],
+  cropped: [[0.4, 112], [0.5, 96], [0.6, 66], [0.7, 46], [0.76, 24]],
+  long: [[0.14, 100], [0.28, 84], [0.42, 70], [0.56, 60], [0.68, 46], [0.75, 22]],
+  swept: [[0.2, 108], [0.32, 92], [0.46, 74], [0.6, 58], [0.71, 38], [0.77, 12]],
+};
+
 function sculptHair(k, hooded = false) {
-  const { s, D, C, spec } = k;
+  const { s, C, spec } = k;
   const { h, hy, w, d, zc } = k.head;
   const hair = spec.hair, style = hair.style;
   if (style === 'bald' || style === 'none') return;
   const col = hair.color ?? C.hair;
   const vol = hair.volume ?? 1;
-  const capBall = (scale = 1, back = 0) => s.ball([0, hy + h * 0.63, zc - d * (0.14 + back)], [w * 1.1 * scale, h * 0.44 * scale, d * 1.17 * scale],
-    { color: col, mat: 'hair', w: 'head', seg: 10, rows: 7, rot: [-0.22, 0, 0], colorFn: (x, y) => shade(col, 0.78 + 0.3 * clamp01((y - hy - h * 0.4) / (h * 0.6))) });
   if (hooded) { // only a fringe is visible under a raised hood
-    s.ball([0, hy + h * 0.74, zc + d * 0.55], [w * 0.8, h * 0.13, d * 0.42], { color: shade(col, 0.85), mat: 'hair', w: 'head', seg: 8, rows: 5 });
+    s.ball([0, hy + h * 0.74, zc + d * 0.6], [w * 0.8, h * 0.12, d * 0.4], { color: shade(col, 0.85), mat: 'hair', w: 'head', seg: 8, rows: 5 });
     return;
   }
   const nape = [0, hy + h * 0.2, zc - d * 0.95];
+  if (style === 'mohawk') {
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5, a = -0.5 + t * 2.4;
+      const py = hy + h * (0.62 + 0.4 * Math.cos(a - 0.5)), pz = zc - d * 0.1 - d * 1.0 * Math.sin(a - 0.5);
+      s.rod([0, py, pz], [0, py + h * 0.24 * Math.cos(a - 0.5) * vol, pz - h * 0.24 * Math.sin(a - 0.5) * vol - 0.01], w * 0.2, w * 0.03, { color: shade(col, 0.85 + 0.2 * t), mat: 'hair', w: 'head', seg: 5 });
+    }
+    return;
+  }
+  const lines = style === 'short' || style === 'curly' || style === 'wild' ? HAIRLINES.short
+    : style === 'bun' || style === 'topknot' || style === 'ponytail' ? HAIRLINES.swept
+      : style === 'cropped' ? HAIRLINES.cropped : HAIRLINES.long;
+  hairCap(k, col, lines, 0.05 * vol);
   if (style === 'curly') {
-    capBall(0.98);
     let seed = 7;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const n = hair.count ?? 22;
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU * 2.4 + rnd() * 0.6, el = 0.12 + (i / n) * 1.25 + rnd() * 0.15;
-      const r = w * (0.26 + rnd() * 0.1) * vol;
-      const px = Math.cos(a) * Math.cos(el - 0.5) * w * 1.05, py = hy + h * (0.6 + 0.42 * Math.sin(el - 0.3)), pz = zc - d * 0.12 + Math.sin(a) * Math.cos(el - 0.5) * d * 1.1;
-      if (pz > zc + d * 0.62 && py < hy + h * 0.74) continue;
-      s.ball([px, py, pz], r, { color: shade(col, 0.8 + rnd() * 0.35), mat: 'hair', w: 'head', seg: 6, rows: 4 });
-    }
-    return;
-  }
-  if (style === 'mohawk') {
-    for (let i = 0; i < 6; i++) {
-      const t = i / 5, a = -0.5 + t * 2.4;
-      const py = hy + h * (0.62 + 0.42 * Math.cos(a - 0.5)), pz = zc - d * 0.1 - d * 1.0 * Math.sin(a - 0.5);
-      s.rod([0, py, pz], [0, py + h * 0.22 * Math.cos(a - 0.5) * vol, pz - h * 0.22 * Math.sin(a - 0.5) * vol - 0.01], w * 0.2, w * 0.03, { color: shade(col, 0.85 + 0.2 * t), mat: 'hair', w: 'head', seg: 5 });
+      const el = 0.2 + (i / n) * 1.25, a = (i / n) * TAU * 2.6 + rnd() * 0.5;   // spiral from the hairline to the crown
+      const r = w * (0.25 + rnd() * 0.08) * vol, ce = Math.cos(el);
+      const px = Math.cos(a) * ce * w * 1.06, py = hy + h * (0.6 + 0.42 * Math.sin(el)), pz = zc - d * 0.1 + Math.sin(a) * ce * d * 1.12;
+      if (pz > zc + d * 0.55 && py < hy + h * 0.8) continue;      // keep the face free
+      s.ball([px, py, pz], r, { color: shade(col, 0.82 + rnd() * 0.36), mat: 'hair', w: 'head', seg: 6, rows: 4 });
     }
     return;
   }
   if (style === 'wild') {
-    capBall(1.02);
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * TAU + 0.3, up = 0.35 + (i % 3) * 0.2;
       const bx = Math.cos(a) * w * 0.8, bz = zc - d * 0.2 + Math.sin(a) * d * 0.85, by = hy + h * (0.72 + up * 0.25);
@@ -1043,23 +1099,21 @@ function sculptHair(k, hooded = false) {
     }
     return;
   }
-  capBall(style === 'short' ? 1 : 1.03, style === 'short' ? 0 : 0.04);
-  if (hair.fringe !== false) {
-    s.ball([w * 0.2, hy + h * 0.76, zc + d * 0.62], [w * 0.7, h * 0.1, d * 0.34], { color: shade(col, 0.92), mat: 'hair', w: 'head', seg: 8, rows: 5, rot: [0.3, 0, -0.2] });
+  if (hair.fringe) { // side-swept fringe lock
+    s.ball([w * 0.25, hy + h * 0.8, zc + d * 0.74], [w * 0.62, h * 0.07, d * 0.3], { color: shade(col, 0.95), mat: 'hair', w: 'head', seg: 8, rows: 5, rot: [0.5, 0, -0.25] });
   }
   if (style === 'bun' || style === 'topknot') {
     const top = style === 'topknot';
-    s.ball(top ? [0, hy + h * 1.08, zc - d * 0.25] : [0, hy + h * 0.72, zc - d * 1.28], w * 0.42 * vol, { color: shade(col, 0.9), mat: 'hair', w: 'head', seg: 8, rows: 6 });
+    s.ball(top ? [0, hy + h * 1.1, zc - d * 0.25] : [0, hy + h * 0.72, zc - d * 1.3], w * 0.42 * vol, { color: shade(col, 0.9), mat: 'hair', w: 'head', seg: 8, rows: 6 });
     return;
   }
-  if (style === 'long' || style === 'braid' || style === 'braids2') {
-    // hair falling over the nape to the shoulders
+  if (style === 'long') { // hair falling over the nape to the shoulders
     const len = (hair.length ?? 0.5) * h * 2.2;
     s.tube({
-      seg: 8, mat: 'hair', color: col, cap: ['round', 'round'], grad: [1, 0.8],
+      seg: 8, mat: 'hair', color: col, cap: ['round', 'round'], grad: [0.95, 0.78],
       rings: [
-        { p: [0, hy + h * 0.5, zc - d * 0.7], rx: w * 1.04, rz: d * 0.55, w: 'head' },
-        { p: [0, hy + h * 0.16, zc - d * 0.82], rx: w * 0.98, rz: d * 0.42, w: 'head' },
+        { p: [0, hy + h * 0.34, zc - d * 0.62], rx: w * 1.06, rz: d * 0.5, w: 'head' },
+        { p: [0, hy + h * 0.1, zc - d * 0.8], rx: w * 1.0, rz: d * 0.4, w: 'head' },
         { p: [0, hy + h * 0.1 - len * 0.5, zc - d * 0.95], rx: w * 0.86, rz: d * 0.3, w: { head: 0.5, neck: 0.25, chest: 0.25 } },
         { p: [0, hy + h * 0.1 - len, zc - d * 1.02], rx: w * 0.6, rz: d * 0.2, w: { chest: 0.75, head: 0.25 } },
       ],
@@ -1069,23 +1123,25 @@ function sculptHair(k, hooded = false) {
     const pts = [];
     const stepL = r0 * 1.45;
     for (let i = 0; i < n; i++) pts.push([start[0] + dirv[0] * stepL * i, start[1] + dirv[1] * stepL * i, start[2] + dirv[2] * stepL * i]);
-    const pivots = [pts[0], pts[Math.floor(n / 2)]];
-    const names = k.chain(prefix, parent, pivots, { stiff: 60, damp: 6, drag: 0.09, sway: 0.02, minX: -0.5, maxX: 1.3, ...def });
-    const piv = [0, stepL * Math.floor(n / 2)];
+    const half = Math.floor(n / 2);
+    const names = k.chain(prefix, parent, [pts[0], pts[half]], { stiff: 60, damp: 6, drag: 0.09, sway: 0.02, minX: -0.5, maxX: 1.3, ...def });
+    const piv = [0, stepL * half];
     for (let i = 0; i < n; i++) {
       const r = r0 * (1 - 0.4 * (i / n));
-      s.ball(pts[i], [r, r * 0.95, r], { color: shade(col, i % 2 ? 0.82 : 1.02), mat: 'hair', w: chainWeights(stepL * i, piv, names, parent), seg: 6, rows: 4, rot: [0, i * 0.8, 0.3] });
+      s.ball(pts[i], [r, r * 0.95, r], { color: shade(col, i % 2 ? 0.8 : 1.04), mat: 'hair', w: chainWeights(stepL * i, piv, names, parent), seg: 6, rows: 4, rot: [0, i * 0.8, 0.3] });
     }
-    const end = pts[n - 1];
-    s.ball([end[0] + dirv[0] * stepL * 0.75, end[1] + dirv[1] * stepL * 0.75, end[2] + dirv[2] * stepL * 0.75], r0 * 0.52, { color: hair.tie ?? C.trim, mat: 'leather', w: names[1], seg: 6, rows: 4 });
-    s.rod([end[0] + dirv[0] * stepL * 1.0, end[1] + dirv[1] * stepL * 1.0, end[2] + dirv[2] * stepL * 1.0],
-      [end[0] + dirv[0] * stepL * 2.2, end[1] + dirv[1] * stepL * 2.2, end[2] + dirv[2] * stepL * 2.2], r0 * 0.5, r0 * 0.12, { color: shade(col, 0.9), mat: 'hair', w: names[1], seg: 5 });
+    const at = (f) => [pts[n - 1][0] + dirv[0] * stepL * f, pts[n - 1][1] + dirv[1] * stepL * f, pts[n - 1][2] + dirv[2] * stepL * f];
+    s.ball(at(0.75), r0 * 0.52, { color: hair.tie ?? C.trim, mat: 'leather', w: names[1], seg: 6, rows: 4 });
+    s.rod(at(1.0), at(2.2), r0 * 0.5, r0 * 0.12, { color: shade(col, 0.9), mat: 'hair', w: names[1], seg: 5 });
   };
-  if (style === 'braid') {
-    braid('braid', 'head', [nape[0], nape[1] - h * 0.02, nape[2] - d * 0.12], [0, -1, -0.12], hair.beads ?? 8, w * 0.3 * vol, {});
+  if (style === 'braid' && hair.side) { // braid laid forward over one shoulder
+    const sd = hair.side === 'L' ? 1 : -1;
+    braid('braid', 'head', [sd * w * 0.86, hy + h * 0.16, zc - d * 0.2], [sd * 0.16, -1, 0.34], hair.beads ?? 8, w * 0.28 * vol, { minX: -1.1, maxX: 0.4 });
+  } else if (style === 'braid') {
+    braid('braid', 'head', [nape[0], nape[1] + h * 0.04, nape[2] - d * 0.16], [0, -1, -0.1], hair.beads ?? 8, w * 0.3 * vol, {});
   } else if (style === 'braids2') {
     for (const sd of [1, -1]) {
-      braid(sd > 0 ? 'braidL' : 'braidR', 'head', [sd * w * 0.92, hy + h * 0.22, zc + d * 0.28], [sd * 0.1, -1, 0.14], hair.beads ?? 7, w * 0.3 * vol, { minX: -0.9, maxX: 0.5 });
+      braid(sd > 0 ? 'braidL' : 'braidR', 'head', [sd * w * 1.0, hy + h * 0.2, zc + d * 0.3], [sd * 0.12, -1, 0.16], hair.beads ?? 7, w * 0.3 * vol, { minX: -0.9, maxX: 0.5 });
     }
   } else if (style === 'ponytail') {
     const names = k.chain('pony', 'head', [[0, hy + h * 0.66, zc - d * 1.12]], { stiff: 55, damp: 6, drag: 0.1, sway: 0.03, minX: -0.3, maxX: 1.4 });
@@ -1110,10 +1166,7 @@ function sculptBeard(k) {
     }
   };
   if (style === 'moustache') { moustache(); return; }
-  if (style === 'stubble') {
-    s.ball([0, hy + h * 0.13, zc + d * 0.3], [w * 0.8, h * 0.17, d * 0.74], { color: mixColor(C.skin, col, 0.45), mat: 'skin', w: 'head', seg: 8, rows: 5 });
-    return;
-  }
+  if (style === 'stubble') return;                 // painted onto the head
   moustache();
   s.ball([0, hy + h * 0.12, zc + d * 0.34], [w * 0.9, h * 0.2, d * 0.8], { color: col, mat: 'hair', w: 'head', seg: 8, rows: 6 });
   if (style === 'short') return;
@@ -1155,7 +1208,7 @@ function sculptTail(k, o) {
 }
 
 function sculptHorns(k, o) {
-  const { s, C } = k;
+  const { s } = k;
   const { h, hy, w, d, zc } = k.head;
   const L = (o.length ?? 0.6) * h, col = o.color ?? 0x3a332c;
   for (const sd of [1, -1]) {
@@ -1168,7 +1221,6 @@ function sculptHorns(k, o) {
     }
     s.tube({ seg: 6, mat: 'bone', color: col, w: 'head', rings, cap: ['none', 'round'], axes: 'zx', grad: [0.8, 1.25] });
   }
-  void C;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1343,12 +1395,13 @@ OUTFIT.hood = (k, o) => {
   // lowered: bunched roll around the neck + pouch on the upper back
   const y = D.neckBaseY + 0.012 * D.u, R = D.neckR * 1.55;
   const rings = [];
-  for (let i = 0; i <= 8; i++) {
-    const a = FRONT + 0.55 + (i / 8) * (TAU - 1.1);
-    const back = Math.max(0, -Math.sin(a));
-    rings.push({ p: [Math.cos(a) * (R + 0.02 * D.u), y - 0.012 * D.u + back * 0.012, Math.sin(a) * (R + 0.012 * D.u) - back * 0.02 * D.u], r: (0.03 + 0.03 * back) * D.u * (o.size ?? 1) });
+  for (let i = 0; i <= 14; i++) {
+    const a = FRONT + 0.5 + (i / 14) * (TAU - 1.0);
+    const back = Math.max(0, -Math.sin(a)), end = Math.min(1, Math.min(i, 14 - i) / 2);
+    rings.push({ p: [Math.cos(a) * (R + 0.022 * D.u), y - 0.014 * D.u + back * 0.012, Math.sin(a) * (R + 0.014 * D.u) - back * 0.02 * D.u],
+      rx: (0.024 + 0.026 * back) * D.u * (o.size ?? 1) * (0.6 + 0.4 * end), rz: (0.03 + 0.034 * back) * D.u * (o.size ?? 1) * (0.6 + 0.4 * end) });
   }
-  s.tube({ seg: 6, mat: 'wool', color: shade(col, 1.08), axes: 'y', w: { chest: 0.8, neck: 0.2 }, rings });
+  s.tube({ seg: 7, mat: 'wool', color: shade(col, 1.1), axes: 'y', w: { chest: 0.8, neck: 0.2 }, rings });
   s.ball([0, D.neckBaseY - 0.05 * D.u, -D.chestZ * 0.9 - 0.03 * D.u], [0.105 * D.u, 0.1 * D.u, 0.062 * D.u], { color: col, mat: 'wool', w: 'chest', seg: 8, rows: 6, rot: [0.3, 0, 0] });
 };
 
@@ -1376,14 +1429,15 @@ OUTFIT.scarf = (k, o) => {
 OUTFIT.collar = (k, o) => { // fur or high collar
   const { s, D, C } = k;
   const col = o.color ?? shade(C.cloak, 1.3), fur = o.fur !== false;
-  const y = D.neckBaseY + 0.004, n = fur ? 10 : 8;
+  const y = D.neckBaseY + 0.004, n = 14;
   const rings = [];
   for (let i = 0; i <= n; i++) {
-    const a = FRONT + 0.4 + (i / n) * (TAU - 0.8);
-    const rr = (D.sw * 0.62);
-    rings.push({ p: [Math.cos(a) * rr, y - 0.01 + (fur ? Math.sin(i * 2.3) * 0.006 : 0), Math.sin(a) * (D.chestZ * 0.9) - 0.005], r: (o.size ?? 1) * 0.043 * D.u * (fur ? 1 + 0.18 * Math.sin(i * 1.9) : 0.8) });
+    const a = FRONT + 0.36 + (i / n) * (TAU - 0.72), end = 0.55 + 0.45 * Math.min(1, Math.min(i, n - i) / 2);
+    const rr = Math.max(D.neckR * 1.5, D.sw * 0.56);
+    rings.push({ p: [Math.cos(a) * rr, y - 0.012 + (fur ? Math.sin(i * 2.3) * 0.005 : 0), Math.sin(a) * (D.chestZ * 0.86) - 0.005],
+      r: (o.size ?? 1) * 0.04 * D.u * end * (fur ? 1 + 0.14 * Math.sin(i * 1.9) : 0.8) });
   }
-  s.tube({ seg: 6, mat: fur ? 'fur' : 'cloth', color: col, axes: 'y', w: 'chest', rings, noise: fur ? 0.16 : 0.05 });
+  s.tube({ seg: 7, mat: fur ? 'fur' : 'cloth', color: col, axes: 'y', w: 'chest', rings, noise: fur ? 0.16 : 0.05 });
 };
 
 OUTFIT.pauldrons = (k, o) => {
@@ -1410,7 +1464,7 @@ OUTFIT.pauldrons = (k, o) => {
 OUTFIT.breastplate = (k, o) => {
   const { s, D, C } = k;
   const col = o.color ?? C.metal, mat = o.mat ?? 'metal';
-  const y0 = o.bottom ?? lerp(D.spineY, D.chestY, 0.15), y1 = D.shoulderY - 0.02 * D.u;
+  const y0 = o.bottom ?? lerp(D.spineY, D.chestY, o.high ?? 0.15), y1 = D.shoulderY - 0.02 * D.u;   // high: 0 full cuirass … 1 chest plate only
   const off = 0.012 * D.u + (o.thick ?? 0);
   const ys = [y0, lerp(y0, y1, 0.35), lerp(y0, y1, 0.7), y1, y1 + 0.03 * D.u];
   s.tube({ seg: D.seg + 2, mat, color: col, cap: ['none', 'none'],
@@ -1418,8 +1472,7 @@ OUTFIT.breastplate = (k, o) => {
   if (o.rune != null) {
     const y = lerp(y0, y1, 0.62), t = k.torsoAt(y);
     const z = t.cz + t.rz + off + 0.012 * D.u;
-    s.slab([0, y - 0.04 * D.u, z], [0, y + 0.04 * D.u, z], 0.012 * D.u, 0.006, { color: o.rune, mat: 'glow', w: 'chest', noise: 0 });
-    s.slab([-0.032 * D.u, y + 0.012 * D.u, z], [0.032 * D.u, y + 0.012 * D.u, z], 0.01 * D.u, 0.006, { color: o.rune, mat: 'glow', w: 'chest', axes: 'zy', noise: 0 });
+    runeDiamond(s, [0, y, z], 0.036 * D.u, 0.05 * D.u, 0.007 * D.u, o.rune, 'chest');
   }
   if (o.trim != null) {
     s.tube({ seg: D.seg + 2, mat: 'gold', color: o.trim, cap: ['none', 'none'], rings: [hug(k, y0 - 0.006, off + 0.006), hug(k, y0 + 0.016 * D.u, off + 0.008)] });
@@ -1477,15 +1530,13 @@ OUTFIT.strap = (k, o) => { // diagonal chest strap
     const a = (i / n) * TAU;
     const y = lerp(D.spineY + 0.02, D.shoulderY - 0.01, 0.5 + 0.5 * Math.cos(a));
     const t = k.torsoAt(y);
-    const xo = dir * Math.cos(a) * -1;
-    void xo;
     rings.push({ p: [Math.sin(a) * (t.rx * 0.2) * dir + dir * t.rx * 0.55 * Math.cos(a), y, t.cz + Math.sin(a) * (t.rz + 0.012)], rx: 0.006, rz: 0.02 * D.u, w: t.w });
   }
   s.tube({ seg: 4, sq: 4, mat: 'leather', color: col, axes: 'x', rings, cap: ['none', 'none'] });
 };
 
 OUTFIT.apron = (k, o) => {
-  const { s, D, C } = k;
+  const { s, D } = k;
   const col = o.color ?? 0x4a3828;
   const y1 = D.chestY + 0.02, y0 = D.legLen - 0.3 * (D.legLen - D.ankleY);
   const rings = [];
@@ -1591,8 +1642,10 @@ OUTFIT.runeGlove = (k, o) => {
   s.tube({ seg: D.seg - 2, mat: 'leather', color: o.leather ?? 0x1c1a20, cap: ['flat', 'flat'], w: 'foreArm' + S,
     rings: [{ p: [ax, wy + D.faLen * 0.42, 0], r: D.foR * 1.3 }, { p: [ax, wy + 0.012, 0], r: D.wrR * 1.42 }] });
   const x = ax + sd * 0.034 * hs;
-  s.slab([x, wy - 0.075 * hs, 0.004], [x, wy - 0.02 * hs, 0.004], 0.006, 0.008 * hs, { color: col, mat: 'glow', w: 'hand' + S, noise: 0 });
-  s.slab([x, wy - 0.05 * hs, -0.022 * hs], [x, wy - 0.05 * hs, 0.03 * hs], 0.006, 0.007 * hs, { color: col, mat: 'glow', w: 'hand' + S, axes: 'xy', noise: 0 });
+  for (const dz of [1, -1]) {
+    s.slab([x, wy - 0.078 * hs, 0.004], [x, wy - 0.03 * hs, 0.004 + dz * 0.026 * hs], 0.006, 0.007 * hs, { color: col, mat: 'glow', w: 'hand' + S, axes: 'xz', noise: 0 });
+  }
+  s.ball([x, wy - 0.03 * hs, 0.004], [0.006, 0.009 * hs, 0.009 * hs], { color: col, mat: 'glow', w: 'hand' + S, seg: 6, rows: 4, noise: 0 });
   const fx = ax + sd * D.foR * 1.28;
   s.slab([fx, wy + D.faLen * 0.1, 0], [fx, wy + D.faLen * 0.36, 0], 0.005, 0.008 * hs, { color: col, mat: 'glow', w: 'foreArm' + S, noise: 0 });
   s.ball([fx + sd * 0.002, wy + D.faLen * 0.23, 0], [0.006, 0.02 * hs, 0.02 * hs], { color: col, mat: 'glow', w: 'foreArm' + S, seg: 6, rows: 4, noise: 0 });

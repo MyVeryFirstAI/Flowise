@@ -22,54 +22,54 @@ const FX_DEFS = {
   sparks: {
     light: { color: 0xffa040, intensity: 5, dist: 5, dur: 0.18 },
     emitters: [
-      { n: 14, tex: SPARK, add: 1, life: [0.25, 0.6], speed: [3, 8], cone: 0.5, grav: 13, drag: 1.2, size: [0.075, 0.02],
+      { n: 18, tex: SPARK, add: 1, life: [0.25, 0.6], speed: [3, 8], cone: 0.5, grav: 13, drag: 1.2, size: [0.12, 0.032],
         stretch: 0.045, c: [0xfff4cc, 0xffa23c, 0xb83200], bright: 3.2 },
     ],
   },
   dust: {
     emitters: [
-      { n: 10, tex: SMOKE, lit: 1, life: [0.6, 1.3], speed: [0.6, 1.8], cone: 0.5, flat: 0.35, up: [0.1, 0.5], rad: 0.25, grav: -0.2,
-        drag: 2.6, size: [0.3, 1.0], spin: 1.2, c: [0x8d7c66, 0x7a6c5a, 0x665a4c], alpha: 0.5 },
+      { n: 12, tex: SMOKE, lit: 1, life: [0.6, 1.3], speed: [0.6, 1.8], cone: 0.5, flat: 0.35, up: [0.1, 0.5], rad: 0.25, grav: -0.2,
+        drag: 2.6, size: [0.375, 1.25], spin: 1.2, c: [0xa8967c, 0x94836c, 0x7c6e5c], alpha: 0.6 },
     ],
   },
   hit: {
     light: { color: 0xfff0d0, intensity: 4, dist: 4, dur: 0.12 },
     emitters: [
-      { n: 1, tex: SOFT, add: 1, life: [0.12, 0.14], speed: [0, 0], size: [0.35, 1.0], c: [0xffffff, 0xffe8b0, 0xff9040], bright: 2.4 },
-      { n: 9, tex: SPARK, add: 1, life: [0.14, 0.32], speed: [4, 10], cone: 0.6, grav: 6, drag: 2, size: [0.09, 0.02],
+      { n: 1, tex: SOFT, add: 1, life: [0.12, 0.14], speed: [0, 0], size: [0.438, 1.25], c: [0xffffff, 0xffe8b0, 0xff9040], bright: 2.4 },
+      { n: 12, tex: SPARK, add: 1, life: [0.14, 0.32], speed: [4, 10], cone: 0.6, grav: 6, drag: 2, size: [0.144, 0.032],
         stretch: 0.05, c: [0xffffff, 0xffe0a0, 0xff7020], bright: 3 },
     ],
   },
   fire: {
     light: { color: 0xff8030, intensity: 9, dist: 7, dur: 0.55 },
     emitters: [
-      { n: 16, tex: SOFT, add: 1, life: [0.4, 0.85], speed: [0.3, 1.2], cone: 0.6, up: [1.2, 2.8], rad: 0.3, grav: -1.5, drag: 1.5,
-        size: [0.55, 0.12], c: [0xfff2b8, 0xff8a24, 0x7a1c00], bright: 1.7, alpha: 0.85 },
+      { n: 22, tex: SOFT, add: 1, life: [0.4, 0.85], speed: [0.3, 1.2], cone: 0.6, up: [1.2, 2.8], rad: 0.3, grav: -1.5, drag: 1.5,
+        size: [0.688, 0.15], c: [0xffd070, 0xff6a14, 0x7a1c00], bright: 1.25, alpha: 0.8 },
       { n: 6, tex: SPARK, add: 1, life: [0.5, 1.1], speed: [0.8, 2.5], cone: 0.4, up: [1.5, 3.5], grav: -0.5, drag: 0.8, turb: 3,
-        size: [0.05, 0.02], c: [0xffe0a0, 0xff7a20, 0x902000], bright: 3 },
-      { n: 4, tex: SMOKE, life: [0.9, 1.6], speed: [0.2, 0.6], up: [0.8, 1.6], rad: 0.25, grav: -0.4, drag: 1, size: [0.4, 1.3],
+        size: [0.08, 0.032], c: [0xffe0a0, 0xff7a20, 0x902000], bright: 3 },
+      { n: 4, tex: SMOKE, life: [0.9, 1.6], speed: [0.2, 0.6], up: [0.8, 1.6], rad: 0.25, grav: -0.4, drag: 1, size: [0.5, 1.625],
         spin: 0.8, c: [0x1c1a18, 0x2a2826, 0x3a3836], alpha: 0.4, fadeIn: 0.3 },
     ],
   },
   ember: {
     emitters: [
       { n: 10, tex: SPARK, add: 1, life: [1.0, 2.2], speed: [0.2, 0.8], cone: 0.7, up: [0.5, 1.4], rad: 0.3, grav: -0.3, drag: 0.6,
-        turb: 4, size: [0.06, 0.02], c: [0xffc864, 0xff5a10, 0x601000], bright: 3 },
+        turb: 4, size: [0.096, 0.032], c: [0xffc864, 0xff5a10, 0x601000], bright: 3 },
     ],
   },
   smoke: {
     emitters: [
       { n: 10, tex: SMOKE, lit: 1, life: [1.4, 2.6], speed: [0.2, 0.7], cone: 0.6, up: [0.6, 1.4], rad: 0.3, grav: -0.3, drag: 0.9,
-        size: [0.5, 1.7], spin: 0.7, c: [0x3a3734, 0x4a4744, 0x5a5856], alpha: 0.55, fadeIn: 0.2 },
+        size: [0.625, 2.125], spin: 0.7, c: [0x77736e, 0x86827e, 0x94918e], alpha: 0.65, fadeIn: 0.2 },
     ],
   },
   magic_nature: {
     light: { color: 0x70e050, intensity: 6, dist: 6, dur: 0.45 },
     emitters: [
       { n: 16, tex: SOFT, add: 1, life: [0.5, 1.1], speed: [0.8, 2.6], cone: 0.8, up: [0.4, 1.4], rad: 0.3, grav: -0.8, drag: 1.6,
-        turb: 5, size: [0.16, 0.03], c: [0xe2ffb0, 0x62d840, 0x1a6020], bright: 2.2 },
+        turb: 5, size: [0.256, 0.048], c: [0xe2ffb0, 0x62d840, 0x1a6020], bright: 2.2 },
       { n: 7, tex: SHARD, lit: 1, life: [0.8, 1.5], speed: [1.5, 3.5], cone: 0.7, up: [0.5, 1.5], grav: 3, drag: 1.8, turb: 4,
-        size: [0.11, 0.07], spin: 6, c: [0x6a9a3a, 0x4c7a2c, 0x3a5a22], alpha: 0.95 },
+        size: [0.176, 0.112], spin: 6, c: [0x6a9a3a, 0x4c7a2c, 0x3a5a22], alpha: 0.95 },
     ],
   },
   magic_rune: {
@@ -77,8 +77,8 @@ const FX_DEFS = {
     ring: { r1: 2.2, dur: 0.45, color: 0xffc24a },
     emitters: [
       { n: 14, tex: SHARD, add: 1, life: [0.4, 0.9], speed: [2.5, 5.5], cone: 1, flat: 0.25, up: [0.2, 1.2], grav: 1.5, drag: 2.4,
-        size: [0.12, 0.03], spin: 8, c: [0xfff0c0, 0xffb030, 0xa04800], bright: 2.6 },
-      { n: 6, tex: SOFT, add: 1, life: [0.3, 0.6], speed: [0.2, 0.8], up: [0.6, 1.6], rad: 0.4, size: [0.3, 0.05],
+        size: [0.192, 0.048], spin: 8, c: [0xfff0c0, 0xffb030, 0xa04800], bright: 2.6 },
+      { n: 6, tex: SOFT, add: 1, life: [0.3, 0.6], speed: [0.2, 0.8], up: [0.6, 1.6], rad: 0.4, size: [0.375, 0.062],
         c: [0xffe6a0, 0xff9a20, 0x7a3000], bright: 1.6 },
     ],
   },
@@ -86,8 +86,8 @@ const FX_DEFS = {
     light: { color: 0x9060ff, intensity: 7, dist: 6, dur: 0.45 },
     emitters: [
       { n: 18, tex: SOFT, add: 1, life: [0.45, 1.0], speed: [1.2, 4], cone: 1, rad: 0.15, grav: -0.5, drag: 2.8, turb: 7,
-        size: [0.2, 0.04], c: [0xece0ff, 0x8a5cff, 0x2a1a80], bright: 2.4 },
-      { n: 8, tex: SPARK, add: 1, life: [0.3, 0.7], speed: [3, 7], cone: 1, drag: 3, size: [0.07, 0.02], stretch: 0.04,
+        size: [0.32, 0.064], c: [0xece0ff, 0x8a5cff, 0x2a1a80], bright: 2.4 },
+      { n: 8, tex: SPARK, add: 1, life: [0.3, 0.7], speed: [3, 7], cone: 1, drag: 3, size: [0.112, 0.032], stretch: 0.04,
         c: [0xffffff, 0xb090ff, 0x4020c0], bright: 3 },
     ],
   },
@@ -95,34 +95,36 @@ const FX_DEFS = {
     light: { color: 0xb0c8ff, intensity: 16, dist: 11, dur: 0.28 },
     bolt: { height: 13, color: 0xbcd0ff, width: 0.5, dur: 0.22 },
     emitters: [
-      { n: 14, tex: SPARK, add: 1, life: [0.15, 0.45], speed: [4, 11], cone: 0.6, grav: 9, drag: 2.2, size: [0.08, 0.02],
+      { n: 14, tex: SPARK, add: 1, life: [0.15, 0.45], speed: [4, 11], cone: 0.6, grav: 9, drag: 2.2, size: [0.128, 0.032],
         stretch: 0.05, c: [0xffffff, 0xa8c8ff, 0x4060ff], bright: 3.6 },
-      { n: 1, tex: SOFT, add: 1, life: [0.14, 0.18], speed: [0, 0], size: [0.8, 2.2], c: [0xffffff, 0xc0d4ff, 0x5070ff], bright: 2.6 },
+      { n: 1, tex: SOFT, add: 1, life: [0.14, 0.18], speed: [0, 0], size: [1, 2.75], c: [0xffffff, 0xc0d4ff, 0x5070ff], bright: 2.6 },
     ],
   },
   frost: {
     light: { color: 0x90d0ff, intensity: 5, dist: 5, dur: 0.35 },
     emitters: [
-      { n: 12, tex: SHARD, add: 0.6, life: [0.4, 0.9], speed: [2.5, 6], cone: 0.7, grav: 6, drag: 1.8, size: [0.11, 0.04], spin: 7,
+      { n: 12, tex: SHARD, add: 0.6, life: [0.4, 0.9], speed: [2.5, 6], cone: 0.7, grav: 6, drag: 1.8, size: [0.176, 0.064], spin: 7,
         c: [0xffffff, 0xa8e0ff, 0x5090d0], bright: 1.8 },
-      { n: 6, tex: SMOKE, lit: 1, life: [0.6, 1.2], speed: [0.4, 1.4], cone: 0.8, rad: 0.2, drag: 2.2, size: [0.35, 1.0], spin: 0.6,
+      { n: 6, tex: SMOKE, lit: 1, life: [0.6, 1.2], speed: [0.4, 1.4], cone: 0.8, rad: 0.2, drag: 2.2, size: [0.438, 1.25], spin: 0.6,
         c: [0xf0f8ff, 0xc8e4f8, 0xa8d0f0], alpha: 0.42 },
     ],
   },
   shadow: {
     emitters: [
-      { n: 12, tex: SMOKE, life: [0.6, 1.3], speed: [0.5, 2], cone: 1, rad: 0.25, grav: -0.5, drag: 2.2, turb: 3, size: [0.4, 1.1],
+      { n: 12, tex: SMOKE, life: [0.6, 1.3], speed: [0.5, 2], cone: 1, rad: 0.25, grav: -0.5, drag: 2.2, turb: 3, size: [0.5, 1.375],
         spin: 1.5, c: [0x1c0e2c, 0x120820, 0x06030c], alpha: 0.8 },
-      { n: 8, tex: SPARK, add: 1, life: [0.4, 0.9], speed: [1.5, 4], cone: 1, drag: 2.4, turb: 5, size: [0.06, 0.02],
+      { n: 8, tex: SPARK, add: 1, life: [0.4, 0.9], speed: [1.5, 4], cone: 1, drag: 2.4, turb: 5, size: [0.096, 0.032],
         c: [0xd0a0ff, 0x7a30d0, 0x30104a], bright: 2.2 },
+      { n: 3, tex: SOFT, add: 1, life: [0.35, 0.6], speed: [0, 0.3], rad: 0.2, size: [0.9, 1.6], c: [0x8a4ae0, 0x4a1c90, 0x1a0838],
+        bright: 0.8, alpha: 0.6 },
     ],
   },
   light: {
     light: { color: 0xffe0a0, intensity: 14, dist: 10, dur: 0.6 },
     ring: { r1: 3, dur: 0.5, color: 0xffe2a0 },
     emitters: [
-      { n: 1, tex: SOFT, add: 1, life: [0.25, 0.3], speed: [0, 0], size: [0.8, 3.2], c: [0xffffff, 0xfff0c8, 0xffb050], bright: 2.2 },
-      { n: 18, tex: SPARK, add: 1, life: [0.5, 1.1], speed: [3, 8], cone: 1, grav: -0.6, drag: 2.6, size: [0.1, 0.02], stretch: 0.05,
+      { n: 1, tex: SOFT, add: 1, life: [0.25, 0.3], speed: [0, 0], size: [1, 4], c: [0xffffff, 0xfff0c8, 0xffb050], bright: 2.2 },
+      { n: 18, tex: SPARK, add: 1, life: [0.5, 1.1], speed: [3, 8], cone: 1, grav: -0.6, drag: 2.6, size: [0.16, 0.032], stretch: 0.05,
         c: [0xffffff, 0xffe0a0, 0xffa040], bright: 3 },
     ],
   },
@@ -130,51 +132,51 @@ const FX_DEFS = {
     light: { color: 0x90f0a0, intensity: 4, dist: 5, dur: 0.6 },
     emitters: [
       { n: 14, tex: SPARK, add: 1, life: [0.8, 1.5], speed: [0.1, 0.5], cone: 1, flat: 0.3, up: [0.7, 1.6], rad: 0.5, grav: -0.4,
-        drag: 0.8, turb: 3, size: [0.09, 0.02], c: [0xf4ffd8, 0x90f090, 0x30a060], bright: 2.4 },
-      { n: 4, tex: SOFT, add: 1, life: [0.5, 0.9], speed: [0, 0.2], up: [0.3, 0.8], rad: 0.3, size: [0.5, 0.15],
+        drag: 0.8, turb: 3, size: [0.144, 0.032], c: [0xf4ffd8, 0x90f090, 0x30a060], bright: 2.4 },
+      { n: 4, tex: SOFT, add: 1, life: [0.5, 0.9], speed: [0, 0.2], up: [0.3, 0.8], rad: 0.3, size: [0.625, 0.188],
         c: [0xd8ffd0, 0x70d880, 0x207040], bright: 0.9, alpha: 0.6 },
     ],
   },
   leaves: {
     emitters: [
       { n: 12, tex: SHARD, lit: 1, life: [1.0, 2.0], speed: [1, 3], cone: 0.8, up: [0.3, 1.2], rad: 0.3, grav: 2.4, drag: 2, turb: 5,
-        size: [0.12, 0.09], spin: 6, c: [0x7a8a3a, 0x8a6a2c, 0x5a4020], alpha: 0.95 },
+        size: [0.192, 0.144], spin: 6, c: [0x9cb04a, 0xb08a3a, 0x7a5a2c], alpha: 0.95 },
     ],
   },
   splash: {
     ring: { r1: 0.9, dur: 0.5, color: 0xc8dce8 },
     emitters: [
-      { n: 12, tex: SOFT, lit: 1, life: [0.35, 0.7], speed: [0.6, 2], cone: 0.35, up: [1.6, 3.8], grav: 12, drag: 0.6, size: [0.07, 0.035],
+      { n: 12, tex: SOFT, lit: 1, life: [0.35, 0.7], speed: [0.6, 2], cone: 0.35, up: [1.6, 3.8], grav: 12, drag: 0.6, size: [0.112, 0.056],
         stretch: 0.035, c: [0xe8f2f8, 0xc8dce8, 0xa8c4d8], alpha: 0.75 },
     ],
   },
   snow_puff: {
     emitters: [
-      { n: 9, tex: SMOKE, lit: 1, life: [0.5, 1.0], speed: [0.8, 2], cone: 0.6, flat: 0.5, rad: 0.2, grav: 0.6, drag: 2.6, size: [0.3, 0.85],
+      { n: 9, tex: SMOKE, lit: 1, life: [0.5, 1.0], speed: [0.8, 2], cone: 0.6, flat: 0.5, rad: 0.2, grav: 0.6, drag: 2.6, size: [0.375, 1.062],
         spin: 0.8, c: [0xf8fbff, 0xeef4fb, 0xdde8f4], alpha: 0.6 },
-      { n: 8, tex: SOFT, lit: 1, life: [0.5, 1.0], speed: [1.5, 3.5], cone: 0.5, grav: 7, drag: 1.2, size: [0.06, 0.03],
+      { n: 8, tex: SOFT, lit: 1, life: [0.5, 1.0], speed: [1.5, 3.5], cone: 0.5, grav: 7, drag: 1.2, size: [0.096, 0.048],
         c: [0xffffff, 0xf0f6fc, 0xe0ecf6], alpha: 0.9 },
     ],
   },
   rock_debris: {
     emitters: [
-      { n: 10, tex: SHARD, lit: 1, life: [0.6, 1.1], speed: [2.5, 6], cone: 0.45, grav: 14, drag: 0.5, size: [0.14, 0.11], spin: 9,
-        c: [0x6a665e, 0x5a5650, 0x4a4640], alpha: 1 },
-      { n: 5, tex: SMOKE, lit: 1, life: [0.6, 1.2], speed: [0.5, 1.5], cone: 0.7, flat: 0.4, rad: 0.2, drag: 2.4, size: [0.35, 1.0],
+      { n: 14, tex: SHARD, lit: 1, life: [0.6, 1.1], speed: [2.5, 6], cone: 0.45, grav: 14, drag: 0.5, size: [0.224, 0.176], spin: 9,
+        c: [0xa39e94, 0x8c877e, 0x767168], alpha: 1 },
+      { n: 5, tex: SMOKE, lit: 1, life: [0.6, 1.2], speed: [0.5, 1.5], cone: 0.7, flat: 0.4, rad: 0.2, drag: 2.4, size: [0.438, 1.25],
         spin: 1, c: [0x7a746a, 0x6a645c, 0x5a554e], alpha: 0.45 },
     ],
   },
   feathers: {
     emitters: [
       { n: 9, tex: SHARD, lit: 1, life: [1.2, 2.2], speed: [1, 2.8], cone: 0.8, up: [0.4, 1.2], grav: 1.6, drag: 2.4, turb: 6,
-        size: [0.14, 0.11], spin: 4, c: [0xd4cfc4, 0xb9b4aa, 0x9a958c], alpha: 0.95 },
+        size: [0.224, 0.176], spin: 4, c: [0xd4cfc4, 0xb9b4aa, 0x9a958c], alpha: 0.95 },
     ],
   },
   ash_puff: {
     emitters: [
       { n: 12, tex: SMOKE, lit: 1, life: [0.9, 1.8], speed: [0.4, 1.4], cone: 0.9, up: [0.3, 0.9], rad: 0.3, grav: -0.2, drag: 1.8,
-        size: [0.35, 1.2], spin: 0.9, c: [0x6a645e, 0x56524e, 0x45423f], alpha: 0.6 },
-      { n: 6, tex: SPARK, add: 1, life: [0.7, 1.4], speed: [0.3, 1.2], cone: 0.9, up: [0.4, 1.0], drag: 1, turb: 3, size: [0.045, 0.015],
+        size: [0.438, 1.5], spin: 0.9, c: [0x8c8680, 0x76726e, 0x625f5c], alpha: 0.65 },
+      { n: 6, tex: SPARK, add: 1, life: [0.7, 1.4], speed: [0.3, 1.2], cone: 0.9, up: [0.4, 1.0], drag: 1, turb: 3, size: [0.072, 0.024],
         c: [0xffb060, 0xd04a10, 0x401000], bright: 2 },
     ],
   },
@@ -183,7 +185,7 @@ const FX_DEFS = {
     ring: { r1: 0.9, dur: 0.4, color: 0xffe080 },
     emitters: [
       { n: 12, tex: SPARK, add: 1, life: [0.5, 1.0], speed: [0.3, 1.2], cone: 1, flat: 0.4, up: [1.0, 2.4], rad: 0.25, grav: 0.5, drag: 1.4,
-        turb: 3, size: [0.08, 0.02], c: [0xffffff, 0xffe070, 0xc08010], bright: 2.6 },
+        turb: 3, size: [0.128, 0.032], c: [0xffffff, 0xffe070, 0xc08010], bright: 2.6 },
     ],
   },
   levelup: {
@@ -191,8 +193,8 @@ const FX_DEFS = {
     ring: { r1: 3.2, dur: 0.7, color: 0xffd870 },
     emitters: [
       { n: 26, tex: SPARK, add: 1, life: [0.8, 1.7], speed: [0.2, 0.9], cone: 1, flat: 0.2, up: [1.6, 4.2], rad: 0.7, grav: 0.4, drag: 0.9,
-        turb: 3, size: [0.1, 0.02], c: [0xffffff, 0xffe080, 0xd08a10], bright: 3 },
-      { n: 10, tex: SOFT, add: 1, life: [0.6, 1.1], speed: [0, 0.3], up: [1.0, 2.6], rad: 0.5, size: [0.6, 0.12],
+        turb: 3, size: [0.16, 0.032], c: [0xffffff, 0xffe080, 0xd08a10], bright: 3 },
+      { n: 10, tex: SOFT, add: 1, life: [0.6, 1.1], speed: [0, 0.3], up: [1.0, 2.6], rad: 0.5, size: [0.75, 0.15],
         c: [0xfff4d0, 0xffc850, 0x8a4a00], bright: 1.1, alpha: 0.7 },
     ],
   },
@@ -215,6 +217,7 @@ const TRAIL_POOL = 8, TRAIL_SAMPLES = 22;
 const TELEGRAPH_FLASH = 0.2, TELEGRAPH_FADE = 0.12;
 const SHAPE_ID = { circle: 0, cone: 1, line: 2, ring: 3 };
 const MAX_BURST_DIST = 75;
+const PARTICLE_LIGHT_GAIN = 2.2, PARTICLE_LIGHT_MIN = 0.6;
 
 const PARTICLE_VERT = /* glsl */`
 attribute vec4 iPos, iCol, iVel, iMisc;
@@ -229,7 +232,7 @@ void main() {
   float sl = length(sv.xy);
   if (sl > 1e-4) {
     vec2 axis = sv.xy / sl;
-    mv.xy += vec2(-axis.y, axis.x) * corner.x * iPos.w + axis * corner.y * (iPos.w + sl);
+    mv.xy += vec2(axis.y, -axis.x) * corner.x * iPos.w + axis * corner.y * (iPos.w + sl);
   } else {
     float c = cos(iVel.w), s = sin(iVel.w);
     mv.xy += vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y) * iPos.w;
@@ -346,7 +349,7 @@ void main() {
   float c = 1.0 - abs(vSide);
   float glow = c * c;
   float core = pow(c, 7.0);
-  float ends = smoothstep(0.0, 0.04, vT) * smoothstep(1.0, 0.96, vT);
+  float ends = smoothstep(0.0, 0.04, vT) * (1.0 - smoothstep(0.96, 1.0, vT));
   vec3 col = uColor * (glow * 1.3 + core * 3.2) + vec3(core * 2.0);
   gl_FragColor = vec4(col * (1.0 - vFog), (glow + core) * ends * uOpacity);
 }`;
@@ -366,7 +369,7 @@ const TRAIL_FRAG = /* glsl */`
 uniform vec3 uColor;
 varying float vAlpha, vSide, vFog;
 void main() {
-  float a = vAlpha * vAlpha * (0.12 + 0.88 * vSide * vSide);
+  float a = vAlpha * vAlpha * (0.08 + 0.62 * vSide * vSide);
   gl_FragColor = vec4(uColor * (1.0 + vSide * 1.2) * (1.0 - vFog), a);
 }`;
 
@@ -512,7 +515,7 @@ export function createFx() {
   const pMat = new THREE.ShaderMaterial({
     uniforms: { uAtlas: { value: atlas }, uLight: lightColor, uFogColor: fogColor, uFogDensity: fogDensity },
     vertexShader: PARTICLE_VERT, fragmentShader: PARTICLE_FRAG, transparent: true, premultipliedAlpha: true,
-    depthWrite: false, toneMapped: false, fog: false,
+    depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false,
   });
   const pMesh = new THREE.Mesh(pGeo, pMat);
   pMesh.frustumCulled = false;
@@ -1044,7 +1047,10 @@ export function createFx() {
       time = (time + dt) % 3600;
       const fog = G.scene?.fog;
       if (fog) { fogColor.value.copy(fog.color); fogDensity.value = fog.density ?? 0; } else fogDensity.value = 0;
-      if (G.sky?.particleLight) lightColor.value.copy(G.sky.particleLight);
+      if (G.sky?.particleLight) {             // lit sprites: brighter than surfaces and never fully black
+        const l = lightColor.value.copy(G.sky.particleLight).multiplyScalar(PARTICLE_LIGHT_GAIN);
+        l.r = Math.max(l.r, PARTICLE_LIGHT_MIN); l.g = Math.max(l.g, PARTICLE_LIGHT_MIN); l.b = Math.max(l.b, PARTICLE_LIGHT_MIN);
+      }
       updateParticles(dt);
       updateLights(dt);
       updatePatches(dt);

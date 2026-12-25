@@ -43,8 +43,8 @@ const AMBIENCES = {
   forest_night(a) {
     a.bed('pink', { ft: 'bandpass', f: 2600, q: 0.8, vol: 0.07, am: [0.08, 0.6] });
     a.bed('brown', { ft: 'lowpass', f: 200, vol: 0.3, am: [0.04, 0.3] });
-    a.cricket(4300, 17, 0.014, 0.23);
-    a.cricket(5150, 21, 0.009, 0.31);
+    a.cricket(4300, 17, 0.028, 0.23);
+    a.cricket(5150, 21, 0.018, 0.31);
     a.every(8, 22, (t, out) => {            // owl-like call: two or three soft hoots
       const f = a.K.rr(340, 420), n = a.K.rand() < 0.5 ? 2 : 3;
       for (let i = 0; i < n; i++) {
@@ -59,7 +59,7 @@ const AMBIENCES = {
   marsh(a) {
     a.bed('brown', { ft: 'lowpass', f: 240, vol: 0.45, am: [0.06, 0.3] });
     a.bed('pink', { ft: 'bandpass', f: 600, q: 0.6, vol: 0.08, am: [0.09, 0.5] });
-    a.cricket(6200, 31, 0.006, 0.17);
+    a.cricket(6200, 31, 0.012, 0.17);
     a.every(0.7, 2.6, (t, out) => {         // bubbles rising through the mire
       const n = a.K.rand() < 0.3 ? 3 : 1;
       for (let i = 0; i < n; i++) {
@@ -386,7 +386,7 @@ export function createAudio() {
   let ctx = null, eng = null, timer = 0;
   let inited = false, userSuspended = false, muted = false;
   let lastTick = 0, autoIntensity = true, explicitAmbienceAt = -1e9;
-  let resumingUntil = 0, volumesChosen = false;
+  let resumingUntil = 0, seenMusicVol, seenSfxVol;      // seen*: the G.settings values last applied
   const want = { music: 'none', fade: 2, ambience: 'none', intensity: 0, musicVol: 0.7, sfxVol: 0.9 };
   const recentCue = new Map();           // cue name → performance.now() of the last play
   const offs = [];
@@ -427,12 +427,14 @@ export function createAudio() {
     timer = setInterval(tick, TICK_MS);
   }
 
-  /** Take the bus volumes from G.settings unless setVolumes() already chose them. */
+  /** Follow the volumes in G.settings: applied whenever they differ from what was seen last (cheap enough per frame). */
   function readSettings() {
     const s = G.settings;
-    if (!s || volumesChosen) return;
+    if (!s || (s.music === seenMusicVol && s.sfx === seenSfxVol)) return;
+    seenMusicVol = s.music; seenSfxVol = s.sfx;
     if (typeof s.music === 'number') want.musicVol = clamp01(s.music);
     if (typeof s.sfx === 'number') want.sfxVol = clamp01(s.sfx);
+    eng?.setVolumes(want.musicVol, want.sfxVol);
   }
 
   /** Distance attenuation and stereo position of a world point relative to G.camera. */
@@ -476,13 +478,19 @@ export function createAudio() {
       }
       document.addEventListener('visibilitychange', onVisibility);
       offs.push(() => document.removeEventListener('visibilitychange', onVisibility));
-      offs.push(G.events.on('settings:changed', (p) => api.setVolumes(p?.settings ?? G.settings ?? {})));
-      offs.push(G.events.on('chapter:loaded', (p) => {
+      const on = (name, fn) => offs.push(G.events.on(name, fn));
+      on('settings:changed', (p) => api.setVolumes(p?.settings ?? G.settings ?? {}));
+      // Story cues nobody else plays; a same-named effect from another module within the dedupe window wins.
+      on('boss:start', () => api.stinger('boss_intro'));
+      on('chapter:failed', () => api.stinger('fail'));
+      on('chapter:complete', () => api.stinger('victory'));
+      on('halfling:downed', () => api.playSfx('milo_down', { pos: G.halfling?.pos }));
+      on('chapter:loaded', (p) => {
         // No beat sets ambience: follow the chapter (explicit `ambience` field or its biome) unless someone just chose one.
         const ch = p?.chapter ?? G.chapter;
         if (!ch || (!ch.ambience && nowMs() - explicitAmbienceAt < 5000)) return;
         setAmbience(ambienceFor(ch));
-      }));
+      });
       if (globalThis.navigator?.userActivation?.hasBeenActive) api.unlock();
     },
 
@@ -523,10 +531,15 @@ export function createAudio() {
       } catch (err) { console.warn('[audio] playSfx failed', name, err); return false; }
     },
 
-    /** Crossfade to a music track (MUSIC id, 'none' = silence). */
-    setMusic(trackId, { fade = 2 } = {}) {
-      want.music = trackId || 'none'; want.fade = fade;
-      try { eng?.music.setTrack(want.music, { fade }); } catch (err) { console.warn('[audio] setMusic failed', trackId, err); }
+    /**
+     * Crossfade to a music track (MUSIC id, 'none' = silence).
+     * @param {string} trackId
+     * @param {{fade?:number}|number} [o] crossfade seconds (default 2); a bare number is accepted too
+     */
+    setMusic(trackId, o) {
+      const fade = typeof o === 'number' ? o : o?.fade ?? 2;
+      want.music = trackId || 'none'; want.fade = Math.max(0, fade);
+      try { eng?.music.setTrack(want.music, { fade: want.fade }); } catch (err) { console.warn('[audio] setMusic failed', trackId, err); }
     },
 
     /** Combat layer 0..1. Calling this turns off the automatic follow of G.combat.inCombat. */
@@ -556,8 +569,8 @@ export function createAudio() {
 
     /** Bus volumes 0..1; missing keys keep their value. Ambience follows the sfx volume. */
     setVolumes({ music, sfx } = {}) {
-      if (typeof music === 'number') { want.musicVol = clamp01(music); volumesChosen = true; }
-      if (typeof sfx === 'number') { want.sfxVol = clamp01(sfx); volumesChosen = true; }
+      if (typeof music === 'number') want.musicVol = clamp01(music);
+      if (typeof sfx === 'number') want.sfxVol = clamp01(sfx);
       try { eng?.setVolumes(want.musicVol, want.sfxVol); } catch (err) { console.warn('[audio] setVolumes failed', err); }
     },
 
@@ -567,8 +580,9 @@ export function createAudio() {
       try { eng?.setMaster(muted ? 0 : 0.9); } catch (err) { console.warn('[audio] setMuted failed', err); }
     },
 
-    /** Per-frame hook: follows combat state and keeps the scheduler alive when timers are throttled. */
+    /** Per-frame hook: follows G.settings volumes and combat state, keeps the scheduler alive when timers are throttled. */
     update() {
+      readSettings();
       if (!eng) return;
       if (autoIntensity) {
         const target = G.combat?.inCombat ? 1 : 0;

@@ -1,5 +1,5 @@
 // Equipment: item registry, inventory operations on G.profile, merchant stock and loot rolls.
-// Mods are flat {key: number} maps that classes.js sums together with skills and passives (see MOD_LABELS).
+// Item effects are flat {key: number} maps (`mods` + `special`) that classes.js sums with skills and passives.
 import { G } from '../core/ctx.js';
 import { clamp } from '../core/util.js';
 
@@ -15,8 +15,8 @@ export const RARITY = {
 };
 
 /**
- * German label per mod key as [label, isPercent] — the same shape the UI uses, so the tables can be merged.
- * Flat keys are shown as numbers, percent keys are fractions (0.05 = 5 %).
+ * German label per numeric effect key as [label, isPercent] — the shape the menus use (assign it to G.modLabels).
+ * Flat keys are plain numbers, percent keys are fractions (0.05 = 5 %).
  */
 export const MOD_LABELS = {
   atk: ['Angriff', false], def: ['Rüstung', false], hp: ['Leben', false], stamina: ['Ausdauer', false],
@@ -29,15 +29,44 @@ export const MOD_LABELS = {
   physDmgPct: ['Waffenschaden', true],
   resFire: ['Feuerresistenz', true], resFrost: ['Frostresistenz', true], resShadow: ['Schattenresistenz', true],
   resNature: ['Naturresistenz', true],
-  thornsPct: ['Dornen (Nahkampfschaden zurück)', true], killHealPct: ['Leben pro besiegtem Feind', true],
+  thornsPct: ['Dornen', true], killHealPct: ['Leben pro besiegtem Feind', true],
   lowHpAtkPct: ['Schaden bei wenig Leben', true], fullHpDmgPct: ['Schaden gegen unverletzte Feinde', true],
 };
+/** Sentences for on/off effects; these live in an item's `special` map and lead its description. */
+export const SPECIAL_TEXT = {
+  critBleed: 'Kritische Treffer lassen Feinde bluten.',
+  chillAura: 'Wer dich im Nahkampf trifft, wird verlangsamt.',
+  secondWind: 'Rettet dich einmal pro Kapitel vor dem Tod.',
+};
 
-const priced = (it) => { it.price = Math.round(RARITY[it.rarity].price * (0.7 + it.tier * 0.3)); return it; };
-const W = (id, cls, tier, name, rarity, mods, desc) => priced({ id, name, desc, slot: 'weapon', rarity, classes: [cls], tier, mods });
-const A = (id, cls, tier, name, rarity, mods, desc) => priced({ id, name, desc, slot: 'armor', rarity, classes: [cls], tier, mods });
-// Trinkets: `special` holds on/off effects (explained in desc); boss trophies are never sold by the merchant.
-const T = (id, tier, name, rarity, mods, desc, o = {}) => priced({ id, name, desc, slot: 'trinket', rarity, tier, mods, special: o.special ?? null, drop: o.boss ? 'boss' : 'any', shop: !o.boss });
+/** '+6 Angriff', '−10 % Abklingzeit' … for a numeric effect; the full sentence for an on/off effect. */
+function effectLine(key, v) {
+  if (SPECIAL_TEXT[key]) return SPECIAL_TEXT[key];
+  const [label, pct] = MOD_LABELS[key];
+  const abs = Math.abs(v);
+  const num = pct ? `${Math.round(abs * 100)} %` : String(Math.round(abs * 10) / 10).replace('.', ',');
+  return `${v > 0 ? '+' : '−'}${num} ${label}`;
+}
+
+/**
+ * Build an item: numeric effects become `mods` (stat chips in the menus), on/off effects become `special` and are
+ * spelled out at the start of the description; the price follows from rarity and tier.
+ */
+function makeItem(slot, id, tier, name, rarity, effects, lore, o = {}) {
+  const mods = {}, special = {}, lines = [];
+  for (const key in effects) {
+    if (SPECIAL_TEXT[key]) { special[key] = effects[key]; lines.push(SPECIAL_TEXT[key]); } else mods[key] = effects[key];
+  }
+  return {
+    id, name, slot, rarity, tier, mods, special: lines.length ? special : null, lore, desc: lines.length ? `${lines.join(' ')} ${lore}` : lore,
+    ...(o.cls ? { classes: [o.cls] } : null),
+    price: Math.round(RARITY[rarity].price * (0.7 + tier * 0.3)),
+    drop: o.boss ? 'boss' : 'any', shop: !o.boss,       // boss trophies are never sold by the merchant
+  };
+}
+const W = (id, cls, tier, name, rarity, effects, lore) => makeItem('weapon', id, tier, name, rarity, effects, lore, { cls });
+const A = (id, cls, tier, name, rarity, effects, lore) => makeItem('armor', id, tier, name, rarity, effects, lore, { cls });
+const T = (id, tier, name, rarity, effects, lore, o) => makeItem('trinket', id, tier, name, rarity, effects, lore, o);
 
 const LIST = [
   // Bows (Sylwen)
@@ -72,24 +101,37 @@ const LIST = [
   T('flask_moss', 1, 'Glutmoos-Flakon', 'common', { potionPower: 0.3 }, 'Ein Fingerhut Glutmoos im Trank wärmt bis in die Zehen.'),
   T('coin_lucky', 1, 'Glückspfennig', 'common', { goldPct: 0.25, xpPct: 0.05 }, 'Er landet immer auf der richtigen Seite. Meistens.'),
   T('ring_glimmer', 1, 'Glimmerring', 'uncommon', { crit: 0.05 }, 'Ein schmaler Ring, der im Dunkeln einen Hauch von Licht hält.'),
-  T('charm_wolf', 1, 'Wolfszahnkette', 'uncommon', { atk: 2 }, 'Kritische Treffer lassen Feinde bluten. Zähne eines Fahlwolfs – sie sind immer noch scharf.', { special: { critBleed: 1 } }),
+  T('charm_wolf', 1, 'Wolfszahnkette', 'uncommon', { atk: 2, critBleed: 1 }, 'Zähne eines Fahlwolfs – sie sind immer noch scharf.'),
   T('vial_oil', 1, 'Phiole mit Laternenöl', 'uncommon', { emberGain: 0.35 }, 'Milo schwört, dass die Herdglut damit schneller Atem holt.'),
   T('ring_thorn', 2, 'Dornenring', 'uncommon', { thornsPct: 0.2, def: 2 }, 'Wer zuschlägt, sticht sich.'),
   T('stone_ward', 2, 'Wachtstein', 'rare', { def: 4, hp: 25 }, 'Ein Splitter aus dem Sockel eines alten Wachfeuers.'),
   T('amulet_ember', 2, 'Glutstein-Amulett', 'rare', { fireDmgPct: 0.1, emberGain: 0.2 }, 'Der Stein ist handwarm, egal wie kalt die Nacht wird.'),
   T('claw_alpha', 2, 'Fang des Rudelvaters', 'rare', { fullHpDmgPct: 0.3, crit: 0.03 }, 'Der erste Biss entscheidet die Jagd.', { boss: true }),
-  T('pendant_frost', 3, 'Frostkern-Anhänger', 'rare', { resFrost: 0.25 }, 'Wer dich im Nahkampf trifft, wird verlangsamt. Ein Tropfen ewigen Eises, in Silber gefasst.', { special: { chillAura: 1 } }),
+  T('pendant_frost', 3, 'Frostkern-Anhänger', 'rare', { chillAura: 1, resFrost: 0.25 }, 'Ein Tropfen ewigen Eises, in Silber gefasst.'),
   T('brooch_wind', 3, 'Windspange', 'rare', { speed: 0.35, dodgeCostPct: -0.15 }, 'Vom Sturmgrat. Sie zerrt ständig am Umhang.'),
   T('band_blood', 3, 'Rotdorn-Band', 'rare', { killHealPct: 0.04, atk: 3 }, 'Das Abzeichen einer Räuberbande, die niemanden schonte.', { boss: true }),
   T('seal_warden', 4, 'Siegel der Lampenwärter', 'epic', { cooldown: -0.12, regen: 1 }, 'Das Zeichen derer, die das Licht hüten. Milo trägt das kleinere Gegenstück.'),
   T('lens_star', 4, 'Sternsplitter-Linse', 'epic', { critMult: 0.3, lightDmgPct: 0.1 }, 'Durch sie betrachtet hat jeder Feind eine schwache Stelle.'),
-  T('feather_ash', 4, 'Aschenfeder', 'epic', { resFire: 0.1 }, 'Rettet dich einmal pro Kapitel vor dem Tod. Sie zerfällt nie ganz – und wer sie trägt, auch nicht.', { boss: true, special: { secondWind: 1 } }),
+  T('feather_ash', 4, 'Aschenfeder', 'epic', { secondWind: 1, resFire: 0.1 }, 'Sie zerfällt nie ganz – und wer sie trägt, auch nicht.', { boss: true }),
   T('heart_dusk', 5, 'Dämmerherz', 'legendary', { lowHpAtkPct: 0.3, lifesteal: 0.05 }, 'Ein kalter Stein, der schlägt. Er gehört niemandem – noch nicht.', { boss: true }),
 ];
 
-/** Item registry by id. */
-export const ITEMS = Object.fromEntries(LIST.map((it) => [it.id, it]));
+/** Ids of the real items. */
 export const ITEM_IDS = LIST.map((it) => it.id);
+/**
+ * Item registry by id. Besides the real items it holds class-neutral reward ids for chapter data
+ * (`weapon_t1`…`weapon_t5`, `armor_t1`…`armor_t3`, marked `alias: true`): granting one hands out the hero's own gear.
+ */
+export const ITEMS = Object.fromEntries(LIST.map((it) => [it.id, it]));
+for (const [slot, tiers, noun] of [['weapon', 5, 'Waffe'], ['armor', 3, 'Rüstung']]) {
+  for (let tier = 1; tier <= tiers; tier++) {
+    const id = `${slot}_t${tier}`;
+    ITEMS[id] = {
+      id, alias: true, name: `${noun} (Stufe ${tier})`, lore: '', desc: `Wird zur passenden ${noun} deines Beschützers.`,
+      slot, rarity: ITEMS[`${slot}_elf_${tier}`].rarity, tier, mods: {}, special: null, price: 0, drop: 'none', shop: false,
+    };
+  }
+}
 
 const profile = () => G.profile;
 const classOf = (classId) => classId ?? G.profile?.classId ?? 'human';
@@ -108,13 +150,13 @@ export function tiersForChapter(chapterIndex) {
 
 /**
  * Resolve an id written by content authors to a real item id. Accepts exact ids, the class-neutral aliases
- * `weapon_tN` / `armor_tN` / `weapon` / `armor` / `trinket`, and maps unknown ids deterministically to a
- * fitting trinket so a reward is never lost.
+ * `weapon_tN` / `armor_tN` (tier N) and `weapon` / `armor` (tier fitting the chapter), and maps unknown ids
+ * deterministically to a fitting trinket so a reward is never lost.
  * @returns {string|null}
  */
 export function resolveItemId(id, classId, chapterIndex) {
   if (!id) return null;
-  if (ITEMS[id]) return id;
+  if (ITEMS[id] && !ITEMS[id].alias) return id;
   const cls = classOf(classId);
   const ci = chapterIndex ?? G.profile?.chapterIndex ?? 0;
   const tiers = tiersForChapter(ci);
@@ -154,18 +196,13 @@ export function buyPrice(id) {
 /** Gold received when selling. */
 export function sellValue(id) { return Math.round(buyPrice(id) * 0.4); }
 
-/** Player-facing German lines describing an item's mods, e.g. '+6 Angriff', '+5 % Krit-Chance'. */
+/** Player-facing German lines for every effect of an item, e.g. ['+11 Angriff', '+5 % Krit-Chance']. */
 export function modLines(idOrItem) {
   const it = typeof idOrItem === 'string' ? ITEMS[idOrItem] : idOrItem;
   const lines = [];
   if (!it) return lines;
-  for (const key in it.mods) {
-    const v = it.mods[key], meta = MOD_LABELS[key];
-    if (!meta) continue;
-    const abs = Math.abs(v);
-    const num = meta[1] ? `${Math.round(abs * 100)} %` : String(Math.round(abs * 10) / 10).replace('.', ',');
-    lines.push(`${v > 0 ? '+' : '−'}${num} ${meta[0]}`);
-  }
+  for (const key in it.mods) lines.push(effectLine(key, it.mods[key]));
+  if (it.special) for (const key in it.special) lines.push(effectLine(key, it.special[key]));
   return lines;
 }
 

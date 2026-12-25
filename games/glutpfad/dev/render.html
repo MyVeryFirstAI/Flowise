@@ -204,7 +204,12 @@ const api = window.__r = {
   /** Advance n simulation steps of dt seconds, rendering only the last one (fast under software GL). */
   step(n = 1, dt = 1 / 30) { for (let i = 0; i < n - 1; i++) update(dt); frame(dt); return renderer.stats; },
   front(d = 3, h = 1) { return new THREE.Vector3(hero.position.x + Math.sin(camYaw) * d, hero.position.y + h, hero.position.z + Math.cos(camYaw) * d); },
-  burst(type, opts) { fx.burst(type, api.front(3, 1), opts); },
+  /** Point beside the hero as seen from the camera: r metres to screen-right, f metres ahead, h metres up. */
+  beside(r = 1.5, f = 0.3, h = 1) {
+    return new THREE.Vector3(hero.position.x - Math.cos(camYaw) * r + Math.sin(camYaw) * f, hero.position.y + h,
+      hero.position.z + Math.sin(camYaw) * r + Math.cos(camYaw) * f);
+  },
+  burst(type, opts) { fx.burst(type, api.beside(), opts); },
   timeFrames(n = 20) {
     const t0 = performance.now();
     for (let i = 0; i < n; i++) frame(1 / 60);

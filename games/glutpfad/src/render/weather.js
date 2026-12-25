@@ -17,9 +17,9 @@ const FADE_RATE = 0.55;            // level change per second (≈ 2 s crossfade
  */
 const KINDS = {
   ash: [
-    { count: 420, box: [20, 12, 20], size: [0.04, 0.11], fall: [0.15, -0.55, 0.05], wind: 1.3, sway: 0.9, swayFreq: 0.7,
-      shape: 'flake', color: 0x7d7872, alpha: 0.85, lit: 1, spin: 1.2 },
-    { count: 46, box: [20, 10, 20], size: [0.035, 0.07], fall: [0.1, -0.35, 0.05], wind: 1.1, sway: 1.1, swayFreq: 0.9,
+    { count: 520, box: [20, 12, 20], size: [0.05, 0.12], fall: [0.15, -0.55, 0.05], wind: 1.3, sway: 0.9, swayFreq: 0.7,
+      shape: 'flake', color: 0xb4aea6, alpha: 0.9, lit: 1, spin: 1.2 },
+    { count: 60, box: [20, 10, 20], size: [0.09, 0.17], fall: [0.1, -0.35, 0.05], wind: 1.1, sway: 1.1, swayFreq: 0.9,
       shape: 'glow', color: 0xff6a22, bright: 2.8, alpha: 0.9, lit: 0, blink: 1 },
   ],
   rain: [
@@ -27,7 +27,7 @@ const KINDS = {
       shape: 'streak', streak: 0.045, color: 0xb9c8d8, alpha: 0.42, lit: 1 },
   ],
   snow: [
-    { count: 1100, box: [20, 12, 20], size: [0.05, 0.12], fall: [0, -1.25, 0], wind: 3.2, sway: 0.65, swayFreq: 0.8,
+    { count: 1100, box: [20, 12, 20], size: [0.04, 0.09], fall: [0, -1.25, 0], wind: 3.2, sway: 0.65, swayFreq: 0.8,
       shape: 'soft', color: 0xeef3fa, alpha: 0.95, lit: 1 },
   ],
   blizzard: [
@@ -37,7 +37,7 @@ const KINDS = {
       shape: 'puff', color: 0xf4f8fc, alpha: 0.26, lit: 1, ground: true },
   ],
   fireflies: [
-    { count: 90, box: [28, 5, 28], size: [0.1, 0.18], fall: [0, 0, 0], wind: 0.2, sway: 1.7, swayFreq: 0.55,
+    { count: 90, box: [28, 5, 28], size: [0.18, 0.32], fall: [0, 0, 0], wind: 0.2, sway: 1.7, swayFreq: 0.55,
       shape: 'glow', color: 0xc6f25a, bright: 3.4, alpha: 1, lit: 0, blink: 1, ground: true },
   ],
   mist: [
@@ -45,15 +45,15 @@ const KINDS = {
       shape: 'puff', color: 0xe2e8ec, alpha: 0.2, lit: 1, ground: true },
   ],
   embers: [
-    { count: 170, box: [20, 11, 20], size: [0.045, 0.1], fall: [0.1, 1.15, 0.05], wind: 1.0, sway: 1.3, swayFreq: 1.1,
+    { count: 240, box: [20, 11, 20], size: [0.1, 0.22], fall: [0.1, 1.15, 0.05], wind: 1.0, sway: 1.3, swayFreq: 1.1,
       shape: 'glow', color: 0xff7a26, bright: 3.6, alpha: 1, lit: 0, blink: 0.6 },
   ],
   leaves: [
-    { count: 110, box: [22, 11, 22], size: [0.14, 0.24], fall: [0.2, -0.95, 0.1], wind: 3.6, sway: 1.5, swayFreq: 0.9,
+    { count: 170, box: [22, 11, 22], size: [0.16, 0.28], fall: [0.2, -0.95, 0.1], wind: 3.6, sway: 1.5, swayFreq: 0.9,
       shape: 'leaf', color: 0x9a6c34, alpha: 0.95, lit: 1, spin: 1.6, tumble: 1 },
   ],
   spores: [
-    { count: 260, box: [22, 8, 22], size: [0.045, 0.09], fall: [0.03, 0.12, 0.02], wind: 0.4, sway: 0.9, swayFreq: 0.35,
+    { count: 300, box: [22, 8, 22], size: [0.1, 0.2], fall: [0.03, 0.12, 0.02], wind: 0.4, sway: 0.9, swayFreq: 0.35,
       shape: 'glow', color: 0x8cffd2, bright: 1.9, alpha: 0.9, lit: 0, blink: 0.4, ground: true },
   ],
 };
@@ -83,7 +83,7 @@ void main() {
   vec3 tail = mat3(viewMatrix) * uVel * uStreak;
   vec2 axis = normalize(tail.xy + vec2(0.0, 1e-4));
   mv.xyz += tail * (corner.y + 0.5);
-  mv.xy += vec2(-axis.y, axis.x) * corner.x * size + axis * corner.y * size;
+  mv.xy += vec2(axis.y, -axis.x) * corner.x * size + axis * corner.y * size;
 #else
   float a = uSpin * (uTime * (0.5 + aSeed.x) + ph);
   float c = cos(a), s = sin(a);
@@ -111,24 +111,24 @@ void main() {
   vec3 col = uColor;
   float a;
 #if SHAPE == 0
-  a = smoothstep(1.0, 0.15, r);
+  a = 1.0 - smoothstep(0.15, 1.0, r);
 #elif SHAPE == 1
   float core = max(1.0 - r, 0.0);
   a = core * core * 0.55 + pow(core, 6.0) * 1.6;
 #elif SHAPE == 2
-  a = (1.0 - abs(vUv.x) * 2.0) * smoothstep(0.5, 0.2, abs(vUv.y)) * (0.35 + 0.65 * (0.5 - vUv.y));
+  a = (1.0 - abs(vUv.x) * 2.0) * (1.0 - smoothstep(0.2, 0.5, abs(vUv.y))) * (0.35 + 0.65 * (0.5 - vUv.y));
 #elif SHAPE == 3
   float ang = atan(vUv.y, vUv.x);
-  a = smoothstep(1.0, 0.6, r * (1.0 + 0.32 * sin(ang * 3.0 + vSeed * 40.0)));
+  a = 1.0 - smoothstep(0.6, 1.0, r * (1.0 + 0.32 * sin(ang * 3.0 + vSeed * 40.0)));
   col *= 0.7 + 0.5 * fract(vSeed * 19.3);
 #elif SHAPE == 4
   float n = texture2D(uNoise, vUv * 0.42 + vSeed * vec2(3.1, 1.7)).r;
-  a = smoothstep(1.0, 0.0, r);
+  a = 1.0 - smoothstep(0.0, 1.0, r);
   a = a * a * (0.35 + n * 1.1);
 #else
   vec2 q = vUv * 2.0;
   float w = 0.52 * (1.0 - q.y * q.y);
-  a = smoothstep(w, w - 0.14, abs(q.x));
+  a = 1.0 - smoothstep(w - 0.14, w, abs(q.x));
   col *= mix(vec3(0.62, 0.5, 0.3), vec3(1.25, 0.95, 0.5), fract(vSeed * 13.7)) * (0.75 + 0.25 * smoothstep(0.0, 0.1, abs(q.x)));
 #endif
   col = mix(col, col * uLight, uLit);
@@ -155,7 +155,8 @@ export function createWeather() {
   G.scene.add(root);
 
   const quad = new THREE.PlaneGeometry(1, 1);
-  const layers = new Map();          // kind → [layer]
+  const byKind = new Map();          // kind → [layer]
+  const layers = [];                 // every built layer (flat, iterated per frame)
   const shared = { uTime: { value: 0 }, uLight: { value: new THREE.Color(1, 1, 1) }, uFogColor: { value: new THREE.Color() },
     uFogDensity: { value: 0 }, uGroundY: { value: 0 }, uNoise: { value: getNoiseTexture() } };
   let time = 0, wind = 0.3, splashTimer = 0;
@@ -190,7 +191,7 @@ export function createWeather() {
       uAlpha: { value: cfg.alpha }, uLit: { value: cfg.lit },
     };
     const material = new THREE.ShaderMaterial({
-      uniforms, defines, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
+      uniforms, defines, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: false, fog: false,
     });
     const mesh = new THREE.Mesh(geo, material);
@@ -198,12 +199,18 @@ export function createWeather() {
     mesh.renderOrder = 8;
     mesh.visible = false;
     root.add(mesh);
-    return { cfg, count, mesh, uniforms, level: 0, target: 0 };
+    const layer = { kind: '', cfg, count, mesh, uniforms, level: 0, target: 0 };
+    layers.push(layer);
+    return layer;
   }
 
   function layersOf(kind) {
-    let list = layers.get(kind);
-    if (!list) { list = KINDS[kind].map(buildLayer); layers.set(kind, list); }
+    let list = byKind.get(kind);
+    if (!list) {
+      list = KINDS[kind].map(buildLayer);
+      for (const layer of list) layer.kind = kind;
+      byKind.set(kind, list);
+    }
     return list;
   }
 
@@ -235,7 +242,7 @@ export function createWeather() {
       const known = Object.hasOwn(KINDS, kind);
       weather.kind = known ? kind : 'none';
       weather.intensity = known ? clamp(intensity, 0, 1.5) : 0;
-      for (const list of layers.values()) for (const layer of list) layer.target = 0;
+      for (const layer of layers) layer.target = 0;
       if (known && weather.intensity > 0) for (const layer of layersOf(kind)) layer.target = weather.intensity;
     },
 
@@ -263,33 +270,32 @@ export function createWeather() {
       _fwd.y = 0;
       if (_fwd.lengthSq() > 1e-6) _fwd.normalize();
 
-      for (const [kind, list] of layers) {
-        for (const layer of list) {
-          const { cfg, uniforms, mesh } = layer;
-          if (layer.level !== layer.target) {
-            const step = FADE_RATE * dt * Math.max(1, layer.target);
-            layer.level = layer.level < layer.target ? Math.min(layer.target, layer.level + step) : Math.max(layer.target, layer.level - step);
-          }
-          const on = layer.level > 0.004;
-          if (mesh.visible !== on) mesh.visible = on;
-          if (!on) continue;
-          const box = uniforms.uBox.value;
-          const vel = uniforms.uVel.value.set(cfg.fall[0], cfg.fall[1], cfg.fall[2]).addScaledVector(WIND_DIR, cfg.wind * w);
-          const off = uniforms.uOffset.value.addScaledVector(vel, dt);
-          off.x %= box.x; off.y %= box.y; off.z %= box.z;
-          const c = uniforms.uCenter.value.copy(cam.position).addScaledVector(_fwd, box.z * 0.3);
-          c.y = cfg.ground ? groundY + box.y * 0.5 - 0.4 : cam.position.y + box.y * 0.12;
-          uniforms.uLevel.value = Math.min(layer.level, 1);
-          uniforms.uAlpha.value = cfg.alpha * Math.max(1, layer.level);
-          mesh.geometry.instanceCount = Math.min(layer.count, Math.ceil(layer.count * Math.min(1, layer.level + 0.15)));
-          if (kind === 'rain' && focusPos) rainSplashes(dt, Math.min(layer.level, 1), focusPos);
+      for (const layer of layers) {
+        const cfg = layer.cfg, uniforms = layer.uniforms, mesh = layer.mesh;
+        if (layer.level !== layer.target) {
+          const step = FADE_RATE * dt * Math.max(1, layer.target);
+          layer.level = layer.level < layer.target ? Math.min(layer.target, layer.level + step) : Math.max(layer.target, layer.level - step);
         }
+        const on = layer.level > 0.004;
+        if (mesh.visible !== on) mesh.visible = on;
+        if (!on) continue;
+        const box = uniforms.uBox.value;
+        const vel = uniforms.uVel.value.set(cfg.fall[0], cfg.fall[1], cfg.fall[2]).addScaledVector(WIND_DIR, cfg.wind * w);
+        const off = uniforms.uOffset.value.addScaledVector(vel, dt);
+        off.x %= box.x; off.y %= box.y; off.z %= box.z;
+        const c = uniforms.uCenter.value.copy(cam.position).addScaledVector(_fwd, box.z * 0.3);
+        c.y = cfg.ground ? groundY + box.y * 0.5 - 0.4 : cam.position.y + box.y * 0.12;
+        uniforms.uLevel.value = Math.min(layer.level, 1);
+        uniforms.uAlpha.value = cfg.alpha * Math.max(1, layer.level);
+        mesh.geometry.instanceCount = Math.min(layer.count, Math.ceil(layer.count * Math.min(1, layer.level + 0.15)));
+        if (layer.kind === 'rain' && focusPos) rainSplashes(dt, Math.min(layer.level, 1), focusPos);
       }
     },
 
     dispose() {
-      for (const list of layers.values()) for (const layer of list) { layer.mesh.geometry.dispose(); layer.mesh.material.dispose(); }
-      layers.clear();
+      for (const layer of layers) { layer.mesh.geometry.dispose(); layer.mesh.material.dispose(); }
+      layers.length = 0;
+      byKind.clear();
       quad.dispose();
       root.removeFromParent();
       if (G.weather === weather) G.weather = null;

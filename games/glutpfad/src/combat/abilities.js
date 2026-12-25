@@ -155,14 +155,13 @@ const SLOW_SHORT = { id: 'slow', dur: 1.2, power: 0.35 };
  * Ability registry. `use(player, aim)` fires the effect at the cast point; aim = {target, x, y, z, yaw}.
  * cooldown in seconds · castTime = length of the cast action · castPoint = moment the effect happens ·
  * range = how far a target is searched (0 = centred on the hero) · needsTarget = refuse to cast without one ·
- * icon = name from the UI icon sets · iconPath = own SVG path data for a 24×24 viewBox, meant to be stroked.
+ * icon = icon name understood by the HUD and the touch buttons.
  */
 export const ABILITIES = {
   // ───────────────────────── Sylwen ─────────────────────────
   pfeilhagel: {
     id: 'pfeilhagel', classId: 'elf', name: 'Pfeilhagel', icon: 'arrows',
     desc: 'Sylwen schießt eine Salve in den Himmel. Fünf Wellen von Pfeilen regnen auf ein Gebiet herab und verlangsamen alle Feinde darin.',
-    iconPath: 'M6 3v12m-3-3l3 3 3-3M12 6v14m-3-3l3 3 3-3M18 3v12m-3-3l3 3 3-3',
     cooldown: 14, unlockLevel: 1, clip: 'bow_release', castTime: 0.55, castPoint: 0.25, range: 18, reach: 9, sfx: 'bow_release',
     use(p, aim) {
       const r = 4.4 * (1 + p.mod('pfeilhagel.radius'));
@@ -186,7 +185,6 @@ export const ABILITIES = {
   dornenranken: {
     id: 'dornenranken', classId: 'elf', name: 'Dornenranken', icon: 'leaf',
     desc: 'Dornige Ranken brechen in einer Linie aus dem Boden, verletzen alle Feinde auf ihrem Weg und fesseln sie an Ort und Stelle.',
-    iconPath: 'M4 20c4-2 4-6 8-8s4-6 8-8M9 15l-3-1M12 12l1-3M15 9l3 1M8 17l1 3',
     cooldown: 11, unlockLevel: 2, clip: 'cast', castTime: 0.6, castPoint: 0.28, range: 12, reach: 6, sfx: 'spell_nature',
     use(p, aim) {
       const fxn = Math.sin(aim.yaw), fzn = Math.cos(aim.yaw);
@@ -219,7 +217,6 @@ export const ABILITIES = {
   heilender_tau: {
     id: 'heilender_tau', classId: 'elf', name: 'Heilender Tau', icon: 'heal',
     desc: 'Kühler Waldtau heilt Sylwen und Milo über sechs Sekunden und wäscht Gift, Feuer und Fesseln von ihnen ab.',
-    iconPath: 'M12 3c-3 4.5-6 7.5-6 11a6 6 0 0 0 12 0c0-3.5-3-6.5-6-11zM12 11v6M9 14h6',
     cooldown: 22, unlockLevel: 4, clip: 'cast', castTime: 0.5, castPoint: 0.22, range: 0, sfx: 'heal',
     use(p) {
       const frac = 0.3 * (1 + p.mod('heilender_tau.heal'));
@@ -243,7 +240,6 @@ export const ABILITIES = {
   erdstoss: {
     id: 'erdstoss', classId: 'dwarf', name: 'Erdstoß', icon: 'slam',
     desc: 'Dagna rammt ihre Axt in den Boden. Die Erschütterung trifft alle Feinde ringsum und betäubt sie.',
-    iconPath: 'M12 3v8M8 7l4 4 4-4M3 14h5l2 3 2-4 2 4 2-3h5M5 20h14',
     cooldown: 12, unlockLevel: 1, clip: 'heavy', castTime: 0.8, castPoint: 0.4, range: 0, sfx: 'swing_heavy', armor: true,
     use(p) {
       const r = 5 * (1 + p.mod('erdstoss.radius'));
@@ -265,7 +261,6 @@ export const ABILITIES = {
   runenwall: {
     id: 'runenwall', classId: 'dwarf', name: 'Runenwall', icon: 'rune',
     desc: 'Ein Ring aus leuchtenden Runen schützt Dagna und Milo mit einem Schild. Feinde, die ihn betreten, werden zurückgeworfen und verbrannt. Steht Milo weiter weg, entsteht der Ring bei ihm.',
-    iconPath: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v10M12 7l4 3-4 3',
     cooldown: 20, unlockLevel: 2, clip: 'cast', castTime: 0.6, castPoint: 0.3, range: 0, sfx: 'spell_rune',
     use(p) {
       // Close to Milo the ring covers both; from further away it is sent to him — he cannot defend himself.
@@ -285,7 +280,6 @@ export const ABILITIES = {
   axtwurf: {
     id: 'axtwurf', classId: 'dwarf', name: 'Axtwurf', icon: 'axe',
     desc: 'Dagna schleudert ihre Runenaxt. Sie durchschlägt jeden Feind auf ihrer Bahn, lässt ihn bluten – und kehrt in ihre Hand zurück.',
-    iconPath: 'M5 20L15 6M13 4c3-1 6 0 7 3-1 3-4 4-7 3zM3 14a4 4 0 0 1 4 4',
     cooldown: 9, unlockLevel: 4, clip: 'throw', castTime: 0.5, castPoint: 0.24, range: 14, reach: 8, sfx: 'throw',
     use(p, aim) {
       p.muzzle(v2);
@@ -295,7 +289,9 @@ export const ABILITIES = {
         kind: 'axe', from: v2, dir, speed: 21, damage: p.stats.atk * 1.3 * (1 + p.mod('axtwurf.damage')), dmgKind: 'phys',
         faction: p.faction, source: p, pierce: 99, returnTo: p, range: 11 + p.mod('axtwurf.range'), stagger: 18, knockback: 2,
         status: { id: 'bleed', dur: 4, power: p.stats.atk * 0.12 }, life: 4, scale: 1.25,
+        onExpire: () => p.showWeapon('axe', true),
       });
+      p.showWeapon('axe', false);
     },
   },
 
@@ -303,7 +299,6 @@ export const ABILITIES = {
   flammenklinge: {
     id: 'flammenklinge', classId: 'human', name: 'Flammenklinge', icon: 'flame',
     desc: 'Kael lässt Feuer über seine Klinge laufen. Für kurze Zeit treffen seine Hiebe härter und setzen Feinde in Brand.',
-    iconPath: 'M5 19l3-3M7 15l2 2M8 16L18 5h1v1L9 17M16 14c2 1 3 3 2 5-2 0-3-2-2-5z',
     cooldown: 18, unlockLevel: 1, clip: 'cast', castTime: 0.35, castPoint: 0.15, range: 0, sfx: 'spell_fire', mobile: true,
     use(p) {
       p.setFlameBlade(10 + p.mod('flammenklinge.dur'), 0.35 + p.mod('flammenklinge.bonus'));
@@ -316,7 +311,6 @@ export const ABILITIES = {
   kettenblitz: {
     id: 'kettenblitz', classId: 'human', name: 'Kettenblitz', icon: 'bolt',
     desc: 'Ein Blitz springt vom ersten Ziel auf bis zu vier weitere Feinde über und lässt sie kurz erstarren.',
-    iconPath: 'M13 2L5 13h5l-2 9 9-12h-5z',
     cooldown: 10, unlockLevel: 2, clip: 'cast', castTime: 0.5, castPoint: 0.2, range: 15, needsTarget: true, sfx: 'spell_lightning',
     use(p, aim) {
       const jumps = 5 + Math.floor(p.mod('kettenblitz.jumps'));
@@ -354,7 +348,6 @@ export const ABILITIES = {
   feuerring: {
     id: 'feuerring', classId: 'human', name: 'Feuerring', icon: 'light',
     desc: 'Ein Ring aus Flammen bricht um Kael hervor, verbrennt alle Feinde in der Nähe und schleudert sie zurück.',
-    iconPath: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9c2 2 3 3 3 5a3 3 0 0 1-6 0c0-1 1-2 1-3 1 0 1 1 2 1 0-1 0-2 0-3z',
     cooldown: 16, unlockLevel: 4, clip: 'cast', castTime: 0.6, castPoint: 0.3, range: 0, sfx: 'spell_fire', armor: true,
     use(p) {
       const r = 5.2 * (1 + p.mod('feuerring.radius'));

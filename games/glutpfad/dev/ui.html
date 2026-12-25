@@ -11,9 +11,6 @@
       radial-gradient(ellipse 60% 40% at 62% 58%, rgba(255,150,70,.55), transparent 70%),
       linear-gradient(180deg, #0c1420 0%, #1d2536 30%, #5a3b3a 52%, #c26a35 62%, #2a1c14 63%, #141009 100%); }
   #backdrop svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #mock-touch { position: fixed; inset: 0; pointer-events: none; display: none; }
-  #mock-touch.on { display: block; }
-  #mock-touch i { position: absolute; border-radius: 50%; border: 1.5px solid rgba(240,217,160,.45); background: rgba(12,10,9,.45); }
   #dev { position: fixed; left: 0; right: 0; bottom: 0; z-index: 99; display: none; flex-wrap: wrap; gap: 4px; padding: 6px; background: rgba(0,0,0,.8); }
   #dev.on { display: flex; }
   #dev button { font: 12px system-ui; padding: 6px 8px; }
@@ -32,7 +29,6 @@
     <g fill="#241a1a"><rect x="590" y="300" width="26" height="60" rx="8"/><circle cx="603" cy="290" r="12"/></g>
   </svg>
 </div>
-<div id="mock-touch"></div>
 <div id="ui"></div>
 <div id="dev"></div>
 
@@ -49,16 +45,32 @@ window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason
 
 // ------------------------------------------------------------------ mocked game context
 const classId = params.get('class') ?? 'elf';
-G.settings = { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true };
+const firstSkills = { elf: ['schnelle_sehne', 'falkenauge'], dwarf: ['erzhaut', 'wuchtschlag'], human: ['klingentanz', 'funkenflug'] }[classId];
+G.settings = { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: params.get('lefty') === '1', damageNumbers: true, vibration: true };
 G.profile = {
-  version: 1, classId, difficulty: 'normal', level: 4, xp: 210, skillPoints: 2, skills: { vigor: 2, edge: 1 },
-  equipment: { weapon: 'bow_ash', armor: 'armor_leather', trinket: null }, inventory: ['bow_ash', 'armor_leather', 'armor_mail', 'ring_glimmer'],
+  version: 1, classId, difficulty: 'normal', level: 4, xp: 60, skillPoints: 2, skills: { [firstSkills[0]]: 2, [firstSkills[1]]: 1 },
+  equipment: { weapon: `weapon_${classId}_1`, armor: `armor_${classId}_1`, trinket: null },
+  inventory: [`weapon_${classId}_1`, `armor_${classId}_1`, `weapon_${classId}_2`, 'ring_glimmer'],
   potions: 2, gold: 135, chapterIndex: 1, checkpoint: null, flags: {}, stats: { kills: 57, deaths: 2, playTime: 1694, secrets: 3 },
 };
+// data=real: the game's own class / ability / item tables and progression system instead of the UI's built-in fallback
+const realData = params.get('data') === 'real';
+if (realData) {
+  const [{ CLASSES }, { ABILITIES }, items, { createProgression }] = await Promise.all([
+    import('../src/combat/classes.js'), import('../src/combat/abilities.js'), import('../src/combat/items.js'), import('../src/combat/progression.js')]);
+  G.classes = CLASSES; G.abilities = ABILITIES; G.items = items.ITEMS; G.modLabels = items.MOD_LABELS;
+  G.progression = createProgression();
+}
 let saveExists = params.get('save') === '1';
 const log = [];
 G.save = { hasSave: () => saveExists, saveSettings: () => log.push('saveSettings'), saveProfile: () => log.push('saveProfile') };
-G.input = { isTouch: touch, pressed: () => false };
+const actions = {};
+G.input = {
+  isTouch: touch, enabled: true, pressed: () => false,
+  simulate: (a, down) => { actions[a] = down; log.push(`input:${a}:${down}`); },
+  setAction: (a, down) => { actions[a] = down; }, setStick() {}, addLookPixels() {},
+};
+G.script = { skip: () => { log.push('script:skip'); return G.state === 'cutscene' || G.state === 'dialogue'; }, objective: null };
 G.audio = { playSfx: (n) => log.push(`sfx:${n}`), unlock() {}, setVolumes() {} };
 G.game = {
   setState(s) { const from = G.state; G.state = s; G.events.emit('state:changed', { from, to: s }); },
@@ -90,31 +102,30 @@ G.ui = createUI();
 G.ui.init();
 
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+// ------------------------------------------------------------------ the real touch controls, when that module exists
+let touchControls = null;
+if (touch) {
+  try {
+    const { createTouchControls } = await import('../src/ui/touch.js');
+    touchControls = createTouchControls(document.getElementById('ui'), {});
+  } catch (err) { console.info('touch controls not available:', err.message); }
+}
+
 let last = performance.now();
 let paused = false;
 (function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!paused) G.ui.update(dt);
+  if (paused) return;
+  G.ui.update(dt);
+  touchControls?.update(dt);
 })(last);
-
-// ------------------------------------------------------------------ mock touch controls (layout reference only)
-const mt = document.getElementById('mock-touch');
-if (touch) {
-  mt.classList.add('on');
-  const add = (r, right, bottom, extra = '') => { const i = document.createElement('i'); i.style.cssText = `width:${r * 2}px;height:${r * 2}px;right:${right}px;bottom:${bottom}px;${extra}`; mt.append(i); };
-  add(42, 34, 30); add(30, 132, 22); add(30, 128, 96); add(28, 64, 134); add(28, 0, 0, 'display:none');
-  add(26, 190, 60); add(26, 186, 130); add(26, 124, 172); add(24, 30, 200);
-  const top = (r, right, y) => { const i = document.createElement('i'); i.style.cssText = `width:${r * 2}px;height:${r * 2}px;right:${right}px;top:${y}px;`; mt.append(i); };
-  top(22, 20, 52); top(22, 74, 52); top(22, 128, 52);
-  const stick = document.createElement('i'); stick.style.cssText = 'width:110px;height:110px;left:56px;bottom:40px;'; mt.append(stick);
-}
 
 // ------------------------------------------------------------------ scenes
 const ui = G.ui;
-const playing = () => { ui.cinematic(false); G.game.setState('playing'); mt.classList.toggle('on', touch); };
-const hideTouch = () => mt.classList.remove('on');
+const playing = () => { ui.cinematic(false); G.game.setState('playing'); };
+const hideTouch = () => { if (G.state === 'playing') G.game.setState('menu'); };
 const scenes = {
   title() { hideTouch(); G.state = 'title'; ui.showTitle().then((r) => log.push(`title:${r.action}`)); },
   titleSave() { saveExists = true; scenes.title(); },
@@ -178,7 +189,7 @@ const scenes = {
     ui.dialogue([{ who: 'narrator', text: 'In jener Nacht erlosch das letzte Herdfeuer von Distelgrund. Nur in einer kleinen Messinglaterne glomm noch ein Funke.' }]);
   },
   cutscene() {
-    G.game.setState('cutscene'); hideTouch();
+    G.game.setState('cutscene');
     ui.cinematic(true);
     ui.bark({ who: 'narrator', text: 'Ein stiller Abend auf dem Übungsplatz.' });
   },
@@ -188,17 +199,23 @@ const scenes = {
       { text: 'Einen Heiltrank aus Glutmoos' }, { text: 'Etwas Gold für den Händler' }, { text: 'Nur ihren Segen' },
     ]).then((i) => log.push(`choice:${i}`));
   },
-  pause() { playing(); ui.setObjective('Erreiche das Wachfeuer im Flüsterwald'); hideTouch(); ui.showPause().then((r) => log.push(`pause:${r}`)); },
+  pause() { playing(); ui.setObjective('Erreiche das Wachfeuer im Flüsterwald'); ui.showPause().then((r) => log.push(`pause:${r}`)); },
+  hudBossAlarm() {
+    scenes.hudBoss();
+    ui.progressBar('Milo aufhelfen', 0.45);
+    G.halfling.downed = true; G.halfling.downedTimer = 14; G.halfling.hp = 0; G.player.reviveProgress = 0.45;
+  },
   settings() { hideTouch(); G.state = 'title'; ui.showSettings(); },
   gameOver() { hideTouch(); G.game.setState('dead'); ui.showGameOver('milo').then((r) => log.push(`over:${r}`)); },
   complete() {
     hideTouch();
-    ui.showChapterComplete({ time: 748, kills: 31, secrets: 2, secretsTotal: 3, xp: 420, gold: 85, items: ['ring_glimmer', 'armor_mail'] }).then(() => log.push('complete:done'));
+    ui.showChapterComplete({ time: 748, kills: 31, secrets: 2, secretsTotal: 3, xp: 420, gold: 85, items: ['ring_glimmer', `weapon_${classId}_2`] }).then(() => log.push('complete:done'));
   },
   camp() { hideTouch(); ui.showCamp({ title: 'Nebel über der Moorwacht', subtitle: 'Kapitel 3', recap: G.chapter.recap }).then(() => log.push('camp:done')); },
   credits() { hideTouch(); ui.showCredits().then(() => log.push('credits:done')); },
+  creditsTitle() { G.state = 'title'; ui.showCredits({ ending: false }).then(() => log.push('credits:done')); },
 };
-window.__h = { G, ui, scenes, log, errors, bossActor, foe, setPaused: (v) => { paused = v; } };
+window.__h = { G, ui, scenes, log, errors, bossActor, foe, actions, setPaused: (v) => { paused = v; } };
 
 if (params.get('panel') === '1') {
   const dev = document.getElementById('dev');

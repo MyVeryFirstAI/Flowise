@@ -24,7 +24,7 @@ export const CLASSES = {
     perLevel: { hp: 9, stamina: 3, atk: 1.5, def: 0.6 },
     staminaRegen: 24, weapon: 'weapon_elf_1', armor: 'armor_elf_1',
     basic: {
-      type: 'bow', range: 30, speed: 40, minDraw: 0.14, recover: 0.2, mult: 0.9, stagger: 8,
+      type: 'bow', range: 30, speed: 40, minDraw: 0.18, recover: 0.2, mult: 0.9, stagger: 8,
       chargeMin: 0.35, chargeFull: 1.05, chargedMult: 2.5, chargedPierce: 2, chargedStagger: 30, drawMove: 0.62,
       dagger: { clip: 'attack1', dur: 0.36, hit: 0.12, chain: 0.2, mult: 0.8, range: 2.0, arc: 2.2, step: 0.6, stagger: 10, knockback: 5, trigger: 1.9 },
     },
@@ -44,7 +44,7 @@ export const CLASSES = {
       { id: 'sturmhagel', name: 'Sturmhagel', desc: 'Pfeilhagel: +15 % Schaden und +8 % Radius je Rang.', maxRank: 3, effect: [fx('pfeilhagel.damage', 0.15), fx('pfeilhagel.radius', 0.08)] },
       { id: 'wuergedornen', name: 'Würgedornen', desc: 'Dornenranken: +20 % Schaden und 0,75 s längere Fessel je Rang.', maxRank: 2, effect: [fx('dornenranken.damage', 0.2), fx('dornenranken.root', 0.75)] },
       { id: 'morgentau', name: 'Morgentau', desc: 'Heilender Tau: +20 % Heilung je Rang und beflügelt die Geheilten für 4 s.', maxRank: 2, effect: [fx('heilender_tau.heal', 0.2), fx('heilender_tau.haste', 1)] },
-      { id: 'waldsegen', name: 'Waldsegen', desc: '−12 % Abklingzeiten und +25 Leben.', maxRank: 1, requires: 'morgentau', minLevel: 10, effect: [fx('cooldown', -0.12), fx('hp', 25)] },
+      { id: 'waldsegen', name: 'Waldsegen', desc: 'Ab Stufe 10: −12 % Abklingzeiten und +25 Leben.', maxRank: 1, requires: 'morgentau', minLevel: 10, effect: [fx('cooldown', -0.12), fx('hp', 25)] },
     ],
   },
 
@@ -64,7 +64,7 @@ export const CLASSES = {
       ],
     },
     heavy: { id: 'spaltschlag', name: 'Spaltschlag', clip: 'heavy', dur: 1.0, hit: 0.55, cost: 16, mult: 2.3, range: 2.8, arc: 1.7, step: 1.2, stagger: 45, knockback: 5, waveMult: 1.0, waveLength: 6.5, waveWidth: 2.6 },
-    block: { type: 'shield', power: 0.92, arc: 3.5, cost: 0.35, perfect: 0.22, perfectStagger: 1.3, moveMul: 0.5 },
+    block: { type: 'shield', power: 0.92, arc: 3.5, cost: 0.4, perfect: 0.22, perfectStagger: 1.3, moveMul: 0.5 },
     dodge: { dist: 2.9, dur: 0.36, iframes: 0.26, cost: 16 },
     abilities: ['erdstoss', 'runenwall', 'axtwurf'],
     passives: [
@@ -80,7 +80,7 @@ export const CLASSES = {
       { id: 'weitwurf', name: 'Weitwurf', desc: 'Axtwurf: +20 % Schaden und 2 m mehr Reichweite je Rang.', maxRank: 2, effect: [fx('axtwurf.damage', 0.2), fx('axtwurf.range', 2)] },
       { id: 'zaehigkeit', name: 'Zähigkeit', desc: '+0,6 Leben pro Sekunde und +8 Ausdauer je Rang.', maxRank: 3, effect: [fx('regen', 0.6), fx('stamina', 8)] },
       { id: 'vergeltung', name: 'Vergeltung', desc: 'Nach einem perfekten Block verursachst du 4 s lang +25 % Schaden je Rang.', maxRank: 2, requires: 'schildmeisterin', effect: [fx('retaliate', 0.25)] },
-      { id: 'bergkoenigin', name: 'Bergkönigin', desc: 'Spaltschlag trifft 25 % härter, +20 Standfestigkeit und +30 Leben.', maxRank: 1, requires: 'erzhaut', minLevel: 10, effect: [fx('heavy.damage', 0.25), fx('poise', 20), fx('hp', 30)] },
+      { id: 'bergkoenigin', name: 'Bergkönigin', desc: 'Ab Stufe 10: Spaltschlag trifft 25 % härter, +20 Standfestigkeit und +30 Leben.', maxRank: 1, requires: 'erzhaut', minLevel: 10, effect: [fx('heavy.damage', 0.25), fx('poise', 20), fx('hp', 30)] },
     ],
   },
 
@@ -100,8 +100,8 @@ export const CLASSES = {
       ],
     },
     heavy: { id: 'flammenstoss', name: 'Flammenstoß', clip: 'heavy', dur: 0.9, hit: 0.48, cost: 14, mult: 1.5, range: 3.4, arc: 1.0, step: 3.4, stagger: 35, knockback: 4, waveMult: 1.0, waveLength: 5.5, waveWidth: 1.8 },
-    block: { type: 'parry', power: 0.7, arc: 2.6, cost: 0.5, perfect: 0.16, perfectStagger: 0.9, moveMul: 0.55 },
-    dodge: { dist: 4.2, dur: 0.3, iframes: 0.24, cost: 18 },
+    block: { type: 'parry', power: 0.6, arc: 2.6, cost: 0.25, perfect: 0.15, perfectStagger: 0.9, moveMul: 0.6 },
+    dodge: { dist: 4.2, dur: 0.34, iframes: 0.26, cost: 18 },
     abilities: ['flammenklinge', 'kettenblitz', 'feuerring'],
     passives: [
       { id: 'kampfrausch', name: 'Kampfrausch', desc: 'Der dritte Schlag einer Kombo stellt 8 Ausdauer wieder her.', effect: [fx('comboStamina', 8)] },
@@ -116,7 +116,7 @@ export const CLASSES = {
       { id: 'glutschild', name: 'Glutschild', desc: 'Feuerring: +10 % Radius je Rang und ein Schild, der 12 % deines Lebens je Rang abfängt.', maxRank: 2, effect: [fx('feuerring.radius', 0.1), fx('feuerring.shield', 0.12)] },
       { id: 'ausdauer', name: 'Langer Atem', desc: '+10 Ausdauer und +8 % Ausdauerregeneration je Rang.', maxRank: 3, effect: [fx('stamina', 10), fx('staminaRegenPct', 0.08)] },
       { id: 'riposte', name: 'Riposte', desc: 'Nach einer perfekten Parade verursachst du 4 s lang +20 % Schaden je Rang.', maxRank: 2, requires: 'reflexe', effect: [fx('retaliate', 0.2)] },
-      { id: 'aschenphoenix', name: 'Aschenphönix', desc: '−10 % Abklingzeiten und 4 % Lebensraub.', maxRank: 1, requires: 'glutklinge', minLevel: 10, effect: [fx('cooldown', -0.1), fx('lifesteal', 0.04)] },
+      { id: 'aschenphoenix', name: 'Aschenphönix', desc: 'Ab Stufe 10: −10 % Abklingzeiten und 4 % Lebensraub.', maxRank: 1, requires: 'glutklinge', minLevel: 10, effect: [fx('cooldown', -0.1), fx('lifesteal', 0.04)] },
     ],
   },
 };

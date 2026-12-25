@@ -196,7 +196,7 @@ export function createRenderer() {
       listen(window.visualViewport, 'resize', flag);
       listen(canvas, 'webglcontextlost', () => { lost = true; });
       listen(canvas, 'webglcontextrestored', () => {
-        lost = false; postfx.reset(); three.shadowMap.needsUpdate = true; needsResize = true; adapt.settle = SETTLE_FRAMES * 2;
+        lost = false; three.shadowMap.needsUpdate = true; needsResize = true; adapt.settle = SETTLE_FRAMES * 2;
       });
       if (typeof ResizeObserver !== 'undefined' && cssSized) {
         const ro = new ResizeObserver(flag);

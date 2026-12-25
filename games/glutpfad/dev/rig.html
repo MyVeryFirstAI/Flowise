@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glutpfad · Rig-Betrachter</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07080b; color: #d8c9a8; font: 13px/1.3 Georgia, serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #bar { position: fixed; left: 8px; top: 8px; display: flex; gap: 6px; flex-wrap: wrap; max-width: 96vw; }
+  #bar select, #bar button, #bar label { background: #17140f; color: #d8c9a8; border: 1px solid #5a4a2a; border-radius: 4px; padding: 4px 8px; font: inherit; }
+  #info { position: fixed; left: 8px; bottom: 8px; opacity: .8; white-space: pre; }
+  .manual #bar, .manual #info { display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bar">
+  <select id="who"></select>
+  <select id="clip"></select>
+  <button id="cycle">Alle Clips durchlaufen</button>
+  <label><input type="checkbox" id="spin" checked> Drehteller</label>
+  <label>Tempo <input type="range" id="move" min="0" max="1" step="0.01" value="0"></label>
+</div>
+<div id="info"></div>
+<script type="module">
+import * as THREE from '../src/three.js';
+import { buildCharacter, buildHumanoid, modelIds } from '../src/entities/characters.js';
+import { buildWeapon, weaponIds } from '../src/entities/weapons.js';
+import { HUMANOID } from '../src/entities/anim.js';
+import { HUMANOID_CLIPS } from '../src/story/schema.js';
+
+const params = new URLSearchParams(location.search);
+const manual = params.has('manual');
+if (manual) document.body.classList.add('manual');
+const errors = [];
+addEventListener('error', (e) => errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0c11);
+scene.fog = new THREE.FogExp2(0x0a0c11, 0.035);
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 80);
+
+// Dim, warm key light (lantern-like), cool fill and a cold rim from behind: the game's typical dusk lighting.
+const key = new THREE.DirectionalLight(0xffc58a, 2.3);
+key.position.set(3.2, 4.6, 4.2);
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+Object.assign(key.shadow.camera, { left: -6, right: 6, top: 5, bottom: -3, near: 0.5, far: 20 });
+key.shadow.bias = -0.0015; key.shadow.normalBias = 0.02;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x6f8fc8, 1.5);
+rim.position.set(-3.5, 3.2, -4.5);
+scene.add(rim);
+scene.add(new THREE.HemisphereLight(0x6a7896, 0x3a2e22, 1.0));
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const stage = new THREE.Group();
+scene.add(stage);
+let items = [];   // {ch, x}
+
+function clear() {
+  for (const it of items) { it.ch.dispose(); if (it.extra) for (const e of it.extra) e.dispose(); }
+  items = [];
+  while (stage.children.length) stage.remove(stage.children[0]);
+}
+function add(ch, x, yaw = 0, z = 0) {
+  ch.group.position.set(x, 0, z);
+  ch.group.rotation.y = yaw;
+  stage.add(ch.group);
+  const it = { ch, x };
+  items.push(it);
+  return it;
+}
+const view = { yaw: 0.35, pitch: 0.08, dist: 6, target: new THREE.Vector3(0, 0.95, 0) };
+function setView(v = {}) {
+  if (v.yaw != null) view.yaw = v.yaw;
+  if (v.pitch != null) view.pitch = v.pitch;
+  if (v.dist != null) view.dist = v.dist;
+  if (v.target) view.target.fromArray(v.target);
+  const cp = Math.cos(view.pitch);
+  camera.position.set(view.target.x + Math.sin(view.yaw) * cp * view.dist, view.target.y + Math.sin(view.pitch) * view.dist, view.target.z + Math.cos(view.yaw) * cp * view.dist);
+  camera.lookAt(view.target);
+}
+function step(dt = 1 / 60, n = 1) {
+  for (let i = 0; i < n; i++) {
+    for (const it of items) it.ch.anim?.update(dt);
+    scene.updateMatrixWorld();
+  }
+}
+function render() { renderer.render(scene, camera); }
+
+/** Pose one character at normalised time t of a clip (move = locomotion blend). */
+function poseAt(ch, clip, t, move = null) {
+  const a = ch.anim;
+  a.play('idle', { fade: 0 });
+  a.setMoveBlend(move ?? 0);
+  for (let i = 0; i < 40; i++) { a.update(1 / 30); scene.updateMatrixWorld(); }
+  a.play(clip, { fade: 0, restart: true });
+  if (move != null) a.setMoveBlend(move);
+  const key = a.resolveClip(clip), def = a.clips[key];
+  if (def.loop) {
+    // loops: t selects the gait phase / time offset
+    const n = 60 + Math.round(t * 40);
+    for (let i = 0; i < n; i++) { a.update(1 / 60); scene.updateMatrixWorld(); }
+  } else {
+    const total = def.dur * Math.min(t, 0.999), n = Math.max(1, Math.round(total / (1 / 120)));
+    for (let i = 0; i < n; i++) { a.update(total / n); scene.updateMatrixWorld(); }
+  }
+}
+
+const api = {
+  THREE, scene, camera, renderer, errors, clear, add, setView, step, render, buildCharacter, buildHumanoid, buildWeapon,
+  clips: () => Object.keys(HUMANOID), schemaClips: HUMANOID_CLIPS, weaponIds, modelIds,
+  /** Row of characters. */
+  lineup(ids, o = {}) {
+    clear();
+    const sp = o.spacing ?? 1.25, x0 = -((ids.length - 1) * sp) / 2;
+    ids.forEach((id, i) => add(buildCharacter(id, o.opts?.[id] ?? {}), x0 + i * sp, o.yaw ?? 0));
+    scene.updateMatrixWorld();
+    step(1 / 30, 45);
+    setView({ yaw: o.camYaw ?? 0, pitch: o.pitch ?? 0.06, dist: o.dist ?? 2.2 + ids.length * 1.25, target: [0, o.ty ?? 0.92, 0] });
+    render();
+  },
+  /** Film strip: the same character at several times of one clip. */
+  strip(id, clip, times, o = {}) {
+    clear();
+    const sp = o.spacing ?? 1.35, x0 = -((times.length - 1) * sp) / 2;
+    times.forEach((t, i) => {
+      const it = add(buildCharacter(id), x0 + i * sp, o.yaw ?? 0);
+      scene.updateMatrixWorld();
+      poseAt(it.ch, clip, t, o.move ?? null);
+    });
+    setView({ yaw: o.camYaw ?? 0.5, pitch: o.pitch ?? 0.1, dist: o.dist ?? 2.4 + times.length * 1.2, target: [0, o.ty ?? 0.9, 0] });
+    render();
+  },
+  /** Single character posed at a clip time. */
+  pose(id, clip, t, o = {}) {
+    clear();
+    const it = add(buildCharacter(id, o.opts ?? {}), 0, o.yaw ?? 0);
+    scene.updateMatrixWorld();
+    poseAt(it.ch, clip, t, o.move ?? null);
+    setView({ yaw: o.camYaw ?? 0.5, pitch: o.pitch ?? 0.08, dist: o.dist ?? 4.2, target: [0, o.ty ?? it.ch.height * 0.52, 0] });
+    render();
+    return it.ch;
+  },
+  /** Table of standalone weapons. */
+  weapons(ids = weaponIds(), o = {}) {
+    clear();
+    const sp = o.spacing ?? 0.62, x0 = -((ids.length - 1) * sp) / 2;
+    ids.forEach((id, i) => {
+      const w = buildWeapon(id, o.opts?.[id] ?? {});
+      w.group.position.set(x0 + i * sp, o.y ?? 0.9, 0);
+      w.group.rotation.set(o.rx ?? 0, o.ry ?? Math.PI / 2 - 0.5, 0);
+      if (id === 'bow' && o.draw != null) { w.control.setDraw(o.draw); w.control.setArrow(o.draw > 0); }
+      stage.add(w.group);
+      items.push({ ch: w, x: 0 });
+    });
+    scene.updateMatrixWorld();
+    setView({ yaw: o.camYaw ?? 0, pitch: o.pitch ?? 0.05, dist: o.dist ?? 5.2, target: [0, 0.95, 0] });
+    render();
+  },
+  /** Draw calls / triangles of each stage item rendered alone (shadows off), plus the full frame. */
+  info() {
+    render();
+    const full = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    const per = [];
+    ground.visible = false; renderer.shadowMap.enabled = false; key.castShadow = false;
+    for (const it of items) {
+      for (const o of items) o.ch.group.visible = o === it;
+      render();
+      per.push({ id: it.ch.id, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+        bones: it.ch.rig ? it.ch.rig.skeleton.bones.length : 0 });
+    }
+    for (const o of items) o.ch.group.visible = true;
+    ground.visible = true; renderer.shadowMap.enabled = true; key.castShadow = true;
+    render();
+    return { full, per };
+  },
+  /** Run every clip name (plus unknown ones) through play/update and report failures. */
+  smoke(id) {
+    const ch = buildCharacter(id);
+    const bad = [];
+    for (const name of [...HUMANOID_CLIPS, 'special1', 'special7', 'attack9', 'nonsense', 'bite', 'fly_dive', '', null, undefined]) {
+      try {
+        let ended = false;
+        ch.anim.play(name, { fade: 0.1, restart: true, onEnd: () => { ended = true; } });
+        for (let i = 0; i < 150; i++) ch.anim.update(1 / 30);
+        const q = ch.rig.bones.hips.quaternion, p = ch.rig.bones.hips.position;
+        if (![q.x, q.y, q.z, q.w, p.x, p.y, p.z, ch.anim.time01].every(Number.isFinite)) bad.push(name + ': NaN');
+        const key = ch.anim.resolveClip(name);
+        if (!ch.anim.clips[key].loop && !ended) bad.push(name + ': onEnd not fired');
+      } catch (e) { bad.push(String(name) + ': ' + e.message); }
+    }
+    ch.dispose();
+    return bad;
+  },
+};
+window.__rig = api;
+
+// ---- interactive viewer ---------------------------------------------------------------------------------------------
+const who = document.getElementById('who'), clipSel = document.getElementById('clip'), info = document.getElementById('info');
+for (const id of modelIds()) who.add(new Option(id, id));
+for (const c of Object.keys(HUMANOID)) clipSel.add(new Option(c, c));
+let current = null, cycling = false, cycleT = 0, cycleI = 0;
+function show(id) {
+  clear();
+  current = add(buildCharacter(id), 0).ch;
+  setView({ dist: 4.4, pitch: 0.1, target: [0, current.height * 0.52, 0] });
+  current.anim.play(clipSel.value);
+}
+who.onchange = () => show(who.value);
+clipSel.onchange = () => current?.anim.play(clipSel.value, { restart: true });
+document.getElementById('cycle').onclick = () => { cycling = !cycling; cycleT = 0; };
+document.getElementById('move').oninput = (e) => current?.anim.setMoveBlend(Number(e.target.value));
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+
+if (!manual) {
+  who.value = params.get('c') ?? 'elf';
+  clipSel.value = params.get('clip') ?? 'idle';
+  show(who.value);
+  let last = performance.now();
+  const loop = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (document.getElementById('spin').checked) setView({ yaw: view.yaw + dt * 0.5 });
+    if (cycling) {
+      cycleT -= dt;
+      if (cycleT <= 0) {
+        const names = Object.keys(HUMANOID);
+        cycleI = (cycleI + 1) % names.length;
+        clipSel.value = names[cycleI];
+        current.anim.play(names[cycleI], { restart: true });
+        cycleT = Math.max(1.6, current.anim.duration(names[cycleI]) + 0.6);
+      }
+    }
+    step(dt, 1);
+    render();
+    info.textContent = `${who.value} · ${current.anim.current} · t=${current.anim.time01.toFixed(2)}\nDraw Calls ${renderer.info.render.calls} · Dreiecke ${renderer.info.render.triangles}`;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+window.__rigReady = true;
+</script>
+</body>
+</html>

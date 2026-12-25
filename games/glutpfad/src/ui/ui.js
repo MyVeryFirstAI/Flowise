@@ -1,13 +1,19 @@
 // UI facade (G.ui): an HTML/CSS overlay inside #ui composed of the HUD, story presentation and menus.
 // createUI() only builds the object; all DOM work starts in init().
 import { G } from '../core/ctx.js';
-import { el } from './kit.js';
+import { clamp } from '../core/util.js';
+import { el, isTouchDevice } from './kit.js';
 import { createHud } from './hud.js';
 import { createMenus } from './menus.js';
 import { createDialogue } from './dialogue.js';
 import { createMarkers } from './markers.js';
 
 const HOST_TIMEOUT = 250;     // ms without a host update before the UI animates itself
+// Footprint of the touch controls (ui/touch.js): they scale with the viewport relative to 844×390 and keep
+// the stick within TOUCH_STICK_SPAN px of one side and the button cluster within TOUCH_CLUSTER_SPAN px of the
+// other. styles.css mirrors these numbers for the subtitle column (.gp-hud__bc).
+const TOUCH_REF_W = 844, TOUCH_REF_H = 390, TOUCH_SCALE_MIN = 0.86, TOUCH_SCALE_MAX = 1.3;
+const TOUCH_STICK_SPAN = 184, TOUCH_CLUSTER_SPAN = 272;
 
 /**
  * Create the UI system. Call `init()` once the page has a #ui element (it is created when missing).
@@ -15,17 +21,27 @@ const HOST_TIMEOUT = 250;     // ms without a host update before the UI animates
  * @returns {object} the G.ui object (contract §13 plus a few extras documented on each member)
  */
 export function createUI(rootEl) {
-  const view = { w: 1, h: 1 };
+  const view = { w: 1, h: 1, padL: 64, padR: 64 };
   const objective = { text: '', detail: '', progress: null };
   let root = null, hud = null, menus = null, dialogue = null, markers = null;
   let lastNow = 0, lastHost = 0, lastState = null, raf = 0;
   let cinematic = false;
   let portraitQuery = null;
+  let layers = [];
   const offs = [];
 
   function measure() {
     view.w = root.clientWidth || window.innerWidth || 1;
     view.h = root.clientHeight || window.innerHeight || 1;
+    // Side insets for edge-clamped markers: on touch they stay between the stick and the button cluster.
+    if (isTouchDevice()) {
+      const u = clamp(Math.min(view.w / TOUCH_REF_W, view.h / TOUCH_REF_H), TOUCH_SCALE_MIN, TOUCH_SCALE_MAX);
+      const stick = TOUCH_STICK_SPAN * u, cluster = TOUCH_CLUSTER_SPAN * u;
+      view.padL = G.settings?.lefty ? cluster : stick;
+      view.padR = G.settings?.lefty ? stick : cluster;
+    } else {
+      view.padL = view.padR = Math.min(64, view.w * 0.08);
+    }
     hud.resize();
   }
 
@@ -62,6 +78,7 @@ export function createUI(rootEl) {
   function applySettings() {
     root.classList.toggle('is-lefty', !!G.settings?.lefty);
     hud.refresh();
+    measure();
   }
 
   function onPortraitChange() {
@@ -85,6 +102,7 @@ export function createUI(rootEl) {
     on('boss:phase', (p) => hud.setBossPhase(p?.phase ?? 0));
     on('boss:end', () => hud.bossBar(null));
     on('settings:changed', applySettings);
+    on('input:device', applySettings);
     on('chapter:loaded', () => { hud.reset(); markers.set(null); dialogue.clearBarks(); ui.setObjective(''); });
     on('state:changed', (p) => { if (p?.to === 'playing') menus.hidePause(); });
   }
@@ -107,7 +125,8 @@ export function createUI(rootEl) {
       const hudLayer = el('div', 'gp-layer gp-layer--hud');
       const storyLayer = el('div', 'gp-layer gp-layer--story');
       const menuLayer = el('div', 'gp-layer gp-layer--menu');
-      root.append(hudLayer, storyLayer, menuLayer);
+      layers = [hudLayer, storyLayer, menuLayer];
+      root.append(...layers);
       markers = createMarkers(hudLayer);
       hud = createHud(hudLayer, markers, root);
       dialogue = createDialogue(storyLayer, hud.bottomStack, root);
@@ -151,7 +170,9 @@ export function createUI(rootEl) {
       for (const off of offs) off();
       offs.length = 0;
       menus.hideLoading();
-      root.replaceChildren();
+      for (const layer of layers) layer.remove();       // other modules (touch controls) keep their own nodes
+      layers = [];
+      root.classList.remove('gp-ui', 'is-touch', 'is-lefty', 'is-dialogue', 'is-cinematic', 'has-menu', 'has-prompt');
       root = null; ui.root = null;
     },
 
@@ -208,7 +229,7 @@ export function createUI(rootEl) {
       dialogue.cinematic(cinematic);
     },
     fade: (out, dur) => dialogue.fade(out, dur),
-    /** Skip the running box dialogue completely. */
+    /** Skip the running box dialogue completely; an open choice resolves with its first option. */
     skipDialogue: () => dialogue.skip(),
     /** True while a dialogue box or choice is on screen. */
     get dialogueActive() { return dialogue?.active ?? false; },

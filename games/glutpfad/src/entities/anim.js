@@ -190,7 +190,7 @@ const BLOCK = { hip: [0, -0.1, 0], hips: [4, -12, 0], spine: [8, -4, 0], chest: 
   armR: [22, 0, 14], foreR: [-78, 0, 0], handR: [12, 0, 0],
   stepL: [0.05, 0, 0.2, 0, 0], stepR: [0.08, 0, -0.17, 0, 34] };
 const AIM = { hip: [0, -0.05, 0], hips: [0, -56, 0], spine: [0, -9, 0], chest: [-2, -11, 0], neck: [0, 30, 0], head: [2, 42, -4],
-  shL: [0, 0, 6], armL: [-89, 76, 0], foreL: [-4, 0, 0], handL: [0, 0, 0],
+  shL: [0, 0, 6], armL: [-95, 67, 0], foreL: [-4, 0, 0], handL: [15, 0, 8],
   shR: [0, 0, 8], armR: [0, 12, 86], foreR: [-152, 0, 0], handR: [0, 0, 0],
   stepL: [0.03, 0, 0.19, 0, -8], stepR: [0.05, 0, -0.2, 0, 62], draw: 1 };
 
@@ -322,9 +322,10 @@ const stagger = keyframes([
     armL: [-30, 0, 44], foreL: [-40, 0, 0], armR: [-10, 0, 50], foreR: [-46, 0, 0], stepR: [0.05, 0.05, -0.16, 10, 14] }), 'snap'],
   [0.4, P(STAND, { hip: [0, -0.14, -0.2], hips: [6, -6, 0], spine: [12, -6, 0], chest: [14, -8, 0], neck: [10, 0, 0], head: [22, 6, -6],
     armL: [10, 0, 30], foreL: [-50, 0, 0], armR: [-24, 0, 26], foreR: [-40, 0, 0], stepL: [0.05, 0.05, -0.2, 10, 10], stepR: [0.06, 0, -0.3, 0, 20] })],
-  [0.7, P(STAND, { hip: [0, -0.12, -0.24], hips: [8, 0, 0], spine: [14, 0, 0], chest: [12, 0, 0], head: [14, 0, 0],
-    armL: [0, 0, 18], foreL: [-40, 0, 0], armR: [0, 0, 18], foreR: [-40, 0, 0], stepL: [0.05, 0, -0.26, 0, 10], stepR: [0.06, 0, -0.3, 0, 20] })],
-  [1, P(STAND, { hip: [0, -0.04, -0.26], stepL: [0.03, 0, -0.26, 0, 9], stepR: [0.035, 0, -0.26, 0, 10] })],
+  [0.7, P(STAND, { hip: [0, -0.12, -0.16], hips: [8, 0, 0], spine: [14, 0, 0], chest: [12, 0, 0], head: [14, 0, 0],
+    armL: [0, 0, 18], foreL: [-40, 0, 0], armR: [0, 0, 18], foreR: [-40, 0, 0], stepL: [0.05, 0, -0.2, 0, 10], stepR: [0.06, 0, -0.28, 0, 20] })],
+  [0.86, P(STAND, { hip: [0, -0.07, -0.07], spine: [8, 0, 0], chest: [6, 0, 0], head: [4, 0, 0], stepL: [0.04, 0.04, -0.06, 10, 9], stepR: [0.05, 0, -0.2, 20, 16] })],
+  [1, STAND],
 ]);
 
 const death = keyframes([
@@ -339,13 +340,13 @@ const death = keyframes([
     armL: [-30, 0, 62], foreL: [-24, 0, 0], armR: [-24, 0, 58], foreR: [-30, 0, 0],
     thighL: [-58, 0, 8], shinL: [70, 0, 0], thighR: [-36, 0, 10], shinR: [64, 0, 0], footL: [20, 0, 0], footR: [30, 0, 0] }, 'in'],
   [0.72, { ik: 0, hip: [0, -0.875, -0.44], hips: [-90, 4, 5], spine: [-4, 0, 0], chest: [0, 0, 0], neck: [-8, 0, 0], head: [-14, -22, 4],
-    armL: [-12, 0, 68], foreL: [-30, 0, 0], armR: [-6, 0, 52], foreR: [-40, 0, 0],
+    armL: [-12, 0, 68], foreL: [-24, 0, 0], armR: [-6, 0, 52], foreR: [-26, 0, 0], handR: [10, -50, 0],
     thighL: [-20, 0, 9], shinL: [26, 0, 0], thighR: [-30, 0, 12], shinR: [56, 0, 0], footL: [34, 0, 0], footR: [30, 0, 0] }, 'lin'],
   [0.8, { ik: 0, hip: [0, -0.855, -0.45], hips: [-86, 4, 5], spine: [-2, 0, 0], chest: [2, 0, 0], neck: [-4, 0, 0], head: [-8, -24, 4],
-    armL: [-8, 0, 66], foreL: [-34, 0, 0], armR: [-2, 0, 50], foreR: [-44, 0, 0],
+    armL: [-8, 0, 66], foreL: [-20, 0, 0], armR: [-2, 0, 50], foreR: [-20, 0, 0], handR: [16, -80, 0],
     thighL: [-10, 0, 9], shinL: [14, 0, 0], thighR: [-28, 0, 12], shinR: [54, 0, 0], footL: [36, 0, 0], footR: [30, 0, 0] }, 'out'],
   [1, { ik: 0, hip: [0, -0.875, -0.45], hips: [-90, 4, 5], spine: [-4, 0, 0], chest: [0, 0, 0], neck: [-8, 0, 0], head: [-14, -26, 4],
-    armL: [-10, 0, 68], foreL: [-30, 0, 0], armR: [-4, 0, 52], foreR: [-42, 0, 0],
+    armL: [-2, 0, 68], foreL: [-12, 0, 0], armR: [2, 0, 52], foreR: [-10, 0, 0], handR: [20, -86, 0],
     thighL: [-6, 0, 9], shinL: [8, 0, 0], thighR: [-28, 0, 12], shinR: [54, 0, 0], footL: [38, 0, 0], footR: [30, 0, 0] }, 'io'],
 ]);
 
@@ -374,8 +375,8 @@ const bowDraw = keyframes([
 const bowHoldKeys = keyframes([[0, AIM]]);
 const bowRelease = keyframes([
   [0, AIM],
-  [0.1, P(AIM, { armR: [0, 26, 88], foreR: [-146, 0, 0], handR: [-20, 0, 0], armL: [-91, 74, 0], chest: [-3, -12, 0], draw: 0 }), 'snap'],
-  [0.45, P(AIM, { armR: [0, 34, 84], foreR: [-130, 0, 0], handR: [-24, 0, 0], armL: [-86, 72, 0], draw: 0 }), 'out'],
+  [0.1, P(AIM, { armR: [0, 26, 88], foreR: [-146, 0, 0], handR: [-20, 0, 0], armL: [-97, 66, 0], chest: [-3, -12, 0], draw: 0 }), 'snap'],
+  [0.45, P(AIM, { armR: [0, 34, 84], foreR: [-130, 0, 0], handR: [-24, 0, 0], armL: [-92, 65, 0], draw: 0 }), 'out'],
   [1, P(STAND, { hips: [0, -24, 0], head: [0, 18, 0], armL: [-44, 26, 6], foreL: [-30, 0, 0], armR: [0, 0, 16], foreR: [-50, 0, 0], draw: 0 })],
 ]);
 
@@ -435,9 +436,9 @@ const tauntKeys = keyframes([
 ]);
 
 const CARRY = { shL: [0, 0, 4], armL: [-34, -12, 6], foreL: [-84, 0, 0], handL: [0, 0, -30], shR: [0, 0, 4], armR: [-34, -12, 6], foreR: [-84, 0, 0], handR: [0, 0, -30] };
-const DOWN = P(KNEEL, { hip: [0.02, -0.52, -0.02], hips: [10, 0, 3], spine: [24, 0, 4], chest: [20, 0, 0], neck: [10, 0, 0], head: [22, 6, 0],
+const DOWN = P(KNEEL, { hip: [0.02, -0.52, -0.02], hips: [8, 0, 3], spine: [15, 0, 4], chest: [12, 0, 0], neck: [8, 0, 0], head: [16, 6, 0],
   shL: [0, 0, -4], armL: [-52, -10, 4], foreL: [-58, 0, 0], shR: [0, 0, -6], armR: [-6, 0, 10], foreR: [-22, 0, 0], handR: [0, 0, 20] });
-const REVIVE = P(KNEEL, { hip: [0, -0.5, 0.02], hips: [16, 0, 0], spine: [22, 0, 0], chest: [14, 0, 0], neck: [6, 0, 0], head: [18, 0, 0],
+const REVIVE = P(KNEEL, { hip: [0, -0.5, 0.02], hips: [10, 0, 0], spine: [15, 0, 0], chest: [10, 0, 0], neck: [5, 0, 0], head: [12, 0, 0],
   armL: [-56, -14, 4], foreL: [-34, 0, 0], handL: [-20, 0, 0], armR: [-56, -14, 4], foreR: [-34, 0, 0], handR: [-20, 0, 0] });
 const SIT = { ik: 0, hip: [0, -0.74, -0.06], hips: [-12, 0, 0], spine: [12, 0, 0], chest: [8, 0, 0], head: [-6, 0, 0],
   thighL: [-76, 0, 12], shinL: [40, 0, 0], footL: [10, 0, 0], thighR: [-70, 0, 14], shinR: [56, 0, 0], footR: [10, 0, 0],
@@ -514,6 +515,9 @@ const ALIASES = { attack: 'attack1', attack4: 'attack3', slash: 'attack1', strik
   victory: 'cheer', roar: 'taunt', use: 'interact', pickup: 'interact', channel: 'interact', guard: 'block', parry: 'blockhit', sprint: 'run',
   jog: 'run', move: 'walk', stand: 'idle', hold: 'carry', lift: 'carry', speak: 'talk' };
 
+/** Unknown clip names that sound like an attack fall back to attack1 instead of idle. */
+const ACTION_WORDS = /bite|claw|slam|swipe|lunge|pounce|stomp|spit|shoot|charge|dive|sweep|smash|strike|slash|stab|punch|kick|breath|summon/;
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Posture (additive body offsets) and hold (arm override) presets
 // ---------------------------------------------------------------------------------------------------------------------
@@ -533,15 +537,15 @@ export const POSTURES = {
 /** Arm poses [shoulder, upperArm, foreArm, hand] in degrees (mirrored convention). runW: weight left while running. */
 export const HOLDS = {
   lantern: { sh: [0, 0, 4], arm: [-36, 6, 8], fore: [-66, 0, 0], hand: [0, 0, 0], runW: 0.85 },
-  sword: { sh: [0, 0, 0], arm: [10, 0, 10], fore: [-40, 0, 0], hand: [24, 0, 0], runW: 0.5 },
-  axe: { sh: [0, 0, 0], arm: [8, 0, 12], fore: [-30, 0, 0], hand: [30, 0, 0], runW: 0.5 },
+  sword: { sh: [0, 0, 0], arm: [10, 0, 10], fore: [-40, 0, 0], hand: [8, 0, 0], runW: 0.5 },
+  axe: { sh: [0, 0, 0], arm: [8, 0, 12], fore: [-34, 0, 0], hand: [4, 0, 0], runW: 0.5 },
   shield: { sh: [0, 0, 4], arm: [-16, -34, 8], fore: [-76, 0, 0], hand: [0, 0, 0], runW: 0.75 },
   bow: { sh: [0, 0, 0], arm: [6, 0, 12], fore: [-30, 0, 0], hand: [-10, 0, 0], runW: 0.55 },
   staff: { sh: [0, 0, 0], arm: [-28, 0, 12], fore: [-58, 0, 0], hand: [-86, 0, 0], runW: 0.8 },
   spear: { sh: [0, 0, 0], arm: [-20, 0, 12], fore: [-50, 0, 0], hand: [-70, 0, 0], runW: 0.7 },
   torch: { sh: [0, 0, 6], arm: [-50, 10, 14], fore: [-74, 0, 0], hand: [-60, 0, 0], runW: 0.9 },
-  club: { sh: [0, 0, 0], arm: [4, 0, 14], fore: [-22, 0, 0], hand: [36, 0, 0], runW: 0.45 },
-  crossbow: { sh: [0, 0, 0], arm: [-30, -20, 8], fore: [-70, 0, 0], hand: [-10, 0, 0], runW: 0.8 },
+  club: { sh: [0, 0, 0], arm: [4, 0, 14], fore: [-26, 0, 0], hand: [10, 0, 0], runW: 0.45 },
+  crossbow: { sh: [0, 0, 0], arm: [-30, -14, 8], fore: [-58, 0, 0], hand: [0, 0, 0], runW: 0.85 },
   hip: { sh: [0, 0, 0], arm: [12, 0, 22], fore: [-70, 0, 0], hand: [0, 0, -30], runW: 0.4 },
 };
 
@@ -720,6 +724,7 @@ export class Animator {
           if (c.attack1 && (key === 'special' || key === 'cast')) return 'attack1';
         }
       }
+      if (c.attack1 && ACTION_WORDS.test(lower)) return 'attack1';
     }
     if (c.idle) return 'idle';
     return Object.keys(c)[0] ?? null;
@@ -849,7 +854,8 @@ export class Animator {
 
     const joints = this.rig.joints;
     for (let j = 0; j < nj; j++) joints[j].quaternion.set(out[j * 4], out[j * 4 + 1], out[j * 4 + 2], out[j * 4 + 3]);
-    joints[0].position.set(out[nj * 4], this.rig.restHipY + out[nj * 4 + 1], out[nj * 4 + 2]);
+    const rest = this.rig.restRoot;
+    joints[0].position.set(rest.x + out[nj * 4], rest.y + out[nj * 4 + 1], rest.z + out[nj * 4 + 2]);
 
     this.rig.update(dt);
     for (let i = 0; i < this._hooks.length; i++) this._hooks[i](this, dt);
@@ -914,6 +920,40 @@ export class Animator {
       ch[HIP + 2] += f * this._flZ * 0.1; ch[HIP] += f * this._flX * -0.1; ch[HIP + 1] -= Math.abs(f) * 0.06;
     }
   }
+}
+
+const ARM_REST = new THREE.Vector3(0, -1, 0);   // direction of an arm bone in the rest pose
+const _ikT = new THREE.Vector3(), _ikN = new THREE.Vector3(), _ikU = new THREE.Vector3(), _ikP = new THREE.Vector3();
+const _ikQ = new THREE.Quaternion(), _ikQ2 = new THREE.Quaternion();
+
+/**
+ * Two-bone arm IK: bend the arm of a humanoid rig so the hand reaches a world position. Call after anim.update
+ * (e.g. from an animator hook). weight blends from the animated pose (0) to the solved pose (1);
+ * pole (optional, shoulder-local direction) says where the elbow points.
+ */
+export function solveArm(rig, side, targetWorld, weight = 1, pole = null) {
+  const ua = rig.bones['upperArm' + side], fa = rig.bones['foreArm' + side], hand = rig.bones['hand' + side];
+  if (!ua || !fa || !hand || weight <= 0) return;
+  const parent = ua.parent;
+  parent.updateWorldMatrix(true, false);
+  _m.copy(parent.matrixWorld).invert();
+  _ikT.copy(targetWorld).applyMatrix4(_m).sub(ua.position);
+  const L1 = fa.position.length(), L2 = hand.position.length() * 1.2;
+  const raw = _ikT.length() || 1e-4;
+  const dist = clamp(raw, Math.abs(L1 - L2) + 0.01, (L1 + L2) * 0.999);
+  _ikT.multiplyScalar(1 / raw);
+  if (pole) _ikP.copy(pole); else _ikP.set(side === 'R' ? -0.6 : 0.6, -0.35, -0.7);
+  _ikN.crossVectors(_ikT, _ikP);
+  if (_ikN.lengthSq() < 1e-6) _ikN.set(0, 0, 1);
+  _ikN.normalize();
+  const a1 = Math.acos(clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1));
+  _ikU.copy(_ikT).applyAxisAngle(_ikN, a1);                       // upper arm direction (towards the pole)
+  _ikQ.setFromUnitVectors(ARM_REST, _ikU);
+  _ikT.multiplyScalar(dist).addScaledVector(_ikU, -L1).normalize(); // forearm direction in shoulder space
+  _ikQ2.copy(_ikQ).invert();
+  _ikT.applyQuaternion(_ikQ2);
+  _ikQ2.setFromUnitVectors(ARM_REST, _ikT);
+  if (weight >= 0.999) { ua.quaternion.copy(_ikQ); fa.quaternion.copy(_ikQ2); } else { ua.quaternion.slerp(_ikQ, weight); fa.quaternion.slerp(_ikQ2, weight); }
 }
 
 /** Create an animator for a rig (humanoid clip set by default). */

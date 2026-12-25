@@ -8,6 +8,7 @@ import { getClasses, CLASS_UI } from './fallback.js';
 const TYPE_SPEED = 58;          // characters per second
 const ADVANCE_DEBOUNCE = 140;   // ms: one physical press may arrive through several channels
 const BARK_POOL = 3;
+const CINE_SKIP_DELAY = 1.2;    // s before the cutscene skip button is offered
 
 /** Reading time in seconds for a subtitle of the given length. */
 export const readingTime = (text) => clamp(1.4 + text.length * 0.055, 2.2, 7.5);
@@ -48,6 +49,8 @@ export function createDialogue(layer, barkHost, root) {
   // ---------------------------------------------------------------- DOM
   const bars = el('div', 'gp-bars', el('i'), el('i'));
   const fadeEl = el('div', 'gp-fade');
+  const cineSkip = button('Überspringen', { cls: 'gp-button--ghost gp-cineskip', icon: 'skip', sound: 'ui_back', onClick: skipCutscene });
+  cineSkip.hidden = true;
 
   const portrait = el('div', 'gp-dlg__portrait');
   const nameEl = el('div', 'gp-dlg__name');
@@ -55,7 +58,7 @@ export function createDialogue(layer, barkHost, root) {
   const rest = el('span', 'gp-dlg__rest');
   const textEl = el('p', 'gp-dlg__text', shown, rest);
   const next = el('i', 'gp-dlg__next', icon('down'));
-  const skipBtn = button('Überspringen', { cls: 'gp-btn--ghost gp-dlg__skip', icon: 'skip', sound: 'ui_back' });
+  const skipBtn = button('Überspringen', { cls: 'gp-button--ghost gp-dlg__skip', icon: 'skip', sound: 'ui_back' });
   const box = el('div', 'gp-dlg__box', portrait, el('div', 'gp-dlg__body', nameEl, textEl), next, skipBtn);
   const dlg = el('div', 'gp-dlg', box);
   dlg.setAttribute('role', 'dialog');
@@ -69,7 +72,7 @@ export function createDialogue(layer, barkHost, root) {
   const barks = el('div', 'gp-barks');
   barks.setAttribute('aria-live', 'polite');
   barkHost.append(barks);
-  layer.append(bars, fadeEl, dlg, choiceEl);
+  layer.append(bars, cineSkip, fadeEl, dlg, choiceEl);
 
   const barkPool = [];
   for (let i = 0; i < BARK_POOL; i++) {
@@ -88,6 +91,15 @@ export function createDialogue(layer, barkHost, root) {
   let glyphShown = '';
   let choiceResolve = null, choicePrev = null;
   let fadeTimer = 0, fadeResolve = null;
+  let cineOn = false, cineAge = 0, skipPulse = 0;
+
+  /** Skip button of the letterbox: asks the script to skip, or taps the `skip` input action for one frame. */
+  function skipCutscene() {
+    if (G.script?.skip?.()) return;
+    if (!G.input?.simulate) return;
+    G.input.simulate('skip', true);
+    skipPulse = 2;
+  }
 
   function showLine() {
     const line = session.lines[session.index];
@@ -150,6 +162,7 @@ export function createDialogue(layer, barkHost, root) {
   }
 
   function skipAll() {
+    if (choiceResolve) closeChoice(0);
     if (!session) return;
     queue.length = 0;
     session.index = session.lines.length;
@@ -194,7 +207,7 @@ export function createDialogue(layer, barkHost, root) {
       });
     },
 
-    /** Skip the running box dialogue (all remaining lines). */
+    /** Skip the running box dialogue (all remaining lines); an open choice resolves with its first option. */
     skip: skipAll,
 
     /** Advance the running dialogue by one step (same as a tap). */
@@ -260,10 +273,13 @@ export function createDialogue(layer, barkHost, root) {
       return new Promise((resolve) => { choiceResolve = resolve; });
     },
 
-    /** Cinematic letterbox bars. */
+    /** Cinematic letterbox bars (with a skip button that appears after a moment). */
     cinematic(on) {
-      bars.classList.toggle('is-on', !!on);
-      root.classList.toggle('is-cinematic', !!on);
+      cineOn = !!on;
+      cineAge = 0;
+      cineSkip.hidden = true;
+      bars.classList.toggle('is-on', cineOn);
+      root.classList.toggle('is-cinematic', cineOn);
     },
 
     /**
@@ -284,6 +300,11 @@ export function createDialogue(layer, barkHost, root) {
 
     /** Per-frame update (typewriter, auto-advance, subtitle timers, `skip` action). */
     update(dt) {
+      if (skipPulse > 0 && --skipPulse === 0) G.input?.simulate?.('skip', false);
+      if (cineOn && cineSkip.hidden) {
+        cineAge += dt;
+        if (cineAge > CINE_SKIP_DELAY) cineSkip.hidden = false;
+      }
       for (let i = 0; i < BARK_POOL; i++) {
         const b = barkPool[i];
         if (b.t <= 0) continue;

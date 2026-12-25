@@ -1,6 +1,7 @@
 // Headless test of the audio module:  node tools/serve.mjs 8108 &  then  node tools/dev-audio.mjs [port]
-// 1. public API is a silent no-op before any gesture, 2. everything runs after a click, 3. offline renders of every
-// effect, track, ambience and stinger are audible, do not clip and end in silence where they should.
+// 1. public API is a silent no-op before any gesture, 2. everything runs after a click, 3. lifecycle (gesture unlock,
+// hidden page, event cues), 4. no WebAudio at all, 5. offline renders of every effect, track, ambience and stinger
+// are audible, do not clip and end in silence where they should.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -93,8 +94,73 @@ const live = await page.evaluate(async () => {
 console.log('live run:', JSON.stringify(live));
 await page.screenshot({ path: path.join(outDir, 'audio-harness.png') });
 
-// --- 3. offline renders ---
 const failures = [];
+
+// --- 3. lifecycle: unlock by any gesture, suspend while hidden, event cues, settings follow-up ---
+{
+  const p2 = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  p2.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[lifecycle console.${m.type()}] ${m.text()}`); });
+  p2.on('pageerror', (e) => problems.push(`[lifecycle pageerror] ${e.message}`));
+  await p2.goto(`http://localhost:${port}/dev/audio.html`);
+  await p2.waitForFunction(() => window.__audioTest);
+  const idle = await p2.evaluate(() => window.__audioTest.G.audio.state);
+  await p2.mouse.click(700, 30);                       // empty area: the module's own gesture listener must unlock
+  await p2.waitForFunction(() => window.__audioTest.G.audio.state === 'running', null, { timeout: 3000 }).catch(() => {});
+  const life = await p2.evaluate(async () => {
+    const { G } = window.__audioTest;
+    const a = G.audio, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = { unlocked: a.state };
+    const setHidden = (v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+    setHidden(true); await wait(200); out.hidden = a.state;
+    out.sfxWhileHidden = a.playSfx('ui_click');
+    setHidden(false); await wait(300); out.visible = a.state;
+    a.setMusic('village', 0.5);                         // bare number as fade
+    G.events.emit('chapter:loaded', { chapter: { terrain: { biome: 'marsh' }, env: { preset: 'fogday' } } });
+    out.ambience = a.ambience;
+    G.events.emit('boss:start', { actor: {}, name: 'x' }); G.events.emit('halfling:downed', {});
+    await wait(60);
+    out.cueVoices = a.voices;
+    G.combat.inCombat = true; a.update(0.016); out.autoIntensity = a.intensity;
+    G.settings.music = 0.2; a.update(0.016);            // settings changed without an event: picked up by update()
+    G.events.emit('settings:changed', { settings: { music: 0.3, sfx: 0.4 } });
+    a.dispose(); out.disposed = a.state;
+    a.playSfx('ui_click'); a.setMusic('title'); a.update(0.016);
+    return out;
+  });
+  console.log('lifecycle:', JSON.stringify({ idle, ...life }));
+  const expect = { idle: 'off', unlocked: 'running', hidden: 'suspended', sfxWhileHidden: false, visible: 'running', ambience: 'marsh', autoIntensity: 1, disposed: 'off' };
+  for (const k in expect) if ({ idle, ...life }[k] !== expect[k]) failures.push(`lifecycle ${k}: expected ${expect[k]}, got ${{ idle, ...life }[k]}`);
+  if (!(life.cueVoices >= 1)) failures.push('lifecycle: halfling:downed cue did not start a voice');
+  await p2.close();
+}
+
+// --- 4. no WebAudio at all: everything must be a silent no-op ---
+{
+  const p3 = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  p3.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[no-webaudio console.${m.type()}] ${m.text()}`); });
+  p3.on('pageerror', (e) => problems.push(`[no-webaudio pageerror] ${e.message}`));
+  await p3.addInitScript(() => { delete window.AudioContext; delete window.webkitAudioContext; delete window.OfflineAudioContext; delete window.webkitOfflineAudioContext; });
+  await p3.goto(`http://localhost:${port}/dev/audio.html`);
+  await p3.waitForFunction(() => window.__audioTest);
+  await p3.click('#unlock');
+  const none = await p3.evaluate(async () => {
+    const { G, SFX, MUSIC, AMBIENCE, STINGERS, analyse } = window.__audioTest;
+    const a = G.audio;
+    let played = 0;
+    for (const s of SFX) if (a.playSfx(s, { pos: [1, 0, 2] })) played++;
+    for (const m of MUSIC) a.setMusic(m);
+    for (const m of AMBIENCE) a.setAmbience(m);
+    for (const s of STINGERS) a.stinger(s);
+    a.setIntensity(1); a.setVolumes({ music: 1, sfx: 1 }); a.update(0.016); a.suspend(); a.resume(); a.setMuted(true);
+    G.events.emit('boss:start', {}); G.events.emit('chapter:loaded', { chapter: {} });
+    return { state: a.state, supported: a.supported, unlock: a.unlock(), played, preview: await analyse({ sfx: 'swing' }) };
+  });
+  console.log('no WebAudio:', JSON.stringify(none));
+  if (none.state !== 'off' || none.supported || none.unlock || none.played || none.preview !== null) failures.push(`no-webaudio: ${JSON.stringify(none)}`);
+  await p3.close();
+}
+
+// --- 5. offline renders ---
 function check(kind, s, { minRms, maxRms, tail }) {
   const bad = [];
   if (!(s.peak < 1.0)) bad.push(`peak ${s.peak}`);

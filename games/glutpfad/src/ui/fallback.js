@@ -2,57 +2,87 @@
 // plus static texts (tips, controls overview, credits). Pure data and small accessors.
 import { G } from '../core/ctx.js';
 
-const SHARED_TREE = [
-  { id: 'vigor', name: 'Zähigkeit', desc: '+8 % Lebenspunkte pro Rang.', maxRank: 3 },
-  { id: 'edge', name: 'Geübter Hieb', desc: '+6 % Angriff pro Rang.', maxRank: 3 },
-  { id: 'breath', name: 'Langer Atem', desc: '+10 % Ausdauer pro Rang.', maxRank: 3 },
-  { id: 'ward', name: 'Hüter der Glut', desc: 'Milo erleidet 10 % weniger Schaden pro Rang.', maxRank: 2, requires: 'vigor' },
-  { id: 'focus', name: 'Ruhige Hand', desc: 'Fähigkeiten laden 6 % schneller pro Rang.', maxRank: 3, requires: 'edge' },
-  { id: 'emberbond', name: 'Glutband', desc: 'Die Glut füllt sich 10 % schneller pro Rang.', maxRank: 2, requires: 'ward' },
-];
+// Compact stand-ins that mirror the ids and names of src/combat/{classes,abilities,items}.js.
+const tree = (rows) => rows.map(([id, name, desc, maxRank, requires, minLevel]) => ({ id, name, desc, maxRank, requires, minLevel }));
 
 const FALLBACK_CLASSES = {
   elf: {
-    id: 'elf', name: 'Sylwen Nachtlaub', folk: 'Elfin', title: 'Waldläuferin', color: '#86c79b',
-    desc: 'Schnell und treffsicher. Hält die Fahlen mit Bogen und Naturmagie auf Abstand.',
-    base: { hp: 150, stamina: 120, atk: 22, def: 6, speed: 6.2 }, ratings: { attack: 4, defense: 2, speed: 5, magic: 3 },
-    abilities: ['elf_volley', 'elf_roots', 'elf_windstep'], skillTree: SHARED_TREE,
+    id: 'elf', name: 'Sylwen Nachtlaub', folk: 'Elfin', title: 'Waldläuferin', color: 0x7fc46a,
+    desc: 'Schnell, leise, tödlich auf Distanz. Sylwen hält Feinde mit Pfeilen und Dornen fern und heilt mit dem Tau des Waldes.',
+    base: { hp: 95, stamina: 110, atk: 11, def: 5, speed: 6.2 }, ratings: { attack: 4, defense: 2, speed: 5, magic: 3 },
+    abilities: ['pfeilhagel', 'dornenranken', 'heilender_tau'],
+    skillTree: tree([
+      ['schnelle_sehne', 'Schnelle Sehne', '+6 % Angriff je Rang.', 3],
+      ['falkenauge', 'Falkenauge', '+4 % Krit-Chance je Rang.', 3],
+      ['windschritt', 'Windschritt', '+3 % Lauftempo und −8 % Ausweichkosten je Rang.', 3],
+      ['durchschlag', 'Durchschlag', 'Aufgeladene Schüsse treffen härter und durchbohren einen weiteren Feind je Rang.', 2, 'schnelle_sehne'],
+      ['zwillingspfeil', 'Zwillingspfeil', '15 % Chance je Rang auf einen zweiten Pfeil.', 2, 'falkenauge'],
+      ['morgentau', 'Morgentau', 'Heilender Tau: +20 % Heilung je Rang.', 2],
+      ['waldsegen', 'Waldsegen', '−12 % Abklingzeiten und +25 Leben.', 1, 'morgentau', 10],
+    ]),
   },
   dwarf: {
-    id: 'dwarf', name: 'Dagna Erzhand', folk: 'Zwergin', title: 'Runenkriegerin', color: '#dda25c',
-    desc: 'Unerschütterlich. Axt und Schild halten jede Linie, Runen brechen sie auf.',
-    base: { hp: 230, stamina: 140, atk: 20, def: 14, speed: 4.6 }, ratings: { attack: 3, defense: 5, speed: 2, magic: 3 },
-    abilities: ['dwarf_slam', 'dwarf_bulwark', 'dwarf_throw'], skillTree: SHARED_TREE,
+    id: 'dwarf', name: 'Dagna Erzhand', folk: 'Zwergin', title: 'Runenkriegerin', color: 0xd08a3c,
+    desc: 'Ein Bollwerk mit Axt und Schild. Dagna steht dort, wo es am schlimmsten ist, und weicht keinen Schritt.',
+    base: { hp: 140, stamina: 120, atk: 12, def: 12, speed: 5.0 }, ratings: { attack: 3, defense: 5, speed: 2, magic: 3 },
+    abilities: ['erdstoss', 'runenwall', 'axtwurf'],
+    skillTree: tree([
+      ['erzhaut', 'Erzhaut', '+3 Rüstung und +12 Leben je Rang.', 3],
+      ['wuchtschlag', 'Wuchtschlag', '+6 % Angriff je Rang.', 3],
+      ['schildmeisterin', 'Schildmeisterin', '−15 % Blockkosten je Rang.', 3],
+      ['nachbeben', 'Nachbeben', 'Erdstoß: größerer Radius und längere Betäubung je Rang.', 2, 'wuchtschlag'],
+      ['vergeltung', 'Vergeltung', 'Nach einem perfekten Block 4 s lang +25 % Schaden je Rang.', 2, 'schildmeisterin'],
+      ['zaehigkeit', 'Zähigkeit', '+0,6 Leben pro Sekunde und +8 Ausdauer je Rang.', 3],
+      ['bergkoenigin', 'Bergkönigin', 'Spaltschlag trifft 25 % härter, +30 Leben.', 1, 'erzhaut', 10],
+    ]),
   },
   human: {
-    id: 'human', name: 'Kael Rabenmark', folk: 'Mensch', title: 'Klingenmagier', color: '#8fb4e6',
-    desc: 'Vielseitig. Verbindet schnelle Schwertfolgen mit Feuer und Blitz.',
-    base: { hp: 180, stamina: 130, atk: 21, def: 9, speed: 5.4 }, ratings: { attack: 4, defense: 3, speed: 3, magic: 5 },
-    abilities: ['human_flameblade', 'human_chain', 'human_blink'], skillTree: SHARED_TREE,
+    id: 'human', name: 'Kael Rabenmark', folk: 'Mensch', title: 'Klingenmagier', color: 0xe0623a,
+    desc: 'Klinge und Flamme im Gleichgewicht. Kael tanzt durch die Reihen der Feinde und lässt Feuer und Blitz für sich sprechen.',
+    base: { hp: 115, stamina: 100, atk: 12.5, def: 8, speed: 5.6 }, ratings: { attack: 4, defense: 3, speed: 3, magic: 5 },
+    abilities: ['flammenklinge', 'kettenblitz', 'feuerring'],
+    skillTree: tree([
+      ['klingentanz', 'Klingentanz', '+5 % Angriff je Rang.', 3],
+      ['funkenflug', 'Funkenflug', '+8 % Feuerschaden je Rang.', 3],
+      ['reflexe', 'Reflexe', '+3 % Krit-Chance und −8 % Ausweichkosten je Rang.', 3],
+      ['glutklinge', 'Glutklinge', 'Flammenklinge hält länger und trifft härter je Rang.', 2, 'funkenflug'],
+      ['riposte', 'Riposte', 'Nach einer perfekten Parade 4 s lang +20 % Schaden je Rang.', 2, 'reflexe'],
+      ['ausdauer', 'Langer Atem', '+10 Ausdauer je Rang.', 3],
+      ['aschenphoenix', 'Aschenphönix', '−10 % Abklingzeiten und 4 % Lebensraub.', 1, 'glutklinge', 10],
+    ]),
   },
 };
 
-const FALLBACK_ABILITIES = {
-  elf_volley: { id: 'elf_volley', name: 'Pfeilhagel', desc: 'Ein Schauer aus Pfeilen geht auf ein Gebiet nieder.', icon: 'bow', cooldown: 12, unlockLevel: 1 },
-  elf_roots: { id: 'elf_roots', name: 'Dornenranken', desc: 'Ranken brechen aus dem Boden und fesseln Feinde im Umkreis.', icon: 'leaf', cooldown: 16, unlockLevel: 3 },
-  elf_windstep: { id: 'elf_windstep', name: 'Windschritt', desc: 'Ein blitzschneller Satz, der kurz das Tempo erhöht.', icon: 'wind', cooldown: 10, unlockLevel: 5 },
-  dwarf_slam: { id: 'dwarf_slam', name: 'Runenschlag', desc: 'Ein Hieb in den Boden lässt Runen bersten und wirft Feinde zurück.', icon: 'rune', cooldown: 12, unlockLevel: 1 },
-  dwarf_bulwark: { id: 'dwarf_bulwark', name: 'Erzbollwerk', desc: 'Ein Runenschild schützt Dagna und Milo für kurze Zeit.', icon: 'shield', cooldown: 20, unlockLevel: 3 },
-  dwarf_throw: { id: 'dwarf_throw', name: 'Axtwurf', desc: 'Die Axt fliegt in gerader Bahn und kehrt in die Hand zurück.', icon: 'axe', cooldown: 9, unlockLevel: 5 },
-  human_flameblade: { id: 'human_flameblade', name: 'Flammenklinge', desc: 'Die Klinge entflammt und setzt Getroffene in Brand.', icon: 'flame', cooldown: 14, unlockLevel: 1 },
-  human_chain: { id: 'human_chain', name: 'Kettenblitz', desc: 'Ein Blitz springt zwischen mehreren Feinden über.', icon: 'bolt', cooldown: 12, unlockLevel: 3 },
-  human_blink: { id: 'human_blink', name: 'Aschenschritt', desc: 'Kael zerfällt zu Funken und erscheint hinter seinem Ziel.', icon: 'spark', cooldown: 15, unlockLevel: 5 },
-};
+const ability = (id, name, icon, cooldown, unlockLevel, desc) => ({ id, name, icon, cooldown, unlockLevel, desc });
+const FALLBACK_ABILITIES = Object.fromEntries([
+  ability('pfeilhagel', 'Pfeilhagel', 'arrows', 14, 1, 'Fünf Wellen von Pfeilen regnen auf ein Gebiet herab und verlangsamen alle Feinde darin.'),
+  ability('dornenranken', 'Dornenranken', 'leaf', 11, 2, 'Dornige Ranken brechen in einer Linie aus dem Boden und fesseln Feinde an Ort und Stelle.'),
+  ability('heilender_tau', 'Heilender Tau', 'heal', 22, 4, 'Kühler Waldtau heilt Sylwen und Milo über sechs Sekunden.'),
+  ability('erdstoss', 'Erdstoß', 'slam', 12, 1, 'Dagna rammt ihre Axt in den Boden. Die Erschütterung betäubt alle Feinde ringsum.'),
+  ability('runenwall', 'Runenwall', 'rune', 20, 2, 'Ein Ring aus leuchtenden Runen schützt Dagna und Milo mit einem Schild.'),
+  ability('axtwurf', 'Axtwurf', 'axe', 9, 4, 'Die Runenaxt durchschlägt jeden Feind auf ihrer Bahn – und kehrt in die Hand zurück.'),
+  ability('flammenklinge', 'Flammenklinge', 'flame', 18, 1, 'Für kurze Zeit treffen Kaels Hiebe härter und setzen Feinde in Brand.'),
+  ability('kettenblitz', 'Kettenblitz', 'bolt', 10, 2, 'Ein Blitz springt vom ersten Ziel auf bis zu vier weitere Feinde über.'),
+  ability('feuerring', 'Feuerring', 'light', 16, 4, 'Ein Ring aus Flammen verbrennt alle Feinde in der Nähe und schleudert sie zurück.'),
+].map((a) => [a.id, a]));
 
-const FALLBACK_ITEMS = {
-  bow_ash: { id: 'bow_ash', name: 'Eschenbogen', desc: 'Leicht, zäh und verlässlich.', slot: 'weapon', rarity: 'common', classes: ['elf'], mods: { atk: 4 } },
-  axe_iron: { id: 'axe_iron', name: 'Eisenaxt', desc: 'Schwer genug, um Zweifel zu spalten.', slot: 'weapon', rarity: 'common', classes: ['dwarf'], mods: { atk: 4 } },
-  sword_steel: { id: 'sword_steel', name: 'Stahlklinge', desc: 'Ausgewogen und scharf geschliffen.', slot: 'weapon', rarity: 'common', classes: ['human'], mods: { atk: 4 } },
-  armor_leather: { id: 'armor_leather', name: 'Gehärtetes Leder', desc: 'Schützt, ohne zu behindern.', slot: 'armor', rarity: 'common', mods: { def: 3, hp: 15 } },
-  armor_mail: { id: 'armor_mail', name: 'Kettenhemd', desc: 'Dichte Ringe aus Tiefenhaller Stahl.', slot: 'armor', rarity: 'rare', mods: { def: 6, speed: -0.2 } },
-  ring_glimmer: { id: 'ring_glimmer', name: 'Glimmerring', desc: 'Ein schwaches Leuchten liegt im Stein.', slot: 'trinket', rarity: 'rare', mods: { critChance: 0.04 } },
-  charm_ember: { id: 'charm_ember', name: 'Funkenamulett', desc: 'Wärmt die Hand, die es hält.', slot: 'trinket', rarity: 'rare', mods: { hp: 20, stamina: 10 } },
-};
+const item = (id, name, slot, rarity, price, mods, desc, classes) => ({ id, name, slot, rarity, price, mods, desc, classes });
+const FALLBACK_ITEMS = Object.fromEntries([
+  item('weapon_elf_1', 'Eschenbogen', 'weapon', 'common', 30, { atk: 2 }, 'Ein schlichter Jagdbogen aus dem Flüsterwald.', ['elf']),
+  item('weapon_elf_2', 'Bogen der Dämmerwacht', 'weapon', 'uncommon', 104, { atk: 6, crit: 0.03 }, 'Getragen von den Spähern, die als Erste das Verlöschen kommen sahen.', ['elf']),
+  item('weapon_dwarf_1', 'Schürferbeil', 'weapon', 'common', 30, { atk: 2 }, 'Halb Werkzeug, halb Waffe.', ['dwarf']),
+  item('weapon_dwarf_2', 'Gratbrecher', 'weapon', 'uncommon', 104, { atk: 6, poise: 6 }, 'Schwer genug, um einen Wegelagerer samt Schild umzuwerfen.', ['dwarf']),
+  item('weapon_human_1', 'Wachschwert', 'weapon', 'common', 30, { atk: 2 }, 'Ein wenig schartig, aber ehrlich.', ['human']),
+  item('weapon_human_2', 'Grenzerklinge', 'weapon', 'uncommon', 104, { atk: 6, stamina: 10 }, 'Gemacht für lange Märsche und kurze Kämpfe.', ['human']),
+  item('armor_elf_1', 'Waldläuferleder', 'armor', 'common', 30, { def: 3, hp: 10 }, 'Weiches Leder in den Farben des Unterholzes.', ['elf']),
+  item('armor_elf_2', 'Schattenlaubgewand', 'armor', 'rare', 234, { def: 7, hp: 25, dodgeCostPct: -0.1 }, 'Raschelt nicht, selbst wenn man durch trockenes Laub rollt.', ['elf']),
+  item('armor_dwarf_1', 'Schürfer-Kettenhemd', 'armor', 'common', 30, { def: 5, hp: 15 }, 'Klirrt gemütlich. Hält mehr aus, als es aussieht.', ['dwarf']),
+  item('armor_human_1', 'Gefütterter Wams', 'armor', 'common', 30, { def: 4, hp: 12 }, 'Warm, fest vernäht und mit vielen Taschen.', ['human']),
+  item('flask_moss', 'Glutmoos-Flakon', 'trinket', 'common', 30, { potionPower: 0.3 }, 'Ein Fingerhut Glutmoos im Trank wärmt bis in die Zehen.'),
+  item('ring_glimmer', 'Glimmerring', 'trinket', 'uncommon', 80, { crit: 0.05 }, 'Ein schmaler Ring, der im Dunkeln einen Hauch von Licht hält.'),
+  item('vial_oil', 'Phiole mit Laternenöl', 'trinket', 'uncommon', 80, { emberGain: 0.35 }, 'Milo schwört, dass die Herdglut damit schneller Atem holt.'),
+  item('stone_ward', 'Wachtstein', 'trinket', 'rare', 234, { def: 4, hp: 25 }, 'Ein Splitter aus dem Sockel eines alten Wachfeuers.'),
+].map((it) => [it.id, it]));
 
 /** Class definitions (game data when available). */
 export const getClasses = () => G.classes ?? FALLBACK_CLASSES;
@@ -83,22 +113,37 @@ export const SLOT_UI = [
 ];
 
 export const RARITY_UI = {
-  common: { name: 'Gewöhnlich', price: 40 }, uncommon: { name: 'Ungewöhnlich', price: 70 },
-  rare: { name: 'Selten', price: 120 }, epic: { name: 'Episch', price: 220 }, legendary: { name: 'Legendär', price: 400 },
+  common: { name: 'Gewöhnlich', price: 30 }, uncommon: { name: 'Ungewöhnlich', price: 80 },
+  rare: { name: 'Selten', price: 180 }, epic: { name: 'Episch', price: 380 }, legendary: { name: 'Legendär', price: 800 },
 };
 
-// Display of item modifiers: [label, isPercent].
-export const MOD_LABELS = {
-  atk: ['Angriff', false], def: ['Verteidigung', false], hp: ['Leben', false], hpMax: ['Leben', false],
-  stamina: ['Ausdauer', false], staminaMax: ['Ausdauer', false], speed: ['Tempo', false],
-  critChance: ['Kritische Treffer', true], crit: ['Kritische Treffer', true], critMult: ['Kritischer Schaden', true],
-  poise: ['Standfestigkeit', false], cooldown: ['Abklingzeit', true], cdr: ['Abklingzeit', true],
-  regen: ['Regeneration', false], emberGain: ['Glut-Aufladung', true], potionPower: ['Trankwirkung', true],
-  lifesteal: ['Lebensraub', true], magic: ['Magie', false], block: ['Blockstärke', true],
+// Display of item modifiers: [label, isPercent] (same keys as MOD_LABELS in combat/items.js; G.modLabels wins).
+const MOD_LABELS = {
+  atk: ['Angriff', false], def: ['Rüstung', false], hp: ['Leben', false], stamina: ['Ausdauer', false],
+  poise: ['Standfestigkeit', false], regen: ['Leben pro Sekunde', false], speed: ['Lauftempo', false],
+  crit: ['Krit-Chance', true], critChance: ['Krit-Chance', true], critMult: ['Krit-Schaden', true],
+  staminaRegenPct: ['Ausdauerregeneration', true], cooldown: ['Abklingzeit', true], lifesteal: ['Lebensraub', true],
+  potionPower: ['Trankwirkung', true], xpPct: ['Erfahrung', true], goldPct: ['Goldfund', true],
+  emberGain: ['Glutaufladung', true], dodgeCostPct: ['Ausweichkosten', true], blockCostPct: ['Blockkosten', true],
+  fireDmgPct: ['Feuerschaden', true], natureDmgPct: ['Naturschaden', true], lightDmgPct: ['Lichtschaden', true],
+  physDmgPct: ['Waffenschaden', true], resFire: ['Feuerresistenz', true], resFrost: ['Frostresistenz', true],
+  resShadow: ['Schattenresistenz', true], resNature: ['Naturresistenz', true], thornsPct: ['Dornen', true],
+  killHealPct: ['Leben pro besiegtem Feind', true], lowHpAtkPct: ['Schaden bei wenig Leben', true],
+  fullHpDmgPct: ['Schaden gegen unverletzte Feinde', true],
 };
+// Mods where a negative value is the improvement.
+const LOWER_IS_BETTER = new Set(['cooldown', 'dodgeCostPct', 'blockCostPct']);
 
-export const POTION_PRICE = 30;
-export const POTION_MAX = 6;
+/** [label, isPercent] for a mod key. */
+export const modLabel = (key) => G.modLabels?.[key] ?? MOD_LABELS[key] ?? [key.charAt(0).toUpperCase() + key.slice(1), false];
+/** +1 when `delta` of this mod is an improvement, −1 when it is worse, 0 when equal. */
+export const modSign = (key, delta) => Math.sign(delta) * (LOWER_IS_BETTER.has(key) ? -1 : 1);
+
+export const POTION_MAX = 5;
+/** Potion price at the camp merchant (same curve as combat/items.js). */
+export const potionPrice = () => 25 + 5 * Math.min(9, Math.max(0, G.profile?.chapterIndex ?? 0));
+/** Share of the purchase price paid back when selling. */
+export const SELL_RATE = 0.4;
 
 export const LORE_TIPS = [
   'Weiche im letzten Moment aus – für einen Atemzug bist du unverwundbar.',
@@ -127,7 +172,7 @@ export const CONTROLS_UI = {
   ],
   keys: [
     ['W A S D', 'Bewegen'], ['Maus', 'Kamera'], ['Linke Maustaste', 'Angriff (halten: schwer)'],
-    ['Rechte Maustaste', 'Blocken / Zielen'], ['Leertaste', 'Ausweichen'], ['Q · E · R', 'Fähigkeiten'],
+    ['Rechte Maustaste / Umschalt', 'Blocken / Zielen'], ['Leertaste', 'Ausweichen'], ['Q · E · R', 'Fähigkeiten'],
     ['X', 'Glutstoß'], ['H', 'Heiltrank'], ['F', 'Benutzen / Milo aufhelfen'], ['G', 'Milo anweisen'],
     ['Tab', 'Ziel wechseln'], ['Esc / P', 'Pause'], ['Enter', 'Dialog weiter'],
   ],

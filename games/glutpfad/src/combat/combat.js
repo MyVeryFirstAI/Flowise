@@ -28,7 +28,7 @@ export function createCombat() {
   const aoePool = [];
   const sfxClock = new Map();
   let clock = 0;
-  let hitStopLeft = 0, hitStopPrev = 1;
+  let hitStopLeft = 0, hitStopPrev = 1, hitStopSet = 1;
   let threatTimer = 0, threatCheck = 0, sinceDamage = 99;
   const offs = [];
 
@@ -287,13 +287,23 @@ export function createCombat() {
   }
 
   /**
-   * Freeze-frame: dip G.timeScale for `dur` real seconds.
+   * Freeze-frame: dip G.timeScale for `dur` real seconds. Skipped while another system already slows time, and the
+   * old scale is only restored if nobody else changed it meanwhile.
    * @param {number} dur seconds (unscaled) @param {number} [scale=0.06]
    */
   function hitStop(dur, scale = 0.06) {
-    if (hitStopLeft <= 0) hitStopPrev = G.timeScale > 0.5 ? G.timeScale : 1;
+    if (hitStopLeft <= 0) {
+      if (G.timeScale < 0.5) return;
+      hitStopPrev = G.timeScale;
+    } else if (G.timeScale !== hitStopSet) return;
     hitStopLeft = Math.max(hitStopLeft, dur);
-    G.timeScale = Math.min(G.timeScale, scale);
+    hitStopSet = Math.min(G.timeScale, scale);
+    G.timeScale = hitStopSet;
+  }
+
+  function endHitStop() {
+    hitStopLeft = 0;
+    if (G.timeScale === hitStopSet) G.timeScale = hitStopPrev;
   }
 
   function sfx(name, pos, minGap = 0.05, opts) {
@@ -399,7 +409,7 @@ export function createCombat() {
     clock += real;
     if (hitStopLeft > 0) {
       hitStopLeft -= real;
-      if (hitStopLeft <= 0) { hitStopLeft = 0; G.timeScale = hitStopPrev; }
+      if (hitStopLeft <= 0) endHitStop();
     }
     for (let i = 0; i < aoePool.length; i++) {
       const a = aoePool[i];
@@ -427,7 +437,7 @@ export function createCombat() {
   /** Drop pending attacks and leave combat (chapter unload / retry). */
   function reset() {
     for (let i = 0; i < aoePool.length; i++) cancelAoe(aoePool[i]);
-    if (hitStopLeft > 0) { hitStopLeft = 0; G.timeScale = hitStopPrev; }
+    if (hitStopLeft > 0) endHitStop();
     sinceDamage = 99; threatTimer = 0;
     if (combat.inCombat) { combat.inCombat = false; G.events.emit('combat:end', {}); }
   }

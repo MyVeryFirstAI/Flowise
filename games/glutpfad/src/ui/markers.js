@@ -65,7 +65,10 @@ export function createMarkers(layer) {
       setFlag(label, 'is-on', !!t);
     },
 
-    /** Reposition the marker; `visible` is false while the HUD is hidden. */
+    /**
+     * Reposition the marker; `visible` is false while the HUD is hidden.
+     * @param {{w:number,h:number,padL?:number,padR?:number}} view overlay size and optional side insets (touch controls)
+     */
     update(view, visible) {
       const show = api.active && visible && !!G.camera;
       setFlag(root, 'is-on', show);
@@ -75,10 +78,11 @@ export function createMarkers(layer) {
       const meters = p ? Math.hypot(p.x - api.x, p.z - api.z) : 0;
       worldToScreen(api.x, api.y + LIFT, api.z, view, _s);
 
-      // clamp to an inset rectangle (keeps clear of the objective text on top and the controls below)
-      const padX = Math.min(64, view.w * 0.08), padTop = Math.min(96, view.h * 0.24), padBottom = Math.min(86, view.h * 0.2);
-      const cx = view.w * 0.5, cy = (padTop + view.h - padBottom) * 0.5;
-      const hx = view.w * 0.5 - padX, hy = (view.h - padTop - padBottom) * 0.5;
+      // clamp to an inset rectangle (keeps clear of the objective text on top and the controls at the sides/below)
+      const padL = view.padL ?? Math.min(64, view.w * 0.08), padR = view.padR ?? padL;
+      const padTop = Math.min(96, view.h * 0.24), padBottom = Math.min(86, view.h * 0.2);
+      const cx = (padL + view.w - padR) * 0.5, cy = (padTop + view.h - padBottom) * 0.5;
+      const hx = (view.w - padL - padR) * 0.5, hy = (view.h - padTop - padBottom) * 0.5;
       let dx = _s.x - cx, dy = _s.y - cy;
       if (_s.behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
       const scale = Math.min(hx / Math.max(Math.abs(dx), 1e-3), hy / Math.max(Math.abs(dy), 1e-3));

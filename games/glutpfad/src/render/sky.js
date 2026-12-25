@@ -208,10 +208,12 @@ export function syncFog(scene, state) {
   scene.fog.density = state.fogDensity;
 }
 
-const relay = { busy: false };
+const relay = { busy: false, weather: undefined, intensity: 1 };
 /**
  * Forward an applyEnv call to the other environment consumers so that calling either G.renderer.applyEnv or
- * G.sky.applyEnv configures everything (fog, grade, sky, lights and — when env.weather is given — weather).
+ * G.sky.applyEnv configures everything (fog, grade, sky, lights and weather). Weather is only touched when the
+ * env's `weather` field changed since the last call or a preset is applied instantly (chapter start), so a
+ * later `weather` beat is not undone by an unrelated env change.
  * @param {'renderer'|'sky'} source the system that received the call
  */
 export function relayEnv(source, env, dur) {
@@ -220,7 +222,14 @@ export function relayEnv(source, env, dur) {
   try {
     if (source !== 'renderer') G.renderer?.applyEnv?.(env, dur);
     if (source !== 'sky') G.sky?.applyEnv?.(env, dur);
-    if (env && typeof env === 'object' && env.weather !== undefined) G.weather?.set?.(env.weather, env.weatherIntensity ?? 1);
+    if (env && typeof env === 'object' && env.weather !== undefined) {
+      const intensity = env.weatherIntensity ?? 1;
+      const hardApply = env.preset !== undefined && !(dur > 0);
+      if (hardApply || env.weather !== relay.weather || intensity !== relay.intensity) {
+        relay.weather = env.weather; relay.intensity = intensity;
+        G.weather?.set?.(env.weather, intensity);
+      }
+    }
   } finally {
     relay.busy = false;
   }
@@ -261,7 +270,7 @@ float stars(vec3 d) {
   vec3 off = (vec3(hash31(ip + 7.1), hash31(ip + 13.7), hash31(ip + 29.3)) - 0.5) * 0.6;
   float mag = fract(rnd * 97.0);
   float tw = 0.62 + 0.38 * sin(uTime * (0.8 + mag * 3.5) + rnd * 300.0);
-  return present * smoothstep(0.24, 0.0, length(fp - off)) * (0.3 + mag * mag * 1.9) * tw;
+  return present * (1.0 - smoothstep(0.0, 0.24, length(fp - off))) * (0.3 + mag * mag * 1.9) * tw;
 }
 
 void main() {
@@ -321,7 +330,7 @@ void main() {
   }
 
   // lowest band melts into the fog colour so distant terrain has no visible edge
-  col = mix(col, uFog, smoothstep(uFogBand, -0.015, h));
+  col = mix(col, uFog, 1.0 - smoothstep(-0.015, uFogBand, h));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -405,12 +414,11 @@ export function createSky() {
   /** Push the blended state into uniforms and lights. */
   function pushState() {
     const s = blend.state;
-    uniforms.uTop.value.copy(s.skyTop); uniforms.uHorizon.value.copy(s.skyHorizon); uniforms.uFog.value.copy(s.fogColor);
+    uniforms.uTop.value.copy(s.skyTop); uniforms.uHorizon.value.copy(s.skyHorizon);
     uniforms.uSunDir.value.copy(s.sunDir); uniforms.uSunColor.value.copy(s.sunColor); uniforms.uCloudColor.value.copy(s.cloudColor);
     uniforms.uSunDisc.value = s.sunDisc; uniforms.uSunGlow.value = clamp(s.sunIntensity * 0.42, 0, 1.4) * Math.max(s.sunDisc, 0.18);
     uniforms.uMoon.value = s.moon; uniforms.uStars.value = s.stars; uniforms.uClouds.value = s.clouds;
     uniforms.uHorizonFocus.value = s.horizonFocus;
-    uniforms.uFogBand.value = clamp(s.fogDensity * 8, 0.045, 0.5);
     sun.color.copy(s.sunColor);
     sun.intensity = s.sunIntensity * LIGHT_UNIT;
     const wantShadow = s.sunIntensity > 0.04 || blend.to.sunIntensity > 0.04;
@@ -420,7 +428,15 @@ export function createSky() {
     // light that unlit sprites (weather, smoke) should assume
     sky.particleLight.copy(s.ambientSky).multiplyScalar(s.ambientIntensity * 0.9)
       .add(scratchColor.copy(s.sunColor).multiplyScalar(s.sunIntensity * 0.22));
-    syncFog(G.scene, s);
+    if (!G.renderer?.applyEnv) syncFog(G.scene, s);        // the renderer owns scene.fog when it exists
+  }
+
+  /** The dome's lowest band uses the fog the scene really has, so distant terrain melts into it without a silhouette. */
+  function matchSceneFog() {
+    const fog = G.scene?.fog;
+    const density = fog?.density ?? blend.state.fogDensity;
+    uniforms.uFog.value.copy(fog?.color ?? blend.state.fogColor);
+    uniforms.uFogBand.value = clamp(density * density * 700, 0.05, 1.2);    // band height grows with optical depth
   }
 
   /** Centre the shadow frustum ahead of the focus and snap it to shadow texels to stop edge shimmer. */
@@ -497,6 +513,7 @@ export function createSky() {
       if (root.parent !== G.scene && G.scene) G.scene.add(root);
       time += dt;
       if (blend.update(dt)) pushState();
+      matchSceneFog();
       const s = blend.state;
       const speed = 0.0012 + s.wind * 0.006;
       uniforms.uWind.value.x = (uniforms.uWind.value.x + dt * speed) % 1;
@@ -531,6 +548,7 @@ export function createSky() {
 
   applyShadowTier();
   pushState();
+  matchSceneFog();
   followFocus(null);
   G.sky ??= sky;
   return sky;

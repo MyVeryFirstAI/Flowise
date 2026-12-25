@@ -1,9 +1,11 @@
 // Functional checks of the UI module against dev/ui.html (server must run: node tools/serve.mjs 8107).
+// Usage: node tools/dev-ui-test.mjs [real|fallback]   — real = the game's own class/item tables and progression system
 import { createRequire } from 'node:module';
 
 // playwright is installed globally (NODE_PATH); only CommonJS resolution honours NODE_PATH
 const { chromium } = createRequire(import.meta.url)('playwright');
 const base = 'http://localhost:8107/dev/ui.html';
+const data = process.argv[2] === 'fallback' ? '' : '&data=real';
 const browser = await chromium.launch();
 let failures = 0;
 const problems = [];
@@ -18,7 +20,7 @@ async function open(query, viewport = { width: 960, height: 540 }, extra = {}) {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${m.type()}] ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
-  await page.goto(`${base}?${query}`);
+  await page.goto(`${base}?${query}${data}`);
   await page.waitForFunction(() => window.__ready === true);
   return page;
 }
@@ -68,7 +70,7 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
   await page.waitForTimeout(200);
   check('dialogue: tap advances to Milo, {hero} resolved', (await page.locator('.gp-dlg__name').textContent()) === 'Milo'
     && (await page.locator('.gp-dlg__text').textContent()).includes('Sylwen'));
-  await clickText(page, 'Überspringen');
+  await page.locator('.gp-dlg__skip').click();
   await page.waitForTimeout(100);
   check('dialogue: skip resolves promise + restores state', (await log(page)).includes('dialogue:done')
     && await page.evaluate(() => window.__h.G.state === 'playing'));
@@ -84,6 +86,36 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
   await page.keyboard.press('2');
   await page.waitForTimeout(100);
   check('choice: digit key picks option', (await log(page)).includes('choice:1'));
+
+  const forced = await page.evaluate(async () => {
+    const { G, ui } = window.__h;
+    G.game.setState('dialogue');
+    const picked = ui.choice('Frage?', ['Eins', 'Zwei']);
+    await new Promise((r) => setTimeout(r, 80));
+    ui.skipDialogue();
+    return { picked: await picked, open: !!document.querySelector('.gp-choice.is-on'), state: G.state };
+  });
+  check('choice: skipDialogue closes it with the first option', forced.picked === 0 && !forced.open, JSON.stringify(forced));
+
+  const cine = await page.evaluate(async () => {
+    const { G, ui, log } = window.__h;
+    const btn = document.querySelector('.gp-cineskip');
+    const shown = () => !btn.hidden && getComputedStyle(btn).display !== 'none';
+    G.game.setState('cutscene');
+    ui.cinematic(true);
+    await new Promise((r) => setTimeout(r, 300));
+    const early = shown();
+    await new Promise((r) => setTimeout(r, 1500));
+    const late = shown();
+    const bars = document.getElementById('ui').classList.contains('is-cinematic');
+    btn.click();
+    await new Promise((r) => setTimeout(r, 100));
+    ui.cinematic(false);
+    G.game.setState('playing');
+    await new Promise((r) => setTimeout(r, 100));
+    return { early, late, bars, skipped: log.includes('script:skip'), after: shown() };
+  });
+  check('cutscene: letterbox + delayed skip button calls G.script.skip', !cine.early && cine.late && cine.bars && cine.skipped && !cine.after, JSON.stringify(cine));
 
   const fade = await page.evaluate(async () => {
     const t0 = performance.now();
@@ -111,13 +143,14 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
   check('pause: arrow moves focus', (await page.evaluate(() => document.activeElement.textContent)) === 'Fähigkeiten');
   await page.keyboard.press('Enter');
   check('pause: skills screen opens', await page.locator('.gp-skills').isVisible());
-  await page.locator('.gp-node', { hasText: 'Langer Atem' }).click();
+  await page.locator('.gp-node', { hasText: 'Windschritt' }).click();
   await clickText(page, 'Erlernen');
-  const prof = await page.evaluate(() => ({ r: window.__h.G.profile.skills.breath, p: window.__h.G.profile.skillPoints }));
+  const prof = await page.evaluate(() => ({ r: window.__h.G.profile.skills.windschritt, p: window.__h.G.profile.skillPoints }));
   check('skills: learn spends a point', prof.r === 1 && prof.p === 1, JSON.stringify(prof));
   check('skills: profile saved', (await log(page)).includes('saveProfile'));
-  await page.locator('.gp-node', { hasText: 'Glutband' }).click();
-  check('skills: locked talent cannot be learned', await page.locator('.gp-detail__action button').isDisabled());
+  await page.locator('.gp-node', { hasText: 'Waldsegen' }).click();
+  check('skills: locked talent cannot be learned', await page.locator('.gp-detail__action button').first().isDisabled());
+  check('skills: no respec outside the camp', !(await page.locator('.gp-skills__reset').count()));
   await page.keyboard.press('Escape');
   check('pause: Escape returns to pause', await page.locator('.gp-pause').isVisible() && !(await page.locator('.gp-camp').count()));
 
@@ -145,17 +178,34 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
 // ---------------------------------------------------------------- camp, game over, chapter complete, credits
 {
   const page = await open('scene=camp&touch=0');
+  const purse = () => page.evaluate(() => { const p = window.__h.G.profile; return { gold: p.gold, potions: p.potions, inv: [...p.inventory], weapon: p.equipment.weapon, points: p.skillPoints, skills: { ...p.skills } }; });
+  await clickText(page, 'Fähigkeiten');
+  await clickText(page, 'Neu verteilen');
+  await page.locator('.gp-modal button').last().click();
+  const respec = await purse();
+  check('skills: respec in camp refunds all points', respec.points === 5 && !Object.values(respec.skills).some((r) => r > 0), JSON.stringify(respec));
+
   await clickText(page, 'Ausrüstung');
-  await page.locator('.gp-item', { hasText: 'Kettenhemd' }).click();
+  await page.locator('.gp-item', { hasText: 'Bogen der Dämmerwacht' }).click();
   await clickText(page, 'Anlegen');
-  check('equip: armour equipped', await page.evaluate(() => window.__h.G.profile.equipment.armor === 'armor_mail'));
+  check('equip: weapon equipped', (await purse()).weapon === 'weapon_elf_2');
+  const before = await purse();
+  await page.locator('.gp-item', { hasText: 'Glimmerring' }).click();
+  await clickText(page, 'Verkaufen');
+  const sold = await purse();
+  check('equip: sell adds gold and removes the item', sold.gold > before.gold && !sold.inv.includes('ring_glimmer'), `${before.gold} -> ${sold.gold}`);
+
   await clickText(page, 'Händler');
   await clickText(page, 'Kaufen');
-  const shop = await page.evaluate(() => ({ gold: window.__h.G.profile.gold, potions: window.__h.G.profile.potions }));
-  check('shop: potion bought', shop.gold === 105 && shop.potions === 3, JSON.stringify(shop));
-  await page.locator('.gp-item', { hasText: 'Funkenamulett' }).click();
-  check('shop: unaffordable item blocked', await page.locator('.gp-detail__action button').isDisabled());
-  check('shop: header gold updated', (await page.locator('.gp-camp__purse .gp-chip').first().textContent()) === '105');
+  const shop = await purse();
+  check('shop: potion bought', shop.gold === sold.gold - 30 && shop.potions === 3, JSON.stringify({ gold: shop.gold, potions: shop.potions }));
+  check('shop: header gold updated', (await page.locator('.gp-camp__purse .gp-chip').first().textContent()) === String(shop.gold));
+  await page.evaluate(() => { window.__h.G.profile.gold = 5; });
+  await clickText(page, 'Ausrüstung');
+  await clickText(page, 'Händler');
+  await page.locator('.gp-item--shop').nth(1).click();
+  const blocked = page.locator('.gp-detail__action button').first();
+  check('shop: unaffordable item blocked', await blocked.isDisabled() && (await blocked.textContent()).includes('Zu wenig Gold'), await blocked.textContent());
   await clickText(page, 'Weiterreisen');
   check('camp: resolves', (await log(page)).includes('camp:done'));
 
@@ -208,8 +258,9 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
     const read = () => { const m = document.querySelector('.gp-marker'); const r = /translate3d\(([-\d.]+)px,\s*([-\d.]+)px/.exec(m.style.transform); return { x: +r[1], y: +r[2], off: m.classList.contains('is-off') }; };
     const wait = () => new Promise((r) => setTimeout(r, 80));
     ui.setMarker({ x: 100, y: 0, z: 60 }); await wait(); const behind = read();
-    ui.setMarker({ x: 160, y: 0, z: 110 }); await wait(); const right = read();
-    ui.setMarker({ x: 30, y: 0, z: 110 }); await wait(); const left = read();
+    // the harness camera looks along +z, so world +x is screen-left
+    ui.setMarker({ x: 30, y: 0, z: 110 }); await wait(); const right = read();
+    ui.setMarker({ x: 160, y: 0, z: 110 }); await wait(); const left = read();
     ui.setMarker([100, 120]); await wait(); const front = read();
     return { behind, right, left, front, w: innerWidth, h: innerHeight };
   });
@@ -239,6 +290,7 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
       vignette: Number(document.querySelector('.gp-vignette').style.opacity),
       dmg: [...document.querySelectorAll('.gp-dmg')].filter((n) => Number(n.style.opacity) > 0).length,
       objective: ui.objective.text,
+      bossOnTop: !!document.querySelector('.gp-hud__tc.has-boss .gp-boss'),
     };
     G.events.emit('boss:end', {});
     G.game.setState('cutscene');
@@ -248,7 +300,7 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
     return out;
   });
   check('hud: reacts to events', events.obj === 'Neues Ziel' && events.boss === 'flex' && events.pips === 3 && events.spent === 1 && events.vignette > 0.2
-    && events.dmg === 0 && events.objective === 'Neues Ziel' && events.hiddenInCutscene && events.bossAfter === 'none', JSON.stringify(events));
+    && events.dmg === 0 && events.objective === 'Neues Ziel' && events.bossOnTop && events.hiddenInCutscene && events.bossAfter === 'none', JSON.stringify(events));
 
   const perf = await page.evaluate(() => {
     const { G, ui, scenes, setPaused } = window.__h;
@@ -268,6 +320,15 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
     return ms;
   });
   check('hud: update cost per frame', perf < 0.5, `${perf.toFixed(3)} ms`);
+
+  const gone = await page.evaluate(() => {
+    const root = document.getElementById('ui');
+    const foreign = root.appendChild(document.createElement('div'));
+    foreign.className = 'foreign-layer';
+    window.__h.ui.destroy();
+    return { layers: root.querySelectorAll('.gp-layer').length, foreign: foreign.parentNode === root, cls: root.className };
+  });
+  check('destroy: removes only its own layers and classes', gone.layers === 0 && gone.foreign && !/is-touch|has-menu|is-cinematic/.test(gone.cls), JSON.stringify(gone));
   await page.close();
 }
 
@@ -278,9 +339,11 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
   const t = await page.evaluate(() => ({
     touch: document.getElementById('ui').classList.contains('is-touch'),
     abilities: getComputedStyle(document.querySelector('.gp-abilities')).display,
-    key: getComputedStyle(document.querySelector('.gp-prompt .gp-key')).display,
+    prompt: getComputedStyle(document.querySelector('.gp-prompt')).display,
+    hasPrompt: document.getElementById('ui').classList.contains('has-prompt'),
+    pill: !!document.querySelector('.gp-touch'),
   }));
-  check('touch: ability row and key cap hidden', t.touch && t.abilities === 'none' && t.key === 'none', JSON.stringify(t));
+  check('touch: ability row and prompt pill hidden (touch controls own them)', t.touch && t.abilities === 'none' && t.prompt === 'none' && t.hasPrompt && t.pill, JSON.stringify(t));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
   const rot = await page.evaluate(() => ({ hint: !!document.querySelector('.gp-rotate'), paused: !!document.querySelector('.gp-pause') }));

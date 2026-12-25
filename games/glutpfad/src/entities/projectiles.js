@@ -7,6 +7,7 @@ import { factionsHostile } from '../combat/combat.js';
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const GLOW_OPTS = { count: 1, scale: 0.5 };
 
 /** Per-kind defaults. Geometry is built lazily in createProjectiles. */
 export const PROJECTILE_KINDS = {
@@ -137,7 +138,8 @@ export function createProjectiles(cfg = {}) {
    *   gravity?, pierce=0, aoe? (radius | {r, damage?, kind?, status?, knockback?}), status?, life?,
    *   homing? (turn rate rad/s toward target), lead? (0..1 aim prediction when dir is null), spread? (rad),
    *   radius?, scale=1, knockback?, stagger?, crit?, heavy?, returnTo?:Actor + range? (boomerang),
-   *   visual? (true = decoration, never hits actors), onHit?(target, dealt, proj), onExpire?(proj)}
+   *   visual? (true = decoration, never hits actors), onHit?(target, dealt, proj), onExpire?(proj) called once
+   *   when the projectile ends for any reason}
    * @returns {object|null} the live projectile (pooled — do not keep after it ended)
    */
   function spawn(o) {
@@ -205,9 +207,13 @@ export function createProjectiles(cfg = {}) {
     dirV.copy(aim).sub(p.pos);
   }
 
+  // The single exit of every projectile: impact, lifetime, return, recycling and clear() all end here.
   function release(p) {
     if (!p.active) return;
     p.active = false;
+    const done = p.onExpire;
+    p.onExpire = null;
+    done?.(p);
     p.trail?.stop?.(); p.trail = null;
     p.source = null; p.target = null; p.returnTo = null; p.onHit = null; p.onExpire = null; p.status = null; p.aoe = null;
     p.hits.length = 0;
@@ -255,22 +261,17 @@ export function createProjectiles(cfg = {}) {
     return true;
   }
 
-  function end(p) {
-    p.onExpire?.(p);
-    release(p);
-  }
-
   function step(p, dt) {
     p.age += dt;
     p.life -= dt;
-    if (p.life <= 0) { end(p); return; }
+    if (p.life <= 0) { release(p); return; }
 
     if (p.returning) {
       const o = p.returnTo;
-      if (!o?.alive) { end(p); return; }
+      if (!o?.alive) { release(p); return; }
       tmp.set(o.pos.x - p.pos.x, o.pos.y + o.height * 0.6 - p.pos.y, o.pos.z - p.pos.z);
       const d = tmp.length();
-      if (d < 0.9 + p.speed * dt) { end(p); return; }
+      if (d < 0.9 + p.speed * dt) { release(p); return; }
       p.vel.copy(tmp).multiplyScalar(p.speed / d);
     } else if (p.homing > 0 && p.target?.alive) {
       const t = p.target;
@@ -346,7 +347,7 @@ export function createProjectiles(cfg = {}) {
         m4.compose(p.pos, quat, scl.set(s, s, s));
         mesh.setMatrixAt(n++, m4);
         if (p.anchor) p.anchor.position.copy(p.pos);
-        if (def.glow && !p.visual && ((frame + i) & 3) === 0) G.fx?.burst?.(def.glow, p.pos, { count: 1, scale: 0.5 });
+        if (def.glow && !p.visual && ((frame + i) & 3) === 0) G.fx?.burst?.(def.glow, p.pos, GLOW_OPTS);
         if (def.light !== undefined && !lit) lit = p;
       }
       mesh.count = n; mesh.visible = n > 0;

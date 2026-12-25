@@ -17,7 +17,11 @@ fs.mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
 const problems = [];
-page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[console.${m.type()}] ${m.text()}`); });
+// SwiftShader reports a harmless driver note whenever a screenshot reads the canvas back; everything else counts.
+const DRIVER_NOISE = /GPU stall due to ReadPixels/;
+page.on('console', (m) => {
+  if ((m.type() === 'error' || m.type() === 'warning') && !DRIVER_NOISE.test(m.text())) problems.push(`[console.${m.type()}] ${m.text()}`);
+});
 page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}\n${e.stack ?? ''}`));
 
 await page.goto(`http://localhost:${port}/dev/combat.html`);
@@ -48,10 +52,14 @@ try {
     console.log('  toasts:', JSON.stringify(res.log.toasts));
   }
   if (shots) {
-    const poses = [['elf', 'projectiles'], ['elf', 'ability1'], ['elf', 'ability2'], ['elf', 'heavy'], ['dwarf', 'ability2'], ['dwarf', 'ability3'], ['dwarf', 'heavy'],
-      ['human', 'ability2'], ['human', 'ability3'], ['human', 'fight']];
-    for (const [cls, pose] of poses) {
-      await page.evaluate(([c, p]) => window.__ct.show(c, p), [cls, pose]);
+    const close = { dist: 4.2, height: 2.4, side: 2.2 };
+    const poses = [['elf', 'projectiles'], ['elf', 'ability1', { follow: false }], ['elf', 'ability2', { follow: false }], ['elf', 'heavy', close],
+      ['dwarf', 'ability2', { follow: false }], ['dwarf', 'ability3', { follow: false }], ['dwarf', 'heavy', close], ['dwarf', 'block', close],
+      ['dwarf', 'hit', close], ['human', 'hit', close], ['human', 'dodge', close], ['human', 'ability2', { follow: false }],
+      ['human', 'ability3', { follow: false }], ['human', 'fight', { dist: 7, height: 4.5 }]];
+    for (const [cls, pose, view] of poses) {
+      const info = await page.evaluate(([c, p, v]) => window.__ct.show(c, p, v), [cls, pose, view ?? {}]);
+      console.log(`  shot ${cls}-${pose}:`, JSON.stringify(info));
       await page.screenshot({ path: path.join(outDir, `combat-${cls}-${pose}.png`) });
     }
     console.log(`\nscreenshots written to ${outDir}`);

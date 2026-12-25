@@ -84,9 +84,6 @@ export function createHud(layer, markers, root) {
     el('div', 'gp-alarm__clock', alarmRing, alarmSecs),
     el('div', 'gp-alarm__body', el('strong', 'gp-alarm__title', 'Milo ist am Boden!'), alarmHint, reviveBar.root));
   alarm.setAttribute('role', 'alert');
-  const topCentre = el('div', 'gp-hud__tc', compass, objective, channel, alarm);
-
-  // ---------------------------------------------------------------- bottom-centre stack
   const bossName = el('span', 'gp-boss__name');
   const bossTitle = el('span', 'gp-boss__title');
   const bossPips = el('span', 'gp-boss__pips');
@@ -94,14 +91,16 @@ export function createHud(layer, markers, root) {
   const bossTicks = el('i', 'gp-boss__ticks');
   bossBarEl.root.append(bossTicks);
   const boss = el('div', 'gp-boss', el('div', 'gp-boss__top', bossName, bossPips), bossBarEl.root, bossTitle);
+  const topCentre = el('div', 'gp-hud__tc', compass, objective, boss, channel, alarm);
 
+  // ---------------------------------------------------------------- bottom-centre stack
   const promptKey = el('kbd', 'gp-key', 'F');
   const promptText = el('span', 'gp-prompt__text');
   const prompt = el('div', 'gp-prompt', promptKey, promptText);
 
   const abilityRow = el('div', 'gp-abilities');
   // Lives outside the state-gated HUD root: subtitles (dialogue.js) stack on top of it in every game state.
-  const bottomCentre = el('div', 'gp-hud__bc', abilityRow, boss, prompt);
+  const bottomCentre = el('div', 'gp-hud__bc', abilityRow, prompt);
 
   // ---------------------------------------------------------------- floating elements
   const reticle = markup('<svg viewBox="0 0 48 48" class="gp-reticle" aria-hidden="true">'
@@ -158,6 +157,7 @@ export function createHud(layer, markers, root) {
   let reviveOverride = -1;
   let reticleOn = false;
   let promptValue = null;
+  let channelWanted = false;
 
   // ---------------------------------------------------------------- helpers
   function rebuildClass() {
@@ -319,6 +319,7 @@ export function createHud(layer, markers, root) {
     if (down !== alarmOn) {
       alarmOn = down;
       setFlag(alarm, 'is-on', down);
+      setFlag(channel, 'is-on', channelWanted && !down);      // the alarm carries its own revive bar
       if (down) {
         const t0 = m.downedTimer ?? 0;
         alarmCountsUp = t0 < 1;
@@ -463,7 +464,8 @@ export function createHud(layer, markers, root) {
     /** Channel/progress bar for defend tasks; null label hides it. */
     progressBar(label, value) {
       const has = label != null;
-      setFlag(channel, 'is-on', has);
+      channelWanted = has;
+      setFlag(channel, 'is-on', has && !alarmOn);
       if (!has) return;
       setText(channelLabel, label);
       const v = clamp01(value ?? 0);
@@ -475,6 +477,7 @@ export function createHud(layer, markers, root) {
     bossBar(actor, name, title) {
       bossActor = actor ?? null;
       setFlag(boss, 'is-on', !!bossActor);
+      setFlag(topCentre, 'has-boss', !!bossActor);
       if (!bossActor) return;
       setText(bossName, name ?? bossActor.name ?? '');
       const sub = title ?? bossActor.title ?? '';
@@ -510,6 +513,7 @@ export function createHud(layer, markers, root) {
     setInteractPrompt(text) {
       promptValue = text || null;
       setFlag(prompt, 'is-on', !!promptValue);
+      setFlag(root, 'has-prompt', !!promptValue);
       if (promptValue) setText(promptText, promptValue);
     },
     get interactPrompt() { return promptValue; },

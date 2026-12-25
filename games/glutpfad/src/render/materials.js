@@ -112,17 +112,17 @@ function grass({ dark, mid, light, dry = null, dryAmount = 0.5, seed = 1 }) {
 }
 
 /** Cracked rock. `strata` (integer) adds horizontal sediment bands for cliffs. */
-function rock({ dark, mid, light, freq = 4, strata = 0, cracks = 0.6, seed = 1 }) {
+function rock({ dark, mid, light, freq = 4, strata = 0, cracks = 0.4, seed = 1 }) {
   const D = rgb(dark), M = rgb(mid), L = rgb(light);
   const cells = Math.max(2, Math.round(freq * 1.5));
   return (u, v, o) => {
-    const w = fbm(u, v, freq, freq, 3, seed);
+    const w = fbm(u, v, freq, freq, 3, seed), w2 = fbm(u, v, freq * 2, freq * 2, 2, seed + 7);
     const base = spread(fbm(u + w * 0.12, v + w * 0.12, freq * 2, freq * 2, 4, seed + 2));
-    worley(u + w * 0.06, v + w * 0.06, cells, seed + 4);
+    worley(u + w * 0.22, v + w2 * 0.22, cells, seed + 4);          // strongly warped cells: fractures, not tiles
     const edge = W.f2 - W.f1;
-    const crack = 1 - smoothstep(0, 0.07, edge);
-    const facet = (W.id - 0.5) * 0.3;
-    let h = base * 0.68 + smoothstep(0, 0.4, edge) * 0.32;
+    const crack = (1 - smoothstep(0, 0.05, edge)) * smoothstep(0.35, 0.6, w2 + base * 0.3);   // broken, intermittent cracks
+    const facet = (W.id - 0.5) * 0.16;
+    let h = base * 0.8 + smoothstep(0, 0.4, edge) * 0.2;
     if (strata) h = h * 0.68 + (0.5 + 0.5 * Math.sin((v * strata + w * 1.6) * TAU)) * 0.32;
     h = clamp01(h - crack * cracks * 0.55);
     ramp3(o, D, M, L, clamp01(h + facet));
@@ -444,7 +444,8 @@ const MATERIAL_DEFS = {
   },
   water: {
     size: 256, normalOnly: 1.1, pattern: ripplePattern,
-    params: { color: 0x1c333c, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.84, depthWrite: false },
+    params: { color: 0x1c333c, roughness: 0.3, metalness: 0.2, transparent: true, opacity: 0.84, depthWrite: false,
+      normalScale: new THREE.Vector2(0.4, 0.4) },
   },
 };
 const BARK = [rgb(0x1f1711), rgb(0x4a3a2c), rgb(0x6d5a47), rgb(0x4d5540)];
@@ -536,15 +537,15 @@ const BIOME_DEFS = {
       rock({ dark: 0x2a2824, mid: 0x55514a, light: 0x777268, seed: 391 }), { freq: 3, lo: 0.48, hi: 0.56, seed: 393 }),
   }),
   grove: () => ({
-    base: grass({ dark: 0x2c3d3a, mid: 0x587068, light: 0x94aca2, dry: 0xb9c2d0, dryAmount: 0.4, seed: 401 }),
+    base: grass({ dark: 0x2c3d3a, mid: 0x556c64, light: 0x86a096, dry: 0xaab4c2, dryAmount: 0.4, seed: 401 }),
     path: blend(cobble({ stone: 0x8a9088, stoneB: 0x6a726c, mortar: 0x3a463c, freq: 6, seed: 403 }), moss(405),
       { freq: 6, lo: 0.5, hi: 0.6, settle: -0.9, seed: 407 }),
     cliff: blend(rock({ dark: 0x3d4244, mid: 0x777e80, light: 0xa4aaa8, freq: 3, strata: 3, seed: 409 }), moss(411),
       { freq: 5, lo: 0.52, hi: 0.62, seed: 413 }),
   }),
   waste: () => ({
-    base: blend(soil({ dark: 0x3b4048, mid: 0x6b727c, light: 0x969ea8, freq: 6, grain: 0.4, seed: 421 }),
-      snow({ white: 0xd4dde8, shade: 0x93a2b6, seed: 423 }), { freq: 5, lo: 0.48, hi: 0.6, seed: 425 }),
+    base: blend(soil({ dark: 0x4b515a, mid: 0x7b828c, light: 0xa0a8b2, freq: 6, grain: 0.4, seed: 421 }),
+      snow({ white: 0xcdd6e2, shade: 0x97a5b8, seed: 423 }), { freq: 9, lo: 0.44, hi: 0.62, settle: -0.4, seed: 425 }),
     path: ice({ base: 0x9dbdd0, deep: 0x567c98, crack: 0xe6f4fb, freq: 4, seed: 427 }),
     cliff: blend(rock({ dark: 0x0f1114, mid: 0x262a30, light: 0x444a52, freq: 3, strata: 5, cracks: 0.9, seed: 429 }),
       ice({ base: 0x9ec2d8, deep: 0x5a86a4, crack: 0xeaf6fc, freq: 6, seed: 431 }), { freq: 4, lo: 0.56, hi: 0.62, seed: 433 }),

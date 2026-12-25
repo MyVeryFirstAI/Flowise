@@ -4,6 +4,11 @@ Original 3D fantasy action-adventure for the browser. **Everything in this world
 characters, creatures, places, plot, music, look). Never use names, characters, places, creatures, quotes, plot
 beats or designs from existing books, films or games. Generic fantasy folk (elves, dwarves, humans, halflings) are fine.
 
+> **Resume note for module authors:** an earlier run of the module tasks was interrupted. If files you own already
+> exist with real content (not a "PLACEHOLDER"), they are your own earlier work: read them, keep what is good,
+> complete what is missing, then test. Do not rewrite from scratch. Harness pages and dev scripts with your prefix
+> under `dev/` and `tools/dev-*` are yours too.
+
 - Target: **smartphones and tablets in landscape** (touch), also playable with keyboard + mouse.
 - Look: dark, cinematic (filmic tonemapping, fog, soft shadows, bloom, grading) — within a mobile GPU budget.
 - Length: 10 chapters × ~12 minutes ≈ 2 hours.

@@ -57,7 +57,7 @@ if (want('weather')) {
 }
 
 if (want('fx')) {
-  await run(() => { __r.setEnv('moonlit'); __r.setWeather('none'); __r.look(20, 5.2, 0.2); __r.fx.clear(); __r.step(2); });
+  await run(() => { __r.setEnv('moonlit'); __r.setWeather('none'); __r.look(200, 4.0, 0.16); __r.fx.clear(); __r.step(2); });
   for (const type of pick(lists.fx)) {
     await run((t) => { __r.fx.clear(); __r.burst(t); __r.step(5, 1 / 30); }, type);
     await shot(`fx-${type}`);
@@ -67,10 +67,10 @@ if (want('fx')) {
     await run(() => {
       const { fx, hero } = __r, p = hero.position;
       fx.clear();
-      fx.telegraph({ x: p.x - 4, z: p.z + 5, r: 2.5, dur: 2, shape: 'circle' });
-      fx.telegraph({ x: p.x + 1, z: p.z + 3, r: 5, dur: 2, shape: 'cone', yaw: 0.3, arc: 1.2, color: 0xffb030 });
-      fx.telegraph({ x: p.x + 4, z: p.z + 2, dur: 2, shape: 'line', yaw: -0.2, width: 1.6, length: 9, color: 0x9a6cff });
-      __r.look(8, 7, 0.5); __r.step(36, 1 / 30);
+      fx.telegraph({ x: p.x + 4.5, z: p.z - 4, r: 2.6, dur: 2, shape: 'circle' });
+      fx.telegraph({ x: p.x, z: p.z, r: 5, dur: 2, shape: 'cone', yaw: 3.5, arc: 1.2, color: 0xffb030 });
+      fx.telegraph({ x: p.x - 3, z: p.z + 1, dur: 2, shape: 'line', yaw: 3.0, width: 1.6, length: 9, color: 0x9a6cff });
+      __r.look(190, 8.5, 0.7); __r.step(36, 1 / 30);
     });
     await shot('fx-telegraph-mid');
     await run(() => { __r.step(26, 1 / 30); });
@@ -78,10 +78,10 @@ if (want('fx')) {
     await run(() => {
       const { fx, hero, THREE } = __r, p = hero.position;
       fx.clear();
-      fx.ring(new THREE.Vector3(p.x, p.y, p.z + 3), { r0: 0.3, r1: 5, dur: 0.8, color: 0xffd890 });
-      fx.beam(new THREE.Vector3(p.x - 3, p.y + 1.2, p.z + 2), new THREE.Vector3(p.x + 4, p.y + 2.4, p.z + 7), { dur: 0.6, color: 0x9ad0ff, width: 0.4, jag: 0.5 });
-      fx.beam(new THREE.Vector3(p.x + 3, p.y + 1.2, p.z + 2), new THREE.Vector3(p.x + 3, p.y + 1.6, p.z + 9), { dur: 0.6, color: 0xff8040, width: 0.3 });
-      fx.light(new THREE.Vector3(p.x, p.y + 1, p.z + 3), { color: 0xffc070, intensity: 30, dist: 12, dur: 1.2 });
+      fx.ring(new THREE.Vector3(p.x, p.y, p.z - 3), { r0: 0.3, r1: 4, dur: 0.8, color: 0xffd890 });
+      fx.beam(new THREE.Vector3(p.x - 4, p.y + 1.2, p.z - 1), new THREE.Vector3(p.x + 3, p.y + 2.4, p.z - 6), { dur: 0.6, color: 0x9ad0ff, width: 0.4, jag: 0.5 });
+      fx.beam(new THREE.Vector3(p.x + 3, p.y + 1.2, p.z - 1), new THREE.Vector3(p.x + 5, p.y + 1.6, p.z - 8), { dur: 0.6, color: 0xff8040, width: 0.3 });
+      fx.light(new THREE.Vector3(p.x, p.y + 1, p.z - 3), { color: 0xffc070, intensity: 30, dist: 12, dur: 1.2 });
       __r.step(9, 1 / 30);
     });
     await shot('fx-ring-beam-light');
@@ -90,7 +90,8 @@ if (want('fx')) {
       fx.clear();
       const blade = hero.getObjectByName('blade');
       const handle = fx.trail(blade, { color: 0xffd9a0, life: 0.3 });
-      for (let i = 0; i < 14; i++) { hero.rotation.y = -1.2 + i * 0.2; blade.rotation.z = -0.8 + i * 0.09; __r.step(1, 1 / 60); }
+      __r.look(200, 3.2, 0.2);
+      for (let i = 0; i < 14; i++) { hero.rotation.y = 1.6 + i * 0.2; blade.rotation.z = -0.8 + i * 0.09; __r.step(1, 1 / 60); }
       handle.stop();
       __r.step(1, 1 / 60);
     });

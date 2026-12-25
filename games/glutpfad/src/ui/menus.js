@@ -9,8 +9,8 @@ import {
   heroFirstName, ensureState,
 } from './kit.js';
 import {
-  getClasses, getAbilities, getItems, CLASS_UI, STAT_LABELS, DIFFICULTY_UI, SLOT_UI, RARITY_UI, MOD_LABELS,
-  POTION_PRICE, POTION_MAX, LORE_TIPS, CONTROLS_UI, GAME_OVER_REASONS, EPILOGUE, CREDITS,
+  getClasses, getAbilities, getItems, CLASS_UI, STAT_LABELS, DIFFICULTY_UI, SLOT_UI, RARITY_UI, modLabel, modSign,
+  POTION_MAX, potionPrice, SELL_RATE, LORE_TIPS, CONTROLS_UI, GAME_OVER_REASONS, EPILOGUE, CREDITS,
 } from './fallback.js';
 
 const DEFAULT_SETTINGS = { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true };
@@ -26,8 +26,8 @@ function logo(size = 'lg') {
   const id = `gpFlame${++flameId}`;
   const flame = markup(`<svg viewBox="0 0 64 80" class="gp-logo__flame" aria-hidden="true"><defs>`
     + `<linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#a82a0c"/><stop offset=".5" stop-color="#ff8f38"/><stop offset="1" stop-color="#ffe6a8"/></linearGradient></defs>`
-    + `<path fill="url(#${id})" d="M32 3c3 14 20 22.500 20 44.500a20 20 0 0 1-40 0c0-9.200 4.600-15.800 9.600-20.300.500 6.600 3.500 10.200 7 11.700C26.400 27 27.500 14 32 3z"/>`
-    + `<path fill="#fff4d6" opacity=".9" d="M32 43c4 4.600 7.200 9.200 7.200 13.800a7.200 7.200 0 0 1-14.400 0c0-4.600 3.200-9.200 7.200-13.800z"/></svg>`);
+    + `<path fill="url(#${id})" d="M32 3c3 14 20 22.5 20 44.5a20 20 0 0 1-40 0c0-9.2 4.6-15.8 9.6-20.3.5 6.6 3.5 10.2 7 11.7C26.4 27 27.5 14 32 3z"/>`
+    + `<path fill="#fff4d6" opacity=".9" d="M32 43c4 4.6 7.2 9.2 7.2 13.8a7.2 7.2 0 0 1-14.4 0c0-4.6 3.2-9.2 7.2-13.8z"/></svg>`);
   return el('div', `gp-logo gp-logo--${size}`,
     flame,
     el('div', 'gp-logo__word', 'GLUTPFAD'),
@@ -42,10 +42,25 @@ const rarityOf = (item) => RARITY_UI[item?.rarity] ?? RARITY_UI.common;
 const priceOf = (item) => item?.price ?? rarityOf(item).price;
 
 function fmtMod(key, v) {
-  const [label, pct] = MOD_LABELS[key] ?? [key.charAt(0).toUpperCase() + key.slice(1), Math.abs(v) < 1];
+  const [label, pct] = modLabel(key);
   const abs = Math.abs(v);
   const num = pct ? `${Math.round(abs * 100)} %` : String(Math.round(abs * 10) / 10).replace('.', ',');
   return `${v < 0 ? '−' : '+'}${num} ${label}`;
+}
+
+/**
+ * Mod list of an item as coloured chips. With `other` (the item it would replace) every line is tinted by
+ * whether it is an improvement, and mods that would be lost are listed too.
+ */
+function modChips(item, other) {
+  const root = el('span', 'gp-mods');
+  const chip = (key, value, delta) => {
+    const sign = other ? modSign(key, delta) : 0;
+    root.append(el('span', sign > 0 ? 'gp-mod is-up' : sign < 0 ? 'gp-mod is-down' : 'gp-mod', fmtMod(key, value)));
+  };
+  for (const [k, v] of Object.entries(item.mods ?? {})) chip(k, v, v - (other?.mods?.[k] ?? 0));
+  if (other) for (const [k, v] of Object.entries(other.mods ?? {})) if (item.mods?.[k] == null) chip(k, -v, -v);
+  return root;
 }
 
 function requirementsOf(node) {
@@ -174,7 +189,7 @@ export function createMenus(layer, root) {
     return new Promise((resolve) => {
       const done = (v) => { close(s); resolve(v); };
       const no = button(noLabel, { sound: 'ui_back', onClick: () => done(false) });
-      const yes = button(yesLabel, { cls: 'gp-btn--primary', sound: 'ui_confirm', onClick: () => done(true) });
+      const yes = button(yesLabel, { cls: 'gp-button--primary', sound: 'ui_confirm', onClick: () => done(true) });
       const s = makeScreen('gp-modal', el('div', 'gp-panel gp-modal__panel', rule(), el('p', 'gp-modal__text', text), el('div', 'gp-modal__actions', no, yes)));
       s.onBack = () => done(false);
       s.focus = no;
@@ -189,14 +204,14 @@ export function createMenus(layer, root) {
     return new Promise((resolve) => {
       const finish = (action) => { close(s); resolve({ action }); };
       let hasSave = false;
-      const cont = button('Fortsetzen', { cls: 'gp-btn--primary gp-btn--lg', sound: 'ui_confirm', onClick: () => finish('continue') });
+      const cont = button('Fortsetzen', { cls: 'gp-button--primary gp-button--lg', sound: 'ui_confirm', onClick: () => finish('continue') });
       cont.hidden = true;
-      const fresh = button('Neues Spiel', { cls: 'gp-btn--primary gp-btn--lg', sound: 'ui_confirm', onClick: async () => {
+      const fresh = button('Neues Spiel', { cls: 'gp-button--primary gp-button--lg', sound: 'ui_confirm', onClick: async () => {
         if (hasSave && !(await confirmDialog('Ein neues Spiel überschreibt den gespeicherten Fortschritt. Wirklich neu beginnen?', 'Neu beginnen'))) return;
         finish('new');
       } });
-      const settings = button('Einstellungen', { cls: 'gp-btn--ghost', icon: 'gear', onClick: () => showSettings() });
-      const credits = button('Mitwirkende', { cls: 'gp-btn--ghost', icon: 'credits', onClick: () => showCredits({ ending: false }) });
+      const settings = button('Einstellungen', { cls: 'gp-button--ghost', icon: 'gear', onClick: () => showSettings() });
+      const credits = button('Mitwirkende', { cls: 'gp-button--ghost', icon: 'credits', onClick: () => showCredits({ ending: false }) });
       const s = makeScreen('gp-title',
         el('div', 'gp-title__inner', logo('lg'),
           el('nav', 'gp-title__menu', cont, fresh),
@@ -208,7 +223,7 @@ export function createMenus(layer, root) {
         hasSave = !!v;
         if (!hasSave) return;
         cont.hidden = false;
-        fresh.classList.remove('gp-btn--primary');
+        fresh.classList.remove('gp-button--primary');
         s.focus = cont;
         if (stack.at(-1) === s) focusDefault(s);
       }).catch(() => {});
@@ -234,6 +249,8 @@ export function createMenus(layer, root) {
       pips.setAttribute('aria-label', `${v} von 5`);
       stats.append(el('span', 'gp-class__stat', el('span', '', label), pips));
     }
+    // first sentence = tagline (always shown), the rest only where there is room
+    const [, lead = '', more = ''] = /^(.*?[.!?])\s+(.*)$/s.exec(cls.desc ?? '') ?? [null, cls.desc ?? ''];
     const abil = el('span', 'gp-class__abilities');
     for (const id of cls.abilities ?? []) {
       const a = abilities[id];
@@ -243,7 +260,7 @@ export function createMenus(layer, root) {
       el('span', 'gp-class__head',
         el('i', 'gp-class__sigil', icon(CLASS_UI[cls.id]?.icon ?? 'spark')),
         el('span', 'gp-class__id', el('span', 'gp-class__name', cls.name), el('span', 'gp-class__role', `${cls.folk} · ${cls.title}`))),
-      el('span', 'gp-class__desc', cls.desc ?? ''),
+      el('span', 'gp-class__desc', el('span', 'gp-class__lead', lead), more ? el('span', 'gp-class__more', ` ${more}`) : null),
       stats, abil,
       el('i', 'gp-class__check', icon('check')));
     return card;
@@ -262,11 +279,11 @@ export function createMenus(layer, root) {
       let difficulty = G.profile?.difficulty ?? 'normal';
       const cards = {};
       const diffDesc = el('p', 'gp-select__diffdesc');
-      const confirm = button('Aufbrechen', { cls: 'gp-btn--primary', icon: 'travel', sound: 'ui_confirm', onClick: () => { close(s); resolve({ classId, difficulty }); } });
+      const confirm = button('Aufbrechen', { cls: 'gp-button--primary', icon: 'travel', sound: 'ui_confirm', onClick: () => { close(s); resolve({ classId, difficulty }); } });
       const paint = () => {
         for (const id of ids) cards[id].setAttribute('aria-pressed', String(id === classId));
         diffDesc.textContent = DIFFICULTY_UI.find((d) => d.id === difficulty)?.desc ?? '';
-        confirm.querySelector('.gp-btn__label').textContent = `Mit ${HERO_NAMES[classId] ?? 'ihr'} aufbrechen`;
+        confirm.querySelector('.gp-button__label').textContent = `Mit ${HERO_NAMES[classId] ?? 'ihr'} aufbrechen`;
       };
       const row = el('div', 'gp-select__cards');
       for (const id of ids) {
@@ -275,7 +292,7 @@ export function createMenus(layer, root) {
         row.append(cards[id]);
       }
       const seg = segmented(DIFFICULTY_UI, difficulty, (id) => { difficulty = id; paint(); }, 'Schwierigkeit');
-      const back = opts?.allowBack ? button('', { cls: 'gp-btn--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: () => { close(s); resolve(null); } }) : null;
+      const back = opts?.allowBack ? button('', { cls: 'gp-button--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: () => { close(s); resolve(null); } }) : null;
       const s = makeScreen('gp-select',
         el('header', 'gp-select__head', back, el('div', '', el('h2', 'gp-h2', 'Wer beschützt Milo?'), el('p', 'gp-sub', 'Deine Wahl gilt für die ganze Reise.'))),
         row,
@@ -346,7 +363,7 @@ export function createMenus(layer, root) {
       for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v));
       return dl;
     };
-    const back = button('', { cls: 'gp-btn--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: () => close(s) });
+    const back = button('', { cls: 'gp-button--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: () => close(s) });
     const touchFirst = isTouchDevice();
     const colTouch = el('div', 'gp-controls__col', el('h3', 'gp-h3', 'Berührung'), list(CONTROLS_UI.touch));
     const colKeys = el('div', 'gp-controls__col', el('h3', 'gp-h3', 'Tastatur und Maus'), list(CONTROLS_UI.keys));
@@ -370,7 +387,7 @@ export function createMenus(layer, root) {
       const set = (key, value, save = true) => { st[key] = value; apply(save); };
       const pct = (v) => `${Math.round(v * 100)} %`;
       const done = () => { close(s); resolve(); };
-      const back = button('', { cls: 'gp-btn--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: done });
+      const back = button('', { cls: 'gp-button--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: done });
       const quality = el('div', 'gp-row gp-row--seg', el('span', 'gp-row__label', 'Grafik'),
         segmented(QUALITY_UI, st.quality ?? 'auto', (id) => set('quality', id), 'Grafik'));
       const colA = el('div', 'gp-settings__col',
@@ -378,7 +395,7 @@ export function createMenus(layer, root) {
         quality,
         slider('Musik', 0, 1, 0.05, st.music ?? 0.7, pct, (v) => set('music', v, false), () => apply(true)),
         slider('Effekte', 0, 1, 0.05, st.sfx ?? 0.9, pct, (v) => set('sfx', v, false), () => { apply(true); sfx('ui_click'); }),
-        button('Steuerungsübersicht', { cls: 'gp-btn--wide', icon: 'controls', onClick: showControls }),
+        button('Steuerungsübersicht', { cls: 'gp-button--wide', icon: 'controls', onClick: showControls }),
       );
       const colB = el('div', 'gp-settings__col',
         el('h3', 'gp-h3', 'Steuerung'),
@@ -428,7 +445,7 @@ export function createMenus(layer, root) {
       G.events.emit('ui:quit', {});
       G.game?.toTitle?.();
     };
-    const resumeBtn = button('Weiter', { cls: 'gp-btn--primary', icon: 'play', sound: 'ui_back', onClick: resume });
+    const resumeBtn = button('Weiter', { cls: 'gp-button--primary', icon: 'play', sound: 'ui_back', onClick: resume });
     const chapter = G.chapter;
     const obj = G.script?.objective?.text ?? G.ui?.objective?.text ?? '';
     const facts = el('dl', 'gp-facts');
@@ -444,7 +461,7 @@ export function createMenus(layer, root) {
         button('Fähigkeiten', { icon: 'rune', onClick: () => openCharacter({ mode: 'pause', tab: 'skills' }) }),
         button('Ausrüstung', { icon: 'armor', onClick: () => openCharacter({ mode: 'pause', tab: 'equip' }) }),
         button('Einstellungen', { icon: 'gear', onClick: () => showSettings() }),
-        button('Zum Titel', { cls: 'gp-btn--quiet', icon: 'home', onClick: quit })),
+        button('Zum Titel', { cls: 'gp-button--quiet', icon: 'home', onClick: quit })),
       el('div', 'gp-pause__info',
         chapter ? el('div', 'gp-kicker', chapter.subtitle ?? '') : null,
         chapter ? el('h3', 'gp-pause__chapter', chapter.title ?? '') : null,
@@ -471,7 +488,7 @@ export function createMenus(layer, root) {
     ensureState('dead');
     return new Promise((resolve) => {
       const finish = (v) => { close(s); resolve(v); };
-      const retry = button('Erneut versuchen', { cls: 'gp-btn--primary gp-btn--lg', icon: 'retry', sound: 'ui_confirm', onClick: () => finish('retry') });
+      const retry = button('Erneut versuchen', { cls: 'gp-button--primary gp-button--lg', icon: 'retry', sound: 'ui_confirm', onClick: () => finish('retry') });
       const s = makeScreen('gp-over',
         el('div', 'gp-over__inner',
           el('i', 'gp-over__flame', icon('ember')),
@@ -480,7 +497,7 @@ export function createMenus(layer, root) {
           el('p', 'gp-over__reason', reasonText(reason)),
           el('p', 'gp-sub', 'Du kehrst zum letzten Wegpunkt zurück.'),
           el('nav', 'gp-over__actions', retry,
-            button('Zum Titel', { cls: 'gp-btn--ghost', icon: 'home', onClick: () => finish('title') }))));
+            button('Zum Titel', { cls: 'gp-button--ghost', icon: 'home', onClick: () => finish('title') }))));
       s.focus = retry;
       open(s, null);
     });
@@ -510,7 +527,7 @@ export function createMenus(layer, root) {
           chip.dataset.rarity = it.rarity ?? 'common';
           return chip;
         }))) : null;
-      const go = button('Weiter', { cls: 'gp-btn--primary gp-btn--lg', icon: 'travel', sound: 'ui_confirm', onClick: () => { close(s); resolve(); } });
+      const go = button('Weiter', { cls: 'gp-button--primary gp-button--lg', icon: 'travel', sound: 'ui_confirm', onClick: () => { close(s); resolve(); } });
       const s = makeScreen('gp-done',
         el('div', 'gp-panel gp-done__panel',
           el('div', 'gp-kicker', `${chapter?.subtitle ?? 'Kapitel'} abgeschlossen`),
@@ -533,6 +550,15 @@ export function createMenus(layer, root) {
     return true;
   }
 
+  function resetSkills() {
+    const profile = profileOf();
+    if (typeof G.progression?.respec === 'function') { G.progression.respec(); return; }
+    let spent = 0;
+    for (const id in profile.skills ?? {}) spent += profile.skills[id];
+    profile.skills = {};
+    profile.skillPoints = (profile.skillPoints ?? 0) + spent;
+  }
+
   function setEquipped(item, on) {
     const profile = profileOf();
     const api = G.progression;
@@ -542,10 +568,50 @@ export function createMenus(layer, root) {
     G.events.emit('equipment:changed', { slot: item.slot, id: on ? item.id : null });
   }
 
-  function grantItem(id) {
+  /** Sell an owned, unequipped item. @returns {number} gold received */
+  function sellItem(item) {
     const profile = profileOf();
-    if (typeof G.progression?.grantItem === 'function') G.progression.grantItem(id);
-    else { profile.inventory ??= []; profile.inventory.push(id); }
+    if (typeof G.progression?.sellItem === 'function') return G.progression.sellItem(item.id) || 0;
+    const i = profile.inventory?.indexOf(item.id) ?? -1;
+    if (i < 0) return 0;
+    profile.inventory.splice(i, 1);
+    const gold = Math.round(priceOf(item) * SELL_RATE);
+    profile.gold = (profile.gold ?? 0) + gold;
+    return gold;
+  }
+
+  /** Buy an item id or 'potion'. @returns {boolean} success */
+  function buy(id, price) {
+    const profile = profileOf();
+    if (typeof G.progression?.buyItem === 'function') return G.progression.buyItem(id) !== false;
+    if ((profile.gold ?? 0) < price) return false;
+    if (id === 'potion') {
+      if ((profile.potions ?? 0) >= POTION_MAX) return false;
+      profile.potions = (profile.potions ?? 0) + 1;
+    } else {
+      profile.inventory ??= [];
+      if (profile.inventory.includes(id)) return false;
+      profile.inventory.push(id);
+    }
+    profile.gold -= price;
+    return true;
+  }
+
+  /** Merchant offer as [{id, kind:'item'|'potion', price, owned}], potion first. */
+  function merchantOffer() {
+    const profile = profileOf();
+    const items = getItems();
+    let stock = G.progression?.merchantStock?.();
+    if (!Array.isArray(stock)) {
+      const owned = new Set([...(profile.inventory ?? []), ...Object.values(profile.equipment ?? {})]);
+      stock = (G.chapter?.shop ?? Object.keys(items)).map((id) => items[id])
+        .filter((it) => it && it.shop !== false && !owned.has(it.id) && (!it.classes || it.classes.includes(profile.classId)))
+        .sort((a, b) => priceOf(a) - priceOf(b)).slice(0, 7)
+        .map((it) => ({ id: it.id, kind: 'item', price: priceOf(it), owned: false }));
+    }
+    const potion = stock.find((e) => e.kind === 'potion') ?? { id: 'potion', kind: 'potion', price: potionPrice(), owned: false };
+    const goods = stock.filter((e) => e.kind !== 'potion' && items[e.id]);
+    return [potion, ...goods.filter((e) => !e.owned), ...goods.filter((e) => e.owned)];
   }
 
   /** Shared detail strip under the skill / equipment / merchant panes. */
@@ -558,19 +624,18 @@ export function createMenus(layer, root) {
     const root = el('div', 'gp-detail', ico, el('div', 'gp-detail__body', el('div', 'gp-detail__top', title, meta), desc), action);
     return {
       root,
-      show({ iconNode, name, sub, text, rarity, actionNode }) {
+      show({ iconNode, name, sub, text, rarity, actions }) {
         ico.replaceChildren(iconNode ?? icon('info'));
         title.textContent = name ?? '';
         title.dataset.rarity = rarity ?? '';
         meta.textContent = sub ?? '';
         clear(desc).append(...(Array.isArray(text) ? text : [text ?? '']));
-        clear(action);
-        if (actionNode) action.append(actionNode);
+        clear(action).append(...(actions ?? []).filter(Boolean));
       },
     };
   }
 
-  function skillsPane(refreshHeader) {
+  function skillsPane(refreshHeader, camp) {
     const detail = detailStrip();
     const scroll = el('div', 'gp-skills__scroll');
     const root = el('div', 'gp-pane gp-skills', scroll, detail.root);
@@ -603,7 +668,9 @@ export function createMenus(layer, root) {
       const abilities = getAbilities();
       const skills = cls.skillTree ?? [];
       const rankOf = (id) => profile.skills?.[id] ?? 0;
-      const reqsMet = (node) => requirementsOf(node).every((r) => rankOf(r.id) >= r.rank);
+      const levelMet = (node) => !node.minLevel || profile.level >= node.minLevel;
+      const reqsMet = (node) => levelMet(node) && requirementsOf(node).every((r) => rankOf(r.id) >= r.rank);
+      const spent = Object.values(profile.skills ?? {}).reduce((n, r) => n + r, 0);
       clear(scroll);
       nodes = {};
 
@@ -665,22 +732,34 @@ export function createMenus(layer, root) {
         nodes[node.id] = b;
         tree.append(b);
       }
+      const reset = camp && spent > 0 ? button('Neu verteilen', { cls: 'gp-button--ghost gp-skills__reset', icon: 'reset', onClick: async () => {
+        if (!(await confirmDialog(`Alle ${spent} verteilten Punkte zurücknehmen und neu vergeben?`, 'Neu verteilen'))) return;
+        resetSkills();
+        G.save?.saveProfile?.();
+        refreshHeader();
+        render();
+      } }) : null;
       scroll.append(col, el('div', 'gp-skills__talents',
-        el('h3', 'gp-h3', 'Talente', el('span', 'gp-points', `${profile.skillPoints} ${profile.skillPoints === 1 ? 'Punkt' : 'Punkte'} frei`)), tree));
+        el('div', 'gp-skills__bar',
+          el('h3', 'gp-h3', 'Talente', el('span', 'gp-points', `${profile.skillPoints} ${profile.skillPoints === 1 ? 'Punkt' : 'Punkte'} frei`)), reset),
+        tree));
 
       // detail strip
       if (!selected) selected = skills[0] ? { type: 'skill', id: skills[0].id } : cls.abilities?.[0] ? { type: 'ability', id: cls.abilities[0] } : null;
       if (selected?.type === 'ability') {
         const a = abilities[selected.id];
-        detail.show({ iconNode: iconFor(a), name: a?.name, sub: `Aktive Fähigkeit · ${a?.cooldown ?? 0} s`, text: a?.desc });
+        const locked = profile.level < (a?.unlockLevel ?? 1);
+        detail.show({ iconNode: iconFor(a), name: a?.name,
+          sub: `Aktive Fähigkeit · ${locked ? `ab Stufe ${a.unlockLevel}` : `Abklingzeit ${a?.cooldown ?? 0} s`}`, text: a?.desc });
       } else if (selected) {
         const node = skills.find((n) => n.id === selected.id);
         if (node) {
           const rank = rankOf(node.id), max = node.maxRank ?? 1, met = reqsMet(node);
           const missing = requirementsOf(node).filter((r) => rankOf(r.id) < r.rank).map((r) => skills.find((n) => n.id === r.id)?.name ?? r.id);
-          const can = met && rank < max && profile.skillPoints > 0;
+          if (!levelMet(node)) missing.push(`Stufe ${node.minLevel}`);
+          const can = typeof G.progression?.canSpend === 'function' ? G.progression.canSpend(node.id) : met && rank < max && profile.skillPoints > 0;
           const label = rank >= max ? 'Gemeistert' : !met ? 'Gesperrt' : profile.skillPoints > 0 ? 'Erlernen' : 'Kein Punkt frei';
-          const learn = button(label, { cls: 'gp-btn--primary', icon: rank >= max ? 'check' : !met ? 'lock' : 'up', sound: 'ui_confirm', onClick: () => {
+          const learn = button(label, { cls: 'gp-button--primary', icon: rank >= max ? 'check' : !met ? 'lock' : 'up', sound: 'ui_confirm', onClick: () => {
             if (!learnSkill(node)) return;
             G.save?.saveProfile?.();
             sfx('levelup');
@@ -690,7 +769,7 @@ export function createMenus(layer, root) {
           } });
           learn.disabled = !can;
           detail.show({ iconNode: iconFor(node), name: node.name, sub: `Rang ${rank} / ${max}`,
-            text: missing.length ? [node.desc ?? '', el('span', 'gp-detail__warn', ` Benötigt: ${missing.join(', ')}.`)] : node.desc, actionNode: learn });
+            text: missing.length ? [node.desc ?? '', el('span', 'gp-detail__warn', ` Benötigt: ${missing.join(', ')}.`)] : node.desc, actions: [learn] });
         }
       }
       layoutObserver?.disconnect();
@@ -700,7 +779,7 @@ export function createMenus(layer, root) {
     return { root, render };
   }
 
-  function equipPane() {
+  function equipPane(refreshHeader, camp) {
     const detail = detailStrip();
     const slotsEl = el('div', 'gp-equip__slots');
     const listEl = el('div', 'gp-equip__list');
@@ -725,7 +804,7 @@ export function createMenus(layer, root) {
         slotsEl.append(b);
       }
       const visible = owned.filter((it) => !filter || it.slot === filter)
-        .sort((a, b) => SLOT_UI.findIndex((s) => s.id === a.slot) - SLOT_UI.findIndex((s) => s.id === b.slot));
+        .sort((a, b) => SLOT_UI.findIndex((s) => s.id === a.slot) - SLOT_UI.findIndex((s) => s.id === b.slot) || priceOf(b) - priceOf(a));
       if (visible.length === 0) listEl.append(el('p', 'gp-empty', filter ? 'Kein passender Gegenstand im Gepäck.' : 'Dein Gepäck ist leer. Truhen und Händler füllen es.'));
       if (!visible.some((it) => it.id === selected)) selected = visible[0]?.id ?? null;
       for (const it of visible) {
@@ -745,26 +824,28 @@ export function createMenus(layer, root) {
       const worn = equipment[it.slot] === it.id;
       const usable = !it.classes || it.classes.includes(profile.classId);
       const other = worn ? null : items[equipment[it.slot]];
-      const mods = el('span', 'gp-mods');
-      for (const [k, v] of Object.entries(it.mods ?? {})) {
-        const delta = other ? v - (other.mods?.[k] ?? 0) : 0;
-        mods.append(el('span', delta > 0 ? 'gp-mod is-up' : delta < 0 ? 'gp-mod is-down' : 'gp-mod', fmtMod(k, v)));
-      }
-      if (other) for (const [k, v] of Object.entries(other.mods ?? {})) {
-        if (it.mods?.[k] == null) mods.append(el('span', 'gp-mod is-down', fmtMod(k, -v)));
-      }
-      const act = button(worn ? 'Ablegen' : 'Anlegen', { cls: worn ? '' : 'gp-btn--primary', icon: worn ? 'close' : 'check', sound: 'ui_confirm', onClick: () => {
+      const refocus = () => listEl.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      const act = button(worn ? 'Ablegen' : 'Anlegen', { cls: worn ? '' : 'gp-button--primary', icon: worn ? 'close' : 'check', sound: 'ui_confirm', onClick: () => {
         setEquipped(it, !worn);
         G.save?.saveProfile?.();
         render();
-        listEl.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+        refocus();
       } });
       act.disabled = !usable;
+      const sell = camp && !worn ? button(`Verkaufen · ${Math.round(priceOf(it) * SELL_RATE)}`, { cls: 'gp-button--quiet', icon: 'gold', sound: 'gold', onClick: () => {
+        const gold = sellItem(it);
+        if (gold <= 0) return;
+        G.save?.saveProfile?.();
+        G.ui?.toast?.(`${it.name} verkauft · +${gold} Gold`, { icon: 'gold' });
+        refreshHeader();
+        render();
+        refocus();
+      } }) : null;
       const slot = SLOT_UI.find((s) => s.id === it.slot);
       detail.show({ iconNode: icon(slot?.icon ?? 'item'), name: it.name, rarity: it.rarity ?? 'common',
         sub: `${rarityOf(it).name} · ${slot?.name ?? ''}${usable ? '' : ' · nicht für deine Klasse'}`,
-        text: [mods, it.desc ? el('span', 'gp-detail__flavor', it.desc) : null, other ? el('span', 'gp-detail__cmp', `Verglichen mit: ${other.name}`) : null].filter(Boolean),
-        actionNode: act });
+        text: [modChips(it, other), it.desc ? el('span', 'gp-detail__flavor', it.desc) : null, other ? el('span', 'gp-detail__cmp', `Verglichen mit: ${other.name}`) : null].filter(Boolean),
+        actions: [sell, act] });
     }
     return { root, render };
   }
@@ -775,70 +856,52 @@ export function createMenus(layer, root) {
     const root = el('div', 'gp-pane gp-shop', listEl, detail.root);
     let selected = 'potion';
 
-    function stock() {
-      const profile = profileOf();
-      const items = getItems();
-      const ownedIds = new Set([...(profile.inventory ?? []), ...Object.values(profile.equipment ?? {})]);
-      const pool = (G.chapter?.shop ?? Object.keys(items)).map((id) => items[id]).filter((it) => it && it.shop !== false
-        && !ownedIds.has(it.id) && (!it.classes || it.classes.includes(profile.classId)));
-      return pool.sort((a, b) => priceOf(a) - priceOf(b)).slice(0, 8);
-    }
-
     function render() {
       const profile = profileOf();
-      const goods = stock();
+      const items = getItems();
+      const offer = merchantOffer();
+      const potions = profile.potions ?? 0;
+      const gold = profile.gold ?? 0;
       clear(listEl);
-      const potions = G.player?.potions ?? profile.potions ?? 0;
-      const tile = (id, ico, name, sub, price, rarity) => {
-        const b = el('button', 'gp-item gp-item--shop', el('i', 'gp-node__icon', ico),
-          el('span', 'gp-node__text', el('span', 'gp-node__name', name), el('span', 'gp-node__sub', sub)),
-          el('span', 'gp-price', icon('gold'), String(price)));
+      if (!offer.some((e) => e.id === selected)) selected = 'potion';
+      for (const e of offer) {
+        const it = items[e.id];
+        const slot = it ? SLOT_UI.find((s) => s.id === it.slot) : null;
+        const sub = e.kind === 'potion' ? `Im Gepäck: ${potions} / ${POTION_MAX}` : e.owned ? 'Bereits im Besitz' : `${rarityOf(it).name} · ${slot?.name ?? ''}`;
+        const b = el('button', 'gp-item gp-item--shop', el('i', 'gp-node__icon', icon(e.kind === 'potion' ? 'potion' : slot?.icon ?? 'item')),
+          el('span', 'gp-node__text', el('span', 'gp-node__name', it?.name ?? 'Heiltrank'), el('span', 'gp-node__sub', sub)),
+          e.owned ? el('span', 'gp-price is-owned', icon('check')) : el('span', 'gp-price', icon('gold'), String(e.price)));
         b.type = 'button';
-        if (rarity) b.dataset.rarity = rarity;
-        b.classList.toggle('is-poor', price > profile.gold);
-        b.setAttribute('aria-pressed', String(selected === id));
-        onPress(b, () => { selected = id; render(); });
+        if (it) b.dataset.rarity = it.rarity ?? 'common';
+        b.classList.toggle('is-poor', !e.owned && e.price > gold);
+        b.classList.toggle('is-owned', !!e.owned);
+        b.setAttribute('aria-pressed', String(selected === e.id));
+        onPress(b, () => { selected = e.id; render(); });
         listEl.append(b);
-      };
-      tile('potion', icon('potion'), 'Heiltrank', `Im Gepäck: ${potions} / ${POTION_MAX}`, POTION_PRICE, null);
-      for (const it of goods) {
-        const slot = SLOT_UI.find((s) => s.id === it.slot);
-        tile(it.id, icon(slot?.icon ?? 'item'), it.name, `${rarityOf(it).name} · ${slot?.name ?? ''}`, priceOf(it), it.rarity ?? 'common');
       }
-      if (selected !== 'potion' && !goods.some((it) => it.id === selected)) selected = 'potion';
-      const buyButton = (price, blocked, onBuy) => {
-        const b = button(blocked ?? (price > profile.gold ? 'Zu wenig Gold' : 'Kaufen'), { cls: 'gp-btn--primary', icon: 'gold', sound: 'gold', onClick: () => {
-          profile.gold -= price;
-          onBuy();
-          G.save?.saveProfile?.();
-          refreshHeader();
-          render();
-          listEl.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-        } });
-        b.disabled = !!blocked || price > profile.gold;
-        return b;
-      };
-      if (selected === 'potion') {
-        detail.show({ iconNode: icon('potion'), name: 'Heiltrank', sub: `${POTION_PRICE} Gold`,
-          text: 'Ein bitterer Sud aus Glutmoos. Stellt im Kampf einen guten Teil deiner Lebenspunkte wieder her.',
-          actionNode: buyButton(POTION_PRICE, potions >= POTION_MAX ? 'Gepäck voll' : null, () => {
-            profile.potions = potions + 1;
-            if (G.player && typeof G.player.potions === 'number') G.player.potions = profile.potions;
-          }) });
+      const entry = offer.find((e) => e.id === selected);
+      const blocked = entry.owned ? 'Im Besitz' : entry.kind === 'potion' && potions >= POTION_MAX ? 'Gepäck voll' : entry.price > gold ? 'Zu wenig Gold' : null;
+      const buyBtn = button(blocked ?? 'Kaufen', { cls: 'gp-button--primary', icon: entry.owned ? 'check' : 'gold', sound: 'gold', onClick: () => {
+        if (!buy(entry.id, entry.price)) return;
+        G.save?.saveProfile?.();
+        refreshHeader();
+        render();
+        listEl.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      } });
+      buyBtn.disabled = !!blocked;
+      if (entry.kind === 'potion') {
+        detail.show({ iconNode: icon('potion'), name: 'Heiltrank', sub: `${entry.price} Gold`,
+          text: 'Ein bitterer Sud aus Glutmoos. Stellt im Kampf einen guten Teil deiner Lebenspunkte wieder her.', actions: [buyBtn] });
         return;
       }
-      const it = goods.find((g) => g.id === selected);
+      const it = items[entry.id];
       const slot = SLOT_UI.find((s) => s.id === it.slot);
-      const other = getItems()[profile.equipment?.[it.slot]];
-      const mods = el('span', 'gp-mods');
-      for (const [k, v] of Object.entries(it.mods ?? {})) {
-        const delta = other ? v - (other.mods?.[k] ?? 0) : v;
-        mods.append(el('span', delta > 0 ? 'gp-mod is-up' : delta < 0 ? 'gp-mod is-down' : 'gp-mod', fmtMod(k, v)));
-      }
+      const worn = items[profile.equipment?.[it.slot]];
+      const other = worn && worn.id !== it.id ? worn : null;
       detail.show({ iconNode: icon(slot?.icon ?? 'item'), name: it.name, rarity: it.rarity ?? 'common',
-        sub: `${rarityOf(it).name} · ${slot?.name ?? ''} · ${priceOf(it)} Gold`,
-        text: [mods, it.desc ? el('span', 'gp-detail__flavor', it.desc) : null, other ? el('span', 'gp-detail__cmp', `Angelegt: ${other.name}`) : null].filter(Boolean),
-        actionNode: buyButton(priceOf(it), null, () => grantItem(it.id)) });
+        sub: `${rarityOf(it).name} · ${slot?.name ?? ''} · ${entry.price} Gold`,
+        text: [modChips(it, other), it.desc ? el('span', 'gp-detail__flavor', it.desc) : null, other ? el('span', 'gp-detail__cmp', `Angelegt: ${other.name}`) : null].filter(Boolean),
+        actions: [buyBtn] });
     }
     return { root, render };
   }
@@ -883,8 +946,8 @@ export function createMenus(layer, root) {
     };
     const panes = {
       rest: camp ? restPane(opts.next) : null,
-      skills: skillsPane(refreshHeader),
-      equip: equipPane(),
+      skills: skillsPane(refreshHeader, camp),
+      equip: equipPane(refreshHeader, camp),
       shop: camp ? shopPane(refreshHeader) : null,
     };
     const tabsDef = [
@@ -910,7 +973,7 @@ export function createMenus(layer, root) {
     }
     const done = () => { close(s); opts.onDone?.(); };
     const exit = camp
-      ? button('Weiterreisen', { cls: 'gp-btn--primary', icon: 'travel', sound: 'ui_confirm', onClick: done })
+      ? button('Weiterreisen', { cls: 'gp-button--primary', icon: 'travel', sound: 'ui_confirm', onClick: done })
       : button('Zurück', { icon: 'left', sound: 'ui_back', onClick: done });
     const s = makeScreen('gp-camp',
       el('div', 'gp-panel gp-camp__rail',
@@ -956,7 +1019,7 @@ export function createMenus(layer, root) {
       }
       roll.append(el('div', 'gp-credits__end', icon('ember'), el('span', '', 'Ende')));
       const done = () => { close(s); resolve(); };
-      const skip = button(ending ? 'Überspringen' : 'Zurück', { cls: 'gp-btn--ghost gp-credits__skip', icon: ending ? 'skip' : 'left', sound: 'ui_back', onClick: done });
+      const skip = button(ending ? 'Überspringen' : 'Zurück', { cls: 'gp-button--ghost gp-credits__skip', icon: ending ? 'skip' : 'left', sound: 'ui_back', onClick: done });
       const view = el('div', 'gp-credits__view', roll);
       const s = makeScreen('gp-credits', view, skip);
       s.onBack = done;

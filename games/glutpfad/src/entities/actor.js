@@ -53,7 +53,8 @@ export class Actor {
     this.sockets = visual?.sockets ?? null;
     this.radius = o.radius ?? visual?.radius ?? 0.4;
     this.height = o.height ?? visual?.height ?? 1.7;
-    this.mass = o.mass ?? this.radius * this.radius * this.height * (this.isBoss ? 30 : 6);
+    // Bosses and bystanders are not shoved around by the crowd.
+    this.mass = o.mass ?? this.radius * this.radius * this.height * (this.isBoss ? 30 : this.faction === 'neutral' ? 300 : 6);
 
     this.pos = new THREE.Vector3(o.x ?? 0, 0, o.z ?? 0);
     this.pos.y = o.y ?? G.level?.heightAt?.(this.pos.x, this.pos.z) ?? 0;
@@ -93,13 +94,13 @@ export class Actor {
     this.staggerGrace = o.staggerGrace ?? (this.isPlayer || this.isHalfling ? 1.2 : this.isBoss ? 2.5 : 0.3);
     this._graceT = 0;
 
-    // Blocking (set by the controller that owns this actor).
+    // Blocking: the controller that owns this actor toggles `blocking`; blockTime restarts whenever the guard drops.
     this.blocking = false;
     this.blockTime = 0;                      // seconds since the block was raised
     this.blockArc = Math.PI * 0.8;           // full frontal arc
     this.blockPower = 0.7;                   // fraction of damage removed
     this.blockCost = 0.5;                    // stamina per point of pre-block damage
-    this.perfectWindow = 0;                  // seconds after raising the block that count as a perfect block
+    this.perfectWindow = 0;                  // seconds after raising the block that count as a perfect block (0 = never)
     this.perfectStagger = 1;                 // stagger inflicted on a parried melee attacker
 
     this.deadT = 0;
@@ -137,7 +138,7 @@ export class Actor {
     if (this.statuses.dirty) this.refreshStats();
 
     if (this.iframes > 0) this.iframes -= dt;
-    if (this.blocking) this.blockTime += dt;
+    if (this.blocking) this.blockTime += dt; else this.blockTime = 0;
     if (this.poiseDmg > 0) this.poiseDmg = Math.max(0, this.poiseDmg - this.stats.poise * 0.4 * dt);
     if (this._graceT > 0) this._graceT -= dt;
     if (this.staggerT > 0) {
@@ -227,7 +228,7 @@ export class Actor {
       const off = Math.abs(angleDiff(this.yaw, yawOf(-dx, -dz)));
       if (off <= this.blockArc * 0.5) {
         info.blocked = true;
-        if (this.blockTime <= this.perfectWindow) {
+        if (this.perfectWindow > 0 && this.blockTime <= this.perfectWindow) {
           info.perfect = true; amt = 0;
         } else if (this.staminaMax > 0) {
           const cost = amt * this.blockCost;
@@ -252,7 +253,12 @@ export class Actor {
           this.poiseDmg = 0;
         }
       }
-      if (dealt > 0) this.flash();
+      if (dealt > 0) {
+        this.flash();
+        // Additive flinch in the direction of the blow (local space: x = right, z = forward).
+        const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+        this.anim?.flinch?.(clamp(dealt / this.hpMax * 10, 0.4, 1.4), dz * sin - dx * cos, dx * sin + dz * cos);
+      }
       if (info.perfect && src && !info.ranged) src.receiveParry?.(this);
     }
     if (kind === 'fire' && dealt > 0 && this.statuses.has('frozen')) this.statuses.remove('frozen');
@@ -324,13 +330,13 @@ export class Actor {
   /** Grant invulnerability frames for `t` seconds. */
   setIFrames(t) { if (t > this.iframes) this.iframes = t; }
 
-  /** Brief white hit flash on the visual. */
+  /** Brief white hit flash on the visual (rig flash when the visual offers one, emissive pulse otherwise). */
   flash() {
-    this._flashT = FLASH_TIME;
+    if (this.visual?.flash) this.visual.flash(0xffffff, 0.6, FLASH_TIME);
+    else this._flashT = FLASH_TIME;
   }
 
   _applyFlash(v) {
-    if (this.visual?.flash) { this.visual.flash(v); return; }
     if (!this._flashMats) this._collectFlashMaterials();
     const mats = this._flashMats;
     flashColor.setScalar(v * 0.55);
