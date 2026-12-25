@@ -405,7 +405,10 @@ async function cameraTests(browser) {
     out.forward = [f.x, f.y, f.z]; out.right = [rt.x, rt.y, rt.z];
 
     // collision: wall (z 71.4..72.6) directly behind the camera when looking south from z = 70
+    // (snapBehind itself would pick a free view direction here, so the view is turned by hand afterwards)
     place(60, 70.2, Math.PI);
+    out.snapFree = cam.distance;
+    cam.yaw = Math.PI; cam.snap(); T.step(1 / 60, 30);
     out.wallDist = cam.distance;
     out.wallCamZ = camPos().z;
     // walk away from the wall: distance eases back out, slower than it pulled in
@@ -500,6 +503,7 @@ async function cameraTests(browser) {
   });
   check('follow: behind the hero at ~4.6 m', r.behind && near(r.openDist, 4.63, 0.15), JSON.stringify([r.behind, r.openDist]));
   check('forward()/right() follow the yaw convention', near(r.forward[2], 1, 1e-6) && near(r.forward[0], 0, 1e-6) && near(r.right[0], -1, 1e-6), JSON.stringify([r.forward, r.right]));
+  check('snapBehind avoids a start with the camera in a wall', r.snapFree > 3.5, JSON.stringify(r.snapFree));
   check('collision pulls the camera in front of the wall', r.wallDist < 1.6 && r.wallCamZ < 71.4, JSON.stringify([r.wallDist, r.wallCamZ]));
   check('collision eases back out slowly', r.easeEarly < 2.6 && near(r.easeLate, 4.63, 0.2), JSON.stringify([r.easeEarly, r.easeLate]));
   check('camera stays above the terrain', r.minClear > 0.3, String(r.minClear));

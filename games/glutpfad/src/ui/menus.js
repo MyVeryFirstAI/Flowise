@@ -202,7 +202,7 @@ export function createMenus(layer, root) {
   function showTitle() {
     ensureState('title');
     return new Promise((resolve) => {
-      const finish = (action) => { close(s); resolve({ action }); };
+      const finish = (action) => { offAdopted?.(); close(s); resolve({ action }); };
       let hasSave = false;
       const cont = button('Fortsetzen', { cls: 'gp-button--primary gp-button--lg', sound: 'ui_confirm', onClick: () => finish('continue') });
       cont.hidden = true;
@@ -219,7 +219,7 @@ export function createMenus(layer, root) {
         el('p', 'gp-title__hint', 'Am besten im Querformat und mit Ton'));
       s.focus = fresh;
       open(s, null);
-      Promise.resolve(G.save?.hasSave?.()).then((v) => {
+      const checkSave = () => Promise.resolve(G.save?.hasSave?.()).then((v) => {
         hasSave = !!v;
         if (!hasSave) return;
         cont.hidden = false;
@@ -227,6 +227,8 @@ export function createMenus(layer, root) {
         s.focus = cont;
         if (stack.at(-1) === s) focusDefault(s);
       }).catch(() => {});
+      checkSave();
+      const offAdopted = G.events?.on?.('save:adopted', checkSave);     // a cloud save can arrive while the title is open
     });
   }
 

@@ -297,7 +297,7 @@ PIECES.orbit = (k, o) => {
 /** Smoky tatters trailing from shoulders, arms and back (Schattenalb). o: { color, tip, count } */
 PIECES.smoke = (k, o) => {
   const { D, J } = k;
-  const col = o.color ?? 0x15131b, tip = o.tip ?? 0x3b3350, rnd = makeRng(o.seed ?? 4);
+  const col = o.color ?? 0x2c2739, tip = o.tip ?? 0x5a4e7a, rnd = makeRng(o.seed ?? 4);
   const chain = { stiff: 26, damp: 3.5, drag: 0.16, sway: 0.09, swayFreq: 1.3, minX: -0.9, maxX: 1.6, maxZ: 1 };
   let n = 0;
   for (const [S, sd] of [['L', 1], ['R', -1]]) {
@@ -389,8 +389,8 @@ PIECES.rockhide = (k, o) => {
 /** Moss, bark plates, branch antlers and hanging lichen (Moorschrat, Moormutter). o: { moss, bark, antlers, lichen, size } */
 PIECES.mosshide = (k, o) => {
   const { s, D, J } = k;
-  const moss = o.moss ?? 0x4a5a2c, bark = o.bark ?? 0x3d3024, u = D.u, z = o.size ?? 1, rnd = makeRng(o.seed ?? 17);
-  const clump = (p, r, w, c) => s.ball(p, [r[0], r[1], r[2]], { color: c ?? mixColor(moss, 0x2c3a1c, rnd()), mat: 'fur', w, seg: 6, rows: 4, noise: 0.3, rot: [rnd.range(-0.4, 0.4), rnd.range(0, 3), 0] });
+  const moss = o.moss ?? 0x5c7036, bark = o.bark ?? 0x5c4a38, u = D.u, z = o.size ?? 1, rnd = makeRng(o.seed ?? 17);
+  const clump = (p, r, w, c) => s.ball(p, [r[0], r[1], r[2]], { color: c ?? mixColor(moss, 0x364a22, rnd()), mat: 'fur', w, seg: 6, rows: 4, noise: 0.3, rot: [rnd.range(-0.4, 0.4), rnd.range(0, 3), 0] });
   const branch = (b, dir, L, w, r = 0.03 * u, depth = 0) => {
     const l = Math.hypot(dir[0], dir[1], dir[2]), d = [dir[0] / l, dir[1] / l, dir[2] / l];
     const e = [b[0] + d[0] * L, b[1] + d[1] * L, b[2] + d[2] * L];
@@ -419,6 +419,24 @@ PIECES.mosshide = (k, o) => {
   for (let i = 0; i < 6; i++) {
     const y = lerp(D.spineY, D.shoulderY + 0.01, rnd()), t = k.torsoAt(y), a = -FRONT + rnd.range(-1.3, 1.3);
     clump([Math.cos(a) * t.rx * 0.9, y, t.cz + Math.sin(a) * t.rz * 0.95], [0.12 * u * z, 0.09 * u * z, 0.11 * u * z], t.w);
+  }
+  // furrowed bark over chest and belly: ridges running down the front, moss creeping in from the collar
+  const ridges = o.ridges ?? 7;
+  for (let i = 0; i < ridges; i++) {
+    const th = FRONT + ((i + 0.5) / ridges * 2 - 1) * 1.25 + rnd.range(-0.06, 0.06);
+    let y = D.shoulderY - rnd.range(0.02, 0.1) * u, a = onTorso(k, y, th, 0.004);
+    const c = shade(bark, 0.95 + 0.55 * rnd());
+    for (let n = 0; n < 4; n++) {
+      y -= (D.shoulderY - D.legLen) * rnd.range(0.16, 0.26);
+      if (y < D.legLen + 0.04 * u) break;
+      const b = onTorso(k, y, th + rnd.range(-0.12, 0.12), 0.004);
+      s.rod(a.p, b.p, 0.026 * u * z, 0.02 * u * z, { color: c, mat: 'wood', w: b.w, seg: 4, cap: ['round', 'round'], noise: 0.16 });
+      a = b;
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const y = D.shoulderY - rnd.range(0.0, 0.14) * u, t = k.torsoAt(y), a = FRONT + rnd.range(-1.1, 1.1);
+    clump([Math.cos(a) * t.rx * 0.92, y, t.cz + Math.sin(a) * t.rz * 0.95], [0.1 * u * z, 0.06 * u * z, 0.07 * u * z], t.w);
   }
   const hip = k.torsoAt(D.legLen + 0.03);
   clump([0, D.legLen + 0.01, hip.cz], [hip.rx * 1.12, 0.1 * u, hip.rz * 1.2], 'hips', shade(bark, 0.85));
@@ -538,7 +556,7 @@ PIECES.harpyparts = (k, o) => {
 /** Crown of horns / spikes around the brow. o: { color, count, length, style: 'horns'|'spikes', mat, band, glow } */
 PIECES.horncrown = (k, o) => {
   const { s } = k;
-  const { h, hy, w, d, zc, at } = k.head;
+  const { h, hy, at } = k.head;
   const n = o.count ?? 7, col = o.color ?? FAHL.bone, spikes = o.style === 'spikes', L = (o.length ?? 0.8) * h;
   const yb = o.y ?? 0.7, c = at(yb), mat = o.mat ?? (spikes ? 'metal' : 'bone');
   if (o.band !== false) {
@@ -610,7 +628,7 @@ PIECES.stars = (k, o) => {
 /** Mass of roots replacing the legs, with tendrils creeping over the ground (Moormutter). o: { color, radius, tendrils } */
 PIECES.rootskirt = (k, o) => {
   const { s, D } = k;
-  const col = o.color ?? 0x3a2e24, R = (o.radius ?? 0.62) * D.u, rnd = makeRng(o.seed ?? 23);
+  const col = o.color ?? 0x5a483a, R = (o.radius ?? 0.62) * D.u, rnd = makeRng(o.seed ?? 23);
   const y0 = lerp(D.legLen, D.spineY, 0.8), t0 = k.torsoAt(y0);
   const rows = [[y0, t0.rx + 0.02, t0.rz + 0.02], [D.legLen, D.pelvisX * 1.25, D.pelvisZ * 1.5], [D.legLen * 0.6, R * 0.62, R * 0.62], [D.legLen * 0.25, R * 0.86, R * 0.86], [0.02, R, R]];
   s.tube({ seg: 12, mat: 'wood', color: col, cap: ['none', 'flat'], noise: 0.16, grad: [1.1, 0.7],
@@ -638,7 +656,7 @@ PIECES.rootskirt = (k, o) => {
 PIECES.lures = (k, o) => {
   const { s, D } = k;
   const { h, hy, w, d, zc } = k.head;
-  const n = o.count ?? 3, col = o.color ?? 0x3a3024, glow = o.glow ?? 0xc8ffb0;
+  const n = o.count ?? 3, col = o.color ?? 0x5a4a38, glow = o.glow ?? 0xc8ffb0;
   for (let i = 0; i < n; i++) {
     const side = n === 1 ? 0 : (i / (n - 1)) * 2 - 1;
     const base = [side * D.sw * 0.5, D.shoulderY + 0.02, -D.chestZ * 0.8];
@@ -678,7 +696,7 @@ PIECES.reeds = (k, o) => {
 /** Needle limbs arching from the back and glowing threads hanging from the fingers (Nachtweberin). o: { color, glow, limbs (per side) } */
 PIECES.weaver = (k, o) => {
   const { s, D, J } = k;
-  const col = o.color ?? 0x14121c, glow = o.glow ?? 0xdcd6ff, surf = [0.4, 0, 0.75];
+  const col = o.color ?? 0x2c2739, glow = o.glow ?? 0xdcd6ff, surf = [0.4, 0, 0.75];
   const n = o.limbs ?? 3;
   for (const sd of [1, -1]) {
     for (let i = 0; i < n; i++) {
@@ -724,7 +742,7 @@ PIECES.manyeyes = (k, o) => {
 /** Burnt banner on a pole strapped to the back (Aschenvogt). Adds a cloth chain. o: { color, ember, height } */
 PIECES.banner = (k, o) => {
   const { s, D } = k;
-  const col = o.color ?? 0x3a2622, ember = o.ember ?? FAHL.ember, x = -D.sw * 0.3, z = -D.chestZ - 0.07 * D.u;
+  const col = o.color ?? 0x5c3c34, ember = o.ember ?? FAHL.ember, x = -D.sw * 0.3, z = -D.chestZ - 0.07 * D.u;
   const yT = D.H + (o.height ?? 0.75) * D.u, yB = D.spineY - 0.05;
   s.rod([x, yB, z], [x, yT, z - 0.03], 0.016 * D.u, 0.013 * D.u, { color: 0x2a221c, mat: 'wood', w: 'chest', seg: 5 });
   shard(s, [x, yT, z - 0.03], [x, yT + 0.16 * D.u, z - 0.03], 0.03 * D.u, { color: 0x4a4a50, mat: 'metal', w: 'chest' });
@@ -840,8 +858,8 @@ GEAR.halberd = {
   hold: POLE_HOLD, slot: 'handR', stow: null,
   tip: (o) => [0, (o.length ?? 2.3) * 0.58 + 0.3, 0],
   emit(s, o) {
-    const L = o.length ?? 2.3, top = L * 0.58, col = o.color ?? 0x3a3a44, glow = o.glow ?? FAHL.violet;
-    s.rod([0, top - L, 0], [0, top, 0], 0.017, 0.016, { color: o.haft ?? 0x1e1a1c, mat: 'wood', seg: 5, grad: [0.8, 1.1] });
+    const L = o.length ?? 2.3, top = L * 0.58, col = o.color ?? 0x66667c, glow = o.glow ?? FAHL.violet;
+    s.rod([0, top - L, 0], [0, top, 0], 0.017, 0.016, { color: o.haft ?? 0x3a3236, mat: 'wood', seg: 5, grad: [0.8, 1.1] });
     s.tube({ seg: 4, mat: 'steel', color: col, cap: ['flat', 'flat'], rings: [{ p: [0, top - 0.02, 0], rx: 0.012, rz: 0.02 }, { p: [0, top + 0.1, 0], rx: 0.011, rz: 0.03 }, { p: [0, top + 0.32, 0], rx: 0.001, rz: 0.003, c: shade(col, 1.6) }] });
     s.tube({ seg: 6, axes: 'xy', mat: 'steel', color: col, cap: ['flat', 'flat'], sq: 2.6, noise: 0.05,
       rings: [{ p: [0, top - 0.06, 0.01], rx: 0.014, rz: 0.05 }, { p: [0, top - 0.07, 0.09], rx: 0.009, rz: 0.1 }, { p: [0, top - 0.08, 0.2], rx: 0.0015, rz: 0.17, c: shade(col, 1.7) }] });
@@ -875,8 +893,8 @@ GEAR.mace = {
   tilt: 0.4, hold: 'club', slot: 'handR', stow: null,
   tip: (o) => [0, (o.length ?? 1.25) * 0.8, 0],
   emit(s, o) {
-    const L = o.length ?? 1.25, top = L * 0.78, col = o.color ?? 0x4a4a50, glow = o.glow ?? FAHL.ember;
-    s.rod([0, top - L, 0], [0, top, 0], 0.019, 0.017, { color: 0x24201e, mat: 'metal', seg: 5 });
+    const L = o.length ?? 1.25, top = L * 0.78, col = o.color ?? 0x6c6c74, glow = o.glow ?? FAHL.ember;
+    s.rod([0, top - L, 0], [0, top, 0], 0.019, 0.017, { color: 0x3c3634, mat: 'metal', seg: 5 });
     s.rod([0, -0.1, 0], [0, 0.1, 0], 0.023, 0.023, { color: 0x1c1614, mat: 'leather', seg: 5, cap: ['flat', 'flat'] });
     s.ball([0, top, 0], [0.05, 0.085, 0.05], { color: glow, mat: [0.5, 0, 1.3], seg: 6, rows: 5, noise: 0.25 });
     for (let i = 0; i < 6; i++) {

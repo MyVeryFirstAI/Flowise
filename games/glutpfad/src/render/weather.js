@@ -63,7 +63,7 @@ attribute vec4 aSeed;
 attribute float aRank;
 uniform vec3 uBox, uCenter, uOffset, uVel;
 uniform vec2 uSize;
-uniform float uTime, uSway, uSwayFreq, uStreak, uLevel, uSpin, uTumble, uBlink, uGroundY, uGroundFade, uFogDensity, uMinAngle;
+uniform float uTime, uSway, uSwayFreq, uStreak, uLevel, uSpin, uTumble, uBlink, uGroundY, uGroundFade, uFogDensity, uMinAngle, uMaxAngle;
 varying vec2 vUv;
 varying float vAlpha, vSeed, vFog;
 void main() {
@@ -78,6 +78,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(world, 1.0);
   // never thinner than about one pixel, whatever the distance
   float size = max(mix(uSize.x, uSize.y, fract(aSeed.w * 7.31)), -mv.z * uMinAngle);
+  size = min(size, -mv.z * uMaxAngle);        // glow sprites must not balloon when they drift past the camera
   vec2 corner = position.xy;
 #ifdef STREAK
   vec3 tail = mat3(viewMatrix) * uVel * uStreak;
@@ -187,6 +188,7 @@ export function createWeather() {
       uSway: { value: cfg.sway ?? 0 }, uSwayFreq: { value: cfg.swayFreq ?? 0 }, uStreak: { value: cfg.streak ?? 0 },
       uLevel: { value: 0 }, uSpin: { value: cfg.spin ?? 0 }, uTumble: { value: cfg.tumble ?? 0 }, uBlink: { value: cfg.blink ?? 0 },
       uGroundFade: { value: cfg.shape === 'puff' ? 1 : 0 }, uMinAngle: { value: cfg.shape === 'puff' ? 0 : 0.0024 },
+      uMaxAngle: { value: cfg.shape === 'glow' ? 0.034 : 1e3 },
       uColor: { value: new THREE.Color(cfg.color).multiplyScalar(cfg.bright ?? 1) },
       uAlpha: { value: cfg.alpha }, uLit: { value: cfg.lit },
     };

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glutpfad · core harness (save system)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 24px; background: #0b0a09; color: #e9dfc8; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  h1 { font-size: 18px; color: #f0d9a0; }
+  .case { margin: 14px 0 4px; color: #c9a45c; }
+  .ok { color: #9bd28a; } .fail { color: #ff8a70; }
+  #summary { margin-top: 18px; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>core harness · save.js against mocked storage, cloud store and reload snapshot</h1>
+<div id="log"></div>
+<div id="summary">running …</div>
+<script type="module">
+// Exercises src/core/save.js in isolation: plain hosting, broken localStorage, the per-user cloud document
+// (window.claude.use('db') / use('user')) with all merge cases, write debouncing, and the reload snapshot
+// (window.claude.hot). Real timers are used, so a full run takes about a minute.
+// Results: window.__coreTest = {done: Promise<{passed, failed, results}>}.
+import { G } from '../src/core/ctx.js';
+import { createSave } from '../src/core/save.js';
+import { STORAGE_PROFILE, STORAGE_SETTINGS, CLOUD_WRITE_GAP, defaultProfile } from '../src/core/config.js';
+
+const logEl = document.getElementById('log');
+const results = [];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const only = new URLSearchParams(location.search).get('only');
+let current = '';
+
+function check(ok, text) {
+  results.push({ name: current, ok: !!ok, text });
+  const row = document.createElement('div');
+  row.className = ok ? 'ok' : 'fail';
+  row.textContent = `  ${ok ? 'ok  ' : 'FAIL'} ${text}`;
+  logEl.append(row);
+}
+
+/** A started game as save.js stores it. */
+function game(classId, { playTime = 0, saveId = 'journey-a', level = 1, startedAt = 1 } = {}) {
+  const p = defaultProfile();
+  p.classId = classId; p.saveId = saveId; p.level = level;
+  p.stats.playTime = playTime; p.stats.startedAt = startedAt;
+  p.checkpoint = { beat: 4, flags: { met: true }, potions: 1 };
+  return p;
+}
+const record = (profile, savedAt) => ({ v: 1, savedAt, playTime: profile.stats.playTime, saveId: profile.saveId, profile });
+
+function reset() {
+  delete window.claude;
+  localStorage.removeItem(STORAGE_PROFILE);
+  localStorage.removeItem(STORAGE_SETTINGS);
+  G.profile = null; G.settings = null; G.flags = {}; G.state = 'boot';
+  G.events.clear();
+}
+
+/** Stand-in for the hosting page's capabilities. Returns a log of what the save system did with it. */
+function mockCloud({ stored = null, delay = 40, cachedReads = 0, useDelay = 0, dbNull = false, never = false, userId = 'u1' } = {}) {
+  const log = { gets: 0, sets: [], paths: [], inFlight: 0, maxInFlight: 0, data: stored };
+  const doc = (path) => {
+    log.paths.push(path);
+    return {
+      async get() {
+        log.gets++;
+        const cached = log.gets <= cachedReads;
+        await sleep(delay);
+        const d = cached ? null : log.data;
+        return { exists: !!d, data: () => (d ? Object.freeze(structuredClone(d)) : undefined), metadata: { fromCache: cached } };
+      },
+      async set(body) {
+        log.inFlight++; log.maxInFlight = Math.max(log.maxInFlight, log.inFlight);
+        await sleep(delay);
+        log.inFlight--;
+        log.sets.push({ t: performance.now(), body: structuredClone(body) });
+        log.data = structuredClone(body);
+      },
+    };
+  };
+  window.claude = {
+    use(name) {
+      if (never) return new Promise(() => {});
+      return sleep(useDelay).then(() => {
+        if (name === 'db') return dbNull ? null : Object.freeze({ doc });
+        if (name === 'user') return Object.freeze({ id: async () => userId });
+        return null;
+      });
+    },
+  };
+  return log;
+}
+
+const cases = {
+  async 'plain static hosting: no cloud, localStorage only'() {
+    const a = createSave();
+    const t0 = performance.now();
+    a.init();
+    check(G.profile && G.profile.classId === null && G.settings.music === 0.7, 'defaults without any storage content');
+    check(await a.hasSave() === false && performance.now() - t0 < 200, 'hasSave() is false at once');
+    check(a.status.cloud === 'off', `cloud layer is off (${a.status.cloud})`);
+    check(a.saveProfile() === false, 'nothing is stored before a game was started');
+    G.profile.classId = 'elf'; a.stampNewGame(G.profile); G.profile.gold = 42;
+    check(a.saveProfile() === true && !!localStorage.getItem(STORAGE_PROFILE), 'a started game is written to localStorage');
+    G.settings.music = 0.3; a.saveSettings();
+    G.profile = null; G.settings = null;
+    const b = createSave();
+    b.init();
+    check(G.profile.classId === 'elf' && G.profile.gold === 42 && G.settings.music === 0.3, 'a second visit loads profile and settings');
+    check(G.flags === G.profile.flags, 'G.flags is the profile flag object');
+    check(await b.hasSave() === true, 'hasSave() is true');
+    b.clear();
+    check(G.profile.classId === null && !localStorage.getItem(STORAGE_PROFILE) && G.settings.music === 0.3, 'clear() forgets the game and keeps the settings');
+    const c = createSave({ namespace: 'debug' });
+    c.init();
+    G.profile.classId = 'human'; c.stampNewGame(G.profile); c.saveProfile();
+    check(!localStorage.getItem(STORAGE_PROFILE) && !!localStorage.getItem(`${STORAGE_PROFILE}.debug`), 'a namespace keeps test saves apart');
+    localStorage.removeItem(`${STORAGE_PROFILE}.debug`);
+  },
+
+  async 'broken localStorage: the game still runs'() {
+    const proto = Storage.prototype, get = proto.getItem, set = proto.setItem, remove = proto.removeItem;
+    proto.getItem = proto.setItem = proto.removeItem = () => { throw new DOMException('denied', 'SecurityError'); };
+    try {
+      const a = createSave();
+      let threw = false;
+      try {
+        a.init();
+        G.profile.classId = 'dwarf'; a.stampNewGame(G.profile);
+        check(a.saveProfile() === false && a.saveSettings() === false, 'saving reports failure instead of throwing');
+        a.clear(); a.flush();
+        await a.restoreHot();
+      } catch { threw = true; }
+      check(!threw && G.profile && G.settings, 'init, save, clear, flush and restoreHot survive a throwing storage');
+    } finally {
+      proto.getItem = get; proto.setItem = set; proto.removeItem = remove;
+    }
+  },
+
+  async 'cloud holds a game, this browser none: it is taken over and not written back'() {
+    const log = mockCloud({ stored: { ...record(game('dwarf', { playTime: 500, level: 4 }), Date.now() - 1000), settings: { music: 0.2, sfx: 0.5 } } });
+    const adopted = [];
+    G.events.on('save:adopted', (e) => adopted.push(e));
+    const a = createSave();
+    const t0 = performance.now();
+    a.init();
+    check(performance.now() - t0 < 50 && G.profile.classId === null, 'init() does not wait for the cloud');
+    check(await a.hasSave() === true, `hasSave() turns true once the cloud answered (${Math.round(performance.now() - t0)} ms)`);
+    check(G.profile.classId === 'dwarf' && G.profile.level === 4 && G.profile.checkpoint?.beat === 4, 'the stored game with its checkpoint is the active profile');
+    check(G.settings.music === 0.2, 'stored settings are used when this browser has none');
+    check(adopted.length === 1, 'save:adopted was announced');
+    check(log.paths[0] === 'data/users/u1/glutpfad', `private per-user document (${log.paths[0]})`);
+    check(!!localStorage.getItem(STORAGE_PROFILE), 'and mirrored into localStorage');
+    await sleep(CLOUD_WRITE_GAP + 600);
+    check(log.sets.length === 0, 'the unchanged game is not written back');
+  },
+
+  async 'empty cloud: no starter data is saved, a changed setting is'() {
+    const log = mockCloud({ stored: null });
+    const a = createSave();
+    a.init();
+    await sleep(CLOUD_WRITE_GAP + 600);
+    check(a.status.cloud === 'ready' && log.sets.length === 0, 'a confirmed empty store stays empty while nothing was changed');
+    G.settings.sfx = 0.4; a.saveSettings();
+    await sleep(CLOUD_WRITE_GAP + 600);
+    check(log.sets.length === 1 && log.sets[0].body.settings.sfx === 0.4 && !log.sets[0].body.profile, 'a settings change is stored (without a game)');
+  },
+
+  async 'capabilities never answer: nothing blocks'() {
+    mockCloud({ never: true });
+    const a = createSave();
+    const t0 = performance.now();
+    a.init();
+    const has = await a.hasSave();
+    const waited = performance.now() - t0;
+    check(has === false && waited < 3500, `hasSave() gives up after ${Math.round(waited)} ms`);
+    G.profile.classId = 'elf'; a.stampNewGame(G.profile);
+    check(a.saveProfile() === true, 'local saving works meanwhile');
+    mockCloud({ dbNull: true });
+    const b = createSave();
+    b.init();
+    await sleep(200);
+    check(b.status.cloud === 'off' && await b.hasSave() === true, 'use("db") resolving null switches the cloud layer off');
+  },
+
+  async 'first read answers from cache: no write until a real read answered'() {
+    localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: Date.now() - 5000, profile: game('elf', { playTime: 100 }) }));
+    const log = mockCloud({ stored: null, cachedReads: 1 });
+    const a = createSave();
+    a.init();
+    await sleep(800);
+    G.profile.gold = 7; a.saveProfile();
+    await sleep(CLOUD_WRITE_GAP + 1500);
+    check(log.gets === 1 && log.sets.length === 0, 'an empty answer from cache does not count: nothing was written');
+    await sleep(6500);
+    check(log.gets >= 2 && log.sets.length === 1 && log.sets[0].body.profile.gold === 7, `after the confirmed read the local game goes up (${log.gets} reads, ${log.sets.length} write)`);
+  },
+
+  async 'writes: debounced, one at a time, only on change'() {
+    localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: Date.now() - 5000, profile: game('human', { playTime: 100 }) }));
+    const log = mockCloud({ stored: null, delay: 300 });
+    const a = createSave();
+    a.init();
+    await sleep(700);
+    for (let i = 1; i <= 4; i++) { G.profile.gold = i * 10; G.profile.stats.playTime += 1; a.saveProfile(); await sleep(700); }
+    await sleep(CLOUD_WRITE_GAP + 1200);
+    const gap = log.sets.length >= 2 ? log.sets[1].t - log.sets[0].t : 0;
+    check(log.sets.length === 2, `the first upload and 4 saves became ${log.sets.length} cloud writes`);
+    check(gap >= 5000, `writes are ${Math.round(gap)} ms apart`);
+    check(log.maxInFlight === 1, 'never two writes at once');
+    check(log.sets.at(-1)?.body.profile.gold === 40, 'the last write carries the latest state');
+    a.saveProfile();
+    await sleep(CLOUD_WRITE_GAP + 800);
+    check(log.sets.length === 2, 'saving again without a change writes nothing');
+  },
+
+  async 'newest wins between this browser and the cloud'() {
+    const now = Date.now();
+    localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: now - 1000, profile: game('elf', { playTime: 900, level: 6 }) }));
+    let log = mockCloud({ stored: record(game('elf', { playTime: 300, level: 2 }), now - 60000) });
+    let a = createSave();
+    a.init();
+    await sleep(700);
+    check(G.profile.level === 6, 'the newer local game stays');
+    check(log.sets.length === 1 && log.sets[0].body.profile.level === 6, 'and replaces the older cloud copy');
+
+    reset();
+    localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: now - 60000, profile: game('elf', { playTime: 300, level: 2 }) }));
+    log = mockCloud({ stored: record(game('elf', { playTime: 900, level: 6 }), now - 1000) });
+    a = createSave();
+    a.init();
+    check(G.profile.level === 2, 'the local game is available at once');
+    await sleep(700);
+    check(G.profile.level === 6 && log.sets.length === 0, 'the newer cloud game replaces it at the title');
+
+    reset();
+    localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: now - 5000, profile: game('elf', { playTime: 300, level: 2 }) }));
+    log = mockCloud({ stored: record(game('elf', { playTime: 900, level: 6 }), now - 5000) });
+    a = createSave();
+    a.init();
+    await sleep(700);
+    check(G.profile.level === 6, 'same save time: the longer play time wins');
+
+    reset();
+    localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: now - 60000, profile: game('elf', { playTime: 300, level: 2 }) }));
+    log = mockCloud({ stored: record(game('elf', { playTime: 900, level: 6 }), now - 1000), useDelay: 400 });
+    a = createSave();
+    a.init();
+    G.state = 'playing';
+    await sleep(1000);
+    check(G.profile.level === 2 && a.status.pending, 'a newer cloud game never replaces the profile in the middle of play');
+    G.state = 'title';
+    check(a.adoptPending() === true && G.profile.level === 6, 'it is taken over at the title screen');
+  },
+
+  async 'new game begun before the cloud answered does not overwrite a longer stored journey'() {
+    const log = mockCloud({ stored: record(game('dwarf', { playTime: 3000, level: 9, saveId: 'journey-old' }), Date.now() - 86400000), useDelay: 900 });
+    const toasts = [];
+    const a = createSave();
+    a.init({ toast: (text) => toasts.push(text) });
+    await sleep(150);
+    a.clear();
+    G.profile.classId = 'human'; a.stampNewGame(G.profile);
+    G.state = 'playing';
+    a.saveProfile();
+    await sleep(1400);
+    check(G.profile.classId === 'human' && a.status.pending && a.status.hold, 'the fresh game keeps running, the stored one is held back');
+    check(toasts.length === 1 && /Fortsetzen/.test(toasts[0]), `the player is told: "${toasts[0]}"`);
+    G.profile.gold = 5; a.saveProfile();
+    await sleep(CLOUD_WRITE_GAP + 800);
+    check(log.sets.length === 0 && log.data.profile.classId === 'dwarf', 'the stored journey was not overwritten');
+    G.state = 'title';
+    check(a.adoptPending() === true && G.profile.classId === 'dwarf' && G.profile.level === 9, 'back at the title it becomes the active game');
+
+    reset();
+    const log2 = mockCloud({ stored: record(game('dwarf', { playTime: 600, saveId: 'journey-old' }), Date.now() - 86400000), useDelay: 500 });
+    const b = createSave();
+    b.init();
+    await sleep(100);
+    b.clear();
+    G.profile.classId = 'elf'; b.stampNewGame(G.profile);
+    G.state = 'playing';
+    await sleep(900);
+    G.profile.stats.playTime = 700; b.saveProfile();
+    G.state = 'title';
+    check(b.adoptPending() === false && G.profile.classId === 'elf', 'a new journey that has outgrown the stored one stays');
+    await sleep(500);
+    check(log2.sets.length === 1 && log2.sets[0].body.profile.classId === 'elf', 'and is stored from then on');
+  },
+
+  async 'reload snapshot (window.claude.hot)'() {
+    const now = Date.now();
+    let snapshot = null;
+    window.claude = { hot: {
+      snapshot(fn) { snapshot = fn; },
+      ready(cb) { setTimeout(() => cb({ savedAt: now, settings: { music: 0.1, lefty: true }, profile: game('human', { playTime: 77, level: 3 }) }), 80); },
+    } };
+    let a = createSave();
+    a.init();
+    await a.restoreHot();
+    check(G.profile.classId === 'human' && G.profile.level === 3 && G.profile.checkpoint?.beat === 4, 'profile and checkpoint come back after a reload');
+    check(G.settings.music === 0.1 && G.settings.lefty === true, 'settings come back');
+    const snap = typeof snapshot === 'function' ? snapshot() : null;
+    const plain = snap && JSON.stringify(JSON.parse(JSON.stringify(snap))) === JSON.stringify(snap);
+    check(plain && snap.profile.classId === 'human' && snap.settings.music === 0.1 && snap.profile.checkpoint.beat === 4, 'the registered snapshot is plain JSON with profile, settings and checkpoint');
+
+    reset();
+    window.claude = { hot: { snapshot() {}, data: { savedAt: now, profile: game('elf', { playTime: 5 }) } } };
+    a = createSave();
+    a.init();
+    await a.restoreHot();
+    check(G.profile.classId === 'elf', 'hot.data is read when there is no ready()');
+
+    reset();
+    window.claude = { hot: { snapshot() {}, ready() {} } };
+    a = createSave();
+    a.init();
+    const t0 = performance.now();
+    await a.restoreHot();
+    check(performance.now() - t0 < 2200 && G.profile.classId === null, `a host that never answers delays the boot by ${Math.round(performance.now() - t0)} ms only`);
+
+    reset();
+    window.claude = { hot: { snapshot() { throw new Error('no'); }, ready(cb) { cb(null); } } };
+    a = createSave();
+    a.init();
+    let threw = false;
+    try { await a.restoreHot(); } catch { threw = true; }
+    check(!threw, 'a failing snapshot hook is ignored');
+  },
+};
+
+async function run() {
+  for (const [name, fn] of Object.entries(cases)) {
+    if (only && !name.includes(only)) continue;
+    current = name;
+    const head = document.createElement('div');
+    head.className = 'case';
+    head.textContent = name;
+    logEl.append(head);
+    reset();
+    try { await fn(); } catch (err) { check(false, `threw: ${err?.stack ?? err}`); }
+  }
+  reset();
+  const failed = results.filter((r) => !r.ok).length;
+  document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} checks FAILED` : `all ${results.length} checks passed`;
+  document.getElementById('summary').className = failed ? 'fail' : 'ok';
+  return { passed: results.length - failed, failed, results };
+}
+
+window.__coreTest = { done: run() };
+</script>
+</body>
+</html>

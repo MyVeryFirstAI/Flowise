@@ -1,0 +1,166 @@
+// Tunables of the game shell: frame clamps, save keys, default profile/settings, URL options and the
+// built-in title diorama. Pure data and small pure helpers, no engine imports.
+
+/** Simulation step limits (seconds). */
+export const MAX_DT = 0.05;
+
+/** Fail sequence: world slows to FAIL_TIME_WARP for FAIL_SLOWMO_TIME real seconds before the game-over screen. */
+export const FAIL_TIME_WARP = 0.28;
+export const FAIL_SLOWMO_TIME = 1.1;
+/** Rate (1/s) at which the shell's own time warp eases back to 1. */
+export const WARP_RECOVERY = 3.2;
+
+/** Seconds of play between automatic profile saves. */
+export const AUTOSAVE_INTERVAL = 30;
+
+/** Checkpoints heal the party to this fraction of max hp and guarantee at least this many potions. */
+export const CHECKPOINT_HEAL = 0.6;
+export const CHECKPOINT_POTIONS = 1;
+export const START_POTIONS = 2;
+
+/** Where Milo stands relative to the hero on spawn / party teleports (metres). */
+export const MILO_OFFSET = 1.5;
+
+/** Fade and loading-screen timings (seconds). */
+export const FADE_OUT = 0.45;
+export const FADE_IN = 0.9;
+
+/** Persistence. */
+export const STORAGE_PROFILE = 'glutpfad.profile.v1';
+export const STORAGE_SETTINGS = 'glutpfad.settings.v1';
+export const CLOUD_DOC = 'glutpfad';             // data/users/<id>/glutpfad
+export const CLOUD_WRITE_GAP = 6000;             // ms between two cloud writes
+export const CLOUD_RETRY = 12000;                // ms before an unconfirmed cloud read is repeated
+export const CLOUD_RETRIES = 5;
+export const CLOUD_WAIT = 2500;                  // ms the title screen waits for a first cloud answer
+export const HOT_WAIT = 1500;                    // ms the boot waits for the reload snapshot
+
+export const QUALITY_MODES = ['auto', 'low', 'medium', 'high'];
+export const PROFILE_VERSION = 1;
+
+/** @returns {object} factory-fresh settings (contract §4) */
+export function defaultSettings() {
+  return { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true };
+}
+
+/** @returns {object} factory-fresh profile (contract §4); `classId` stays null until a game was started */
+export function defaultProfile() {
+  return {
+    version: PROFILE_VERSION, saveId: null, classId: null, difficulty: 'normal', level: 1, xp: 0, skillPoints: 0, skills: {},
+    equipment: { weapon: null, armor: null, trinket: null }, inventory: [], potions: START_POTIONS, gold: 0,
+    chapterIndex: 0, checkpoint: null, flags: {},
+    stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 },
+  };
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+
+/**
+ * Bring stored settings into the current shape (unknown keys dropped, bad values replaced by defaults).
+ * @param {object} raw
+ * @returns {object}
+ */
+export function sanitizeSettings(raw) {
+  const d = defaultSettings();
+  if (!isObject(raw)) return d;
+  return {
+    quality: QUALITY_MODES.includes(raw.quality) ? raw.quality : d.quality,
+    music: Math.min(1, Math.max(0, num(raw.music, d.music))),
+    sfx: Math.min(1, Math.max(0, num(raw.sfx, d.sfx))),
+    camSens: Math.min(3, Math.max(0.2, num(raw.camSens, d.camSens))),
+    invertY: !!raw.invertY, lefty: !!raw.lefty,
+    damageNumbers: raw.damageNumbers !== false, vibration: raw.vibration !== false,
+  };
+}
+
+/**
+ * Bring a stored profile into the current shape. Returns null for anything that is not a started game.
+ * @param {object} raw
+ * @returns {object|null}
+ */
+export function sanitizeProfile(raw) {
+  if (!isObject(raw) || typeof raw.classId !== 'string' || !['elf', 'dwarf', 'human'].includes(raw.classId)) return null;
+  const d = defaultProfile();
+  const cp = isObject(raw.checkpoint) && Number.isInteger(raw.checkpoint.beat)
+    ? { beat: raw.checkpoint.beat, flags: isObject(raw.checkpoint.flags) ? raw.checkpoint.flags : {}, potions: num(raw.checkpoint.potions, 0),
+      found: Array.isArray(raw.checkpoint.found) ? raw.checkpoint.found.filter((id) => typeof id === 'string') : [] }
+    : null;
+  return {
+    version: PROFILE_VERSION,
+    saveId: typeof raw.saveId === 'string' ? raw.saveId : null,
+    classId: raw.classId,
+    difficulty: ['story', 'normal', 'hard'].includes(raw.difficulty) ? raw.difficulty : d.difficulty,
+    level: Math.min(20, Math.max(1, Math.round(num(raw.level, 1)))),
+    xp: Math.max(0, num(raw.xp, 0)),
+    skillPoints: Math.max(0, Math.round(num(raw.skillPoints, 0))),
+    skills: isObject(raw.skills) ? raw.skills : {},
+    equipment: { ...d.equipment, ...(isObject(raw.equipment) ? raw.equipment : {}) },
+    inventory: Array.isArray(raw.inventory) ? raw.inventory.filter((id) => typeof id === 'string') : [],
+    potions: Math.max(0, Math.round(num(raw.potions, d.potions))),
+    gold: Math.max(0, Math.round(num(raw.gold, 0))),
+    chapterIndex: Math.max(0, Math.round(num(raw.chapterIndex, 0))),
+    checkpoint: cp,
+    flags: isObject(raw.flags) ? raw.flags : {},
+    stats: { ...d.stats, ...(isObject(raw.stats) ? raw.stats : {}) },
+  };
+}
+
+/**
+ * Options from the page URL (only meaningful on plain static hosting; an artifact frame passes none).
+ * @param {string} [search] location.search
+ * @returns {{debug:boolean, classId:string|null, chapter:string|null, quality:string|null, autopilot:boolean, mute:boolean,
+ *   god:boolean, difficulty:string|null, checkpoint:boolean}}
+ */
+export function readUrlOptions(search = globalThis.location?.search ?? '') {
+  const q = new URLSearchParams(search);
+  const flag = (k) => q.get(k) === '1' || q.get(k) === 'true';
+  const cls = q.get('class');
+  const quality = q.get('quality');
+  return {
+    debug: flag('debug'),
+    classId: ['elf', 'dwarf', 'human'].includes(cls) ? cls : null,
+    chapter: q.get('chapter'),
+    quality: QUALITY_MODES.includes(quality) ? quality : null,
+    autopilot: flag('autopilot'),
+    mute: flag('mute'),
+    god: flag('god'),
+    difficulty: ['story', 'normal', 'hard'].includes(q.get('difficulty')) ? q.get('difficulty') : null,
+    checkpoint: flag('checkpoint'),
+  };
+}
+
+/**
+ * The title backdrop: a tiny night diorama built by the normal level pipeline. Milo's lantern stands on the
+ * knoll at `hill`; the camera circles it (see TITLE_ORBIT).
+ */
+export const TITLE_CHAPTER = {
+  id: 'title', index: -1, title: 'Glutpfad', subtitle: '', enemyLevel: 1, music: 'title',
+  env: { preset: 'moonlit', weather: 'fireflies', weatherIntensity: 1, fogDensity: 0.03, wind: 0.25 },
+  terrain: {
+    size: [140, 140], cell: 2, seed: 41, biome: 'meadow',
+    path: [[70, 22], [64, 46], [70, 70], [78, 94], [70, 118]],
+    corridor: { width: 36, wall: 12, roughness: 0.5 },
+    clearings: [{ at: 'hill', r: 7, raise: 2.4 }],
+    relief: 4,
+  },
+  pois: { start: [70, 66], hill: [70, 70] },
+  props: [
+    { type: 'forest', at: [44, 62], r: 15, density: 0.8, species: 'pine' },
+    { type: 'forest', at: [96, 78], r: 15, density: 0.75, species: 'oak' },
+    { type: 'forest', at: [74, 98], r: 13, density: 0.7, species: 'birch' },
+    { type: 'forest', at: [62, 42], r: 13, density: 0.7, species: 'oak' },
+    { type: 'forest', at: [92, 50], r: 12, density: 0.7, species: 'pine' },
+    { type: 'forest', at: [50, 88], r: 12, density: 0.7, species: 'oak' },
+    { type: 'tree', at: [62, 76], species: 'dead', scale: 1.15 },
+    { type: 'grassfield', at: [70, 70], r: 22, density: 1 },
+    { type: 'bushes', at: [79, 66], r: 5, density: 0.5 },
+    { type: 'ruin_pillar', at: [64, 66], rot: 0.5 },
+    { type: 'ruin_arch', at: [79, 62], rot: 2.2 },
+    { type: 'ruin_wall', at: [75, 80], rot: 0.9 },
+  ],
+  npcs: [], triggers: [], script: [],
+};
+
+/** Camera orbit of the title diorama (metres, radians per second). */
+export const TITLE_ORBIT = { radius: 5.2, height: 1.7, lookHeight: 0.9, speed: 0.055, bob: 0.3, fov: 44 };

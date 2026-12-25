@@ -11,8 +11,8 @@ export const DEG = Math.PI / 180;
 
 /** Colours shared by the Fahlen (pale things of the long dusk). */
 export const FAHL = {
-  skin: 0x8e979d, skinDark: 0x596167, eye: 0xd6efff, crack: 0x9fcdf2, rag: 0x2b2729, ragLight: 0x4a4347, bone: 0xc8c0ac,
-  ash: 0x5c5c61, ashDark: 0x2c2c30, ember: 0xff7a2e, violet: 0xb49cff, frost: 0xbfe2f2, frostDeep: 0x6f9db8,
+  skin: 0x8e979d, eye: 0xd6efff, crack: 0x9fcdf2, rag: 0x443e42, bone: 0xc8c0ac,
+  ash: 0x74747b, ashDark: 0x46464c, ember: 0xff7a2e, violet: 0xb49cff, frost: 0xbfe2f2, frostDeep: 0x6f9db8,
 };
 
 /** Arm pose that carries a pole weapon upright beside the body (anim.js' own staff / spear holds lay it flat). */
@@ -177,15 +177,13 @@ export function mergeOverrides(spec, opts, id) {
 
 /**
  * Register a humanoid-skeleton model.
- * def: { spec | spec(opts) -> spec, clips?: {name: clip}, aliases?: {name: clipName}, setup?(character, opts, spec) }
+ * def: { spec, clips?: {name: clip}, aliases?: {name: clipName}, setup?(character, opts, spec) }
  * clips are merged over the humanoid clip set; setup may add hooks, opacity, phases …
  */
 export function registerCreatureHumanoid(id, def) {
   const clips = def.clips ? { ...HUMANOID, ...def.clips } : null;
   registerModel(id, (opts = {}) => {
-    const base = typeof def.spec === 'function' ? def.spec(opts) : def.spec;
-    const variant = typeof def.spec === 'function' ? (opts.variant ?? opts.phase ?? '') : '';
-    const { spec, cacheKey } = mergeOverrides(base, opts, id + (variant !== '' ? '#' + variant : ''));
+    const { spec, cacheKey } = mergeOverrides(def.spec, opts, id);
     const ch = buildHumanoid(spec, { ...opts, id, cacheKey });
     if (clips) ch.anim.clips = clips;
     if (def.aliases) Object.assign(ch.anim.aliases, def.aliases);

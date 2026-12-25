@@ -131,6 +131,14 @@ function endBossFight(b, R) {
   for (let i = list ? list.length - 1 : -1; i >= 0; i--) if (list[i] !== b.actor) dissolve(list[i]);
 }
 
+/** An escort point may sit on top of a prop (a beacon, a gate post): use the nearest spot Milo can stand on. */
+function reachable(p) {
+  const L = G.level;
+  if (!L?.isWalkable || L.isWalkable(p.x, p.z, 0.6)) return p;
+  const near = L.nearestWalkable?.(p.x, p.z, 8);
+  return near ? { x: near.x, y: near.y ?? p.y, z: near.z } : p;
+}
+
 export const encounterBeats = {
   fight: {
     enter(b, R) {
@@ -254,7 +262,7 @@ export const encounterBeats = {
 
   escort: {
     enter(b, R) {
-      b.pts = (b.def.path ?? []).map((ref) => R.pos(ref, b.path)).filter(Boolean);
+      b.pts = (b.def.path ?? []).map((ref) => R.pos(ref, b.path)).filter(Boolean).map(reachable);
       if (!b.pts.length || !G.halfling) { b.pts = null; b.done = true; return; }
       b.next = 0; b.walk = null; b.calm = ESCORT_CALM; b.hold = ''; b.stuck = 0; b.best = Infinity;
       b.squad = new Squad(R, b.path);

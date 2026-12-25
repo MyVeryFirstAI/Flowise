@@ -119,7 +119,7 @@ export const MINERALS = {
   stalagmites: { mat: 'rock', variants: 3, build: stalagmites, shadow: true, collide: 0.7 },
   icespikes: { mat: 'ice', variants: 3, build: iceSpikes, shadow: true, collide: 0.7 },
   snowdrifts: { mat: 'snow', variants: 2, build: snowdrift, shadow: false, collide: 0 },
-  rubble: { mat: 'stone', variants: 3, build: rubble, shadow: false, collide: 0 },
+  rubble: { mat: 'rock', variants: 3, build: rubble, shadow: false, collide: 0 },
   graves: { mat: 'rock', variants: 3, build: grave, shadow: true, collide: 0.3 },
 };
 

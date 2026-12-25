@@ -412,7 +412,7 @@ export function createInput(canvas) {
     listeners.push(() => target.removeEventListener(type, fn, opts));
   }
 
-  function preventDefault(e) { e.preventDefault(); }
+  function preventDefault(e) { if (e.cancelable) e.preventDefault(); }
 
   function installGestureGuards() {
     // Inline styles only: styles.css belongs to the UI module.

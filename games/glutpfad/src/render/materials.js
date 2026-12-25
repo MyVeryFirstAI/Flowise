@@ -250,11 +250,38 @@ function canvasFrom(size, pixels) {
   return canvas;
 }
 
+// Anisotropic filtering sharpens the ground at grazing angles, but it multiplies the cost of every texture lookup
+// and the ground fills most of the screen: 4 → 1 took a third off the whole frame in the software-GL measurement.
+const ANISOTROPY = { low: 1, medium: 2, high: 4 };
+const bakedTextures = new Set();
+let offQuality = null;
+
+function anisotropyFor(tier) {
+  const max = G.renderer?.three?.capabilities.getMaxAnisotropy() ?? 4;
+  return Math.max(1, Math.min(ANISOTROPY[tier] ?? ANISOTROPY.medium, max));
+}
+
+/** Follow quality changes (subscribed with the first baked texture, so importing this module has no side effects). */
+function watchQuality() {
+  if (offQuality || !G.events) return;
+  offQuality = G.events.on('quality:changed', ({ tier } = {}) => {
+    const level = anisotropyFor(tier);
+    for (const tex of bakedTextures) {
+      if (tex.anisotropy === level) continue;
+      tex.anisotropy = level;
+      tex.needsUpdate = true;
+    }
+  });
+}
+
 function finishTexture(canvas, srgb) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = Math.min(4, G.renderer?.three?.capabilities.getMaxAnisotropy() ?? 4);
+  tex.anisotropy = anisotropyFor(G.renderer?.quality);
+  bakedTextures.add(tex);
+  tex.addEventListener('dispose', () => bakedTextures.delete(tex));
+  watchQuality();
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;

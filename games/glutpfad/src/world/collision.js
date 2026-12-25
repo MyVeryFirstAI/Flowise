@@ -300,7 +300,9 @@ export class CollisionWorld {
           const t = col.seg ? rayCapsule(col, ox, oz, dx, dz, best, hit) : rayCircle(col.x, col.z, col.r, ox, oz, dx, dz, best, hit);
           if (t < 0 || t >= best) continue;
           const y = oy + dy * t;
-          if (y > col.y + col.h || y < col.y - 2) continue;
+          // a long wall follows the ground: measure its height where the ray meets it, not at its centre
+          const base = col.seg && col.len > 4 ? this.terrain.heightAt(ox + dx * t, oz + dz * t) : col.y;
+          if (y > base + col.h || y < base - 2) continue;
           best = t; found = true;
           hit.t = t; hit.nx = hit._nx; hit.nz = hit._nz; hit.collider = col;
         }

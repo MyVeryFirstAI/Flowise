@@ -12,11 +12,11 @@ import { EnvBlend, relayEnv, syncFog } from './sky.js';
  */
 export const QUALITY_TIERS = {
   low: { name: 'low', pixelRatio: 1.0, shadowMap: 1024, shadowEvery: 2, bloom: false, bloomDiv: 4, samples: 0, sharpen: false,
-    grassDensity: 0.35, pointLights: 2, particles: 0.6 },
+    grassDensity: 0.35, pointLights: 1, particles: 0.6 },
   medium: { name: 'medium', pixelRatio: 1.5, shadowMap: 1536, shadowEvery: 1, bloom: true, bloomDiv: 4, samples: 0, sharpen: false,
-    grassDensity: 0.7, pointLights: 3, particles: 1 },
+    grassDensity: 0.7, pointLights: 1, particles: 1 },
   high: { name: 'high', pixelRatio: 2.0, shadowMap: 2048, shadowEvery: 1, bloom: true, bloomDiv: 2, samples: 4, sharpen: true,
-    grassDensity: 1, pointLights: 4, particles: 1 },
+    grassDensity: 1, pointLights: 2, particles: 1 },
 };
 const TIER_ORDER = ['low', 'medium', 'high'];
 

@@ -65,6 +65,7 @@ const FRAG = /* glsl */`
       float width = (1.0 - vUv.y) * (0.5 + 0.5 * smoothstep(0.0, 0.22, vUv.y)) * 0.92;
       float body = clamp((width - abs(x)) / max(width, 0.001), 0.0, 1.0);
       float heat = body * (1.15 - vUv.y * 0.8) + (n - 0.55) * (0.35 + vUv.y * 0.9);
+      heat *= smoothstep(1.0, 0.72, vUv.y) * smoothstep(1.0, 0.62, abs(x));       // nothing may touch the quad border
       heat = clamp(heat, 0.0, 1.0) * smoothstep(0.0, 0.07, vUv.y);
       vec3 edge = tint * vec3(0.85, 0.42, 0.3);
       col = mix(edge, tint, smoothstep(0.12, 0.45, heat));
@@ -89,7 +90,9 @@ const FRAG = /* glsl */`
   }
 `;
 
-const LIGHT_SLOTS = { low: 2, medium: 3, high: 3 };
+// Point lights are the most expensive thing in the lit shaders: with Milo's lantern and the effect pool the mobile
+// tiers stay at the contract's four (low 1 + 1 + 1, medium 1 + 2 + 1).
+const LIGHT_SLOTS = { low: 1, medium: 2, high: 2 };
 const RESELECT_INTERVAL = 0.15;
 
 /**

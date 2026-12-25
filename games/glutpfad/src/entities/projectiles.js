@@ -107,6 +107,10 @@ export function createProjectiles(cfg = {}) {
 
   const light = cfg.light === false ? null : new THREE.PointLight(0xff8a3a, 0, 10, 2);
   if (light) root.add(light);
+  // The travelling light is a luxury of the 'high' tier: on phones every point light costs in all lit shaders.
+  const syncLight = () => { if (light) light.visible = (G.renderer?.quality ?? 'high') === 'high'; };
+  syncLight();
+  const offQuality = G.events?.on?.('quality:changed', syncLight);
 
   const api = { root, spawn, update, clear, dispose, activeCount: 0 };
 
@@ -371,6 +375,7 @@ export function createProjectiles(cfg = {}) {
 
   /** Free GPU resources and detach from the scene. */
   function dispose() {
+    offQuality?.();
     clear();
     for (const kind in kinds) {
       const k = kinds[kind];

@@ -216,7 +216,7 @@ const WOLF_CLIPS = {
     [0.7, wp({ f: 22, h: 8, root: [0, -0.08, 0.5], hips: [10, 0, 0], neck: [20, 0, 0], head: [-4, 0, 0], jaw: [4, 0, 0] }), 'in'],
     [0.84, wp({ f: 10, h: 12, root: [0, -0.05, 0.3], neck: [8, 0, 0] })],
     [1, wp()],
-  ]), { marks: { hit: 0.64, jump: 0.34 } }),
+  ]), { marks: { hit: 0.64, start: 0.32, end: 0.7 } }),
   // swipe: rear and rake with the right paw
   attack3: clipDef(0.85, wkf([
     [0, wp()],
@@ -429,7 +429,7 @@ const CRAWL_CLIPS = {
     [0.7, cp({ root: [0, -0.12, 0.46], body: [8, 0, 0], head: [6, 0, 0], jaw: [0, 0, 0] }, () => [0, 24, -12]), 'in'],
     [0.86, cp({ root: [0, -0.04, 0.24] })],
     [1, cp()],
-  ]), { marks: { hit: 0.66, jump: 0.34 } }),
+  ]), { marks: { hit: 0.66, start: 0.32, end: 0.7 } }),
   // spit: rear up on the hind legs, jaws wide
   special1: clipDef(1.2, CK.keyframes([
     [0, cp()],

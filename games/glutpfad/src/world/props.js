@@ -1,19 +1,20 @@
-// Props of a level: scattered vegetation and rocks (instanced per spatial cell), buildings and structures (merged per
-// cell and material), line props (fences, walls, cliffs) and the interactive objects of the architecture contract.
+// Props of a level: scattered vegetation and rocks (one instanced mesh per model, refilled with what is in range),
+// buildings and structures (merged per cell and material), line props (fences, walls, cliffs) and the interactive
+// objects of the architecture contract.
 import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
 import { TAU, clamp, makeRng } from '../core/util.js';
 import { OBJECT_TYPES, SCATTER_TYPES, SINGLE_PROPS, LINE_PROPS } from '../story/schema.js';
 import { Batcher, placement } from './props/batch.js';
 import { FireSystem } from './props/fire.js';
-import { propMaterial, propUniforms } from './props/mats.js';
+import { propMaterial, propUniforms, FADE_END } from './props/mats.js';
 import { toGeometry } from './props/geo.js';
 import { Parts } from './props/model.js';
 import { biomeLook } from './props/look.js';
 import { TREES, buildTree, buildBush, buildGrass, buildReeds, buildFlowers, buildMushrooms, buildStump, buildLog } from './props/vegetation.js';
 import { MINERALS, buildMineral } from './props/rocks.js';
 import { STRUCTURES } from './props/structures.js';
-import { LINES, buildLine } from './props/lines.js';
+import { LINES, buildLine, lineEnds } from './props/lines.js';
 import { createObject, createPickupObject } from './props/objects.js';
 
 const warn = (msg) => console.warn(`[props] ${msg}`);
@@ -21,14 +22,17 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const GRASS_DENSITY = { low: 0.35, medium: 0.7, high: 1 };
 const CULL_INTERVAL = 0.25;
-/** Distance up to which small plants (grass, flowers, reeds, bushes) are drawn. */
-const NEAR_DISTANCE = 58;
+/** Distance beyond which the moving parts of interactive objects are not drawn (their static parts still are). */
+const OBJECT_DISTANCE = 130;
+/** Distance at which trees switch to their low-detail geometry. */
+const LOD_DISTANCE = 28;
 /** Radius kept free of scatter around single props and objects, by type (default 2.5 m). */
 const KEEP_OUT = { house: 6, barn: 7.5, hut: 4, windmill: 5, watchtower: 3.5, tower: 4.5, ruin_tower: 5, elven_tree: 7, elven_platform: 5.5,
   beacon: 4.5, gate: 6, bridge: 7, moonwell: 3.5, tent: 3.5, market_stall: 3.5, forge: 3.5, statue: 3, dock: 5, boat: 3, ruin_arch: 4, ruin_wall: 4,
   barricade: 4, stairs: 4, throne: 3.5, altar: 3, pickup: 1.2, torch: 1, signpost: 1.2, lantern_post: 1.2, crate: 1.2, barrel: 1.2 };
 
 const _m = new THREE.Matrix4();
+const _s = [1, 1, 1];
 
 /**
  * Build-time and run-time state of the props of one level. Builders in PROP_BUILDERS receive it as `ctx`.
@@ -61,8 +65,10 @@ class PropContext {
     this.geometries = [];
     this.time = 0;
     this._colliderId = 0;
+    this._objectId = 0;
     this._pickupId = 0;
     this._cull = 0;
+    this._dist = { view: 400, mid: FADE_END.mid + 4, near: FADE_END.near + 4, lod: LOD_DISTANCE };
     this._off = null;
     this.disposed = false;
   }
@@ -166,24 +172,29 @@ class PropContext {
   /** Add one tree instance (and its trunk collider when it stands where actors can walk). */
   tree(species, x, z, scale, yaw, rng) {
     const def = TREES[species] ?? TREES.oak, name = TREES[species] ? species : 'oak';
-    const variant = cellVariant(x, z, def.variants, rng);
+    const variant = variantOf(rng, def.variants, 2);
     const key = `tree:${name}:${variant}`;
-    this.batch.model(key, () => buildTree(name, variant, this.look), { mat: 'veg', shadow: true });
+    this.batch.model(key, () => buildTree(name, variant, this.look, false), {
+      mat: 'veg', shadow: true, lod: { key: `${key}:low`, build: () => buildTree(name, variant, this.look, true) },
+    });
     const k = 0.84 + rng() * 0.3;
-    this.batch.addInstance(key, placement(x, this.ground(x, z) - 0.08, z, yaw, scale, _m), [k * (0.95 + rng() * 0.1), k, k * (0.95 + rng() * 0.1)]);
+    _s[0] = _s[2] = scale * (0.92 + rng() * 0.16); _s[1] = scale * (0.9 + rng() * 0.2);      // same model, different build
+    this.batch.addInstance(key, placement(x, this.ground(x, z) - 0.08, z, yaw, _s, _m), [k * (0.95 + rng() * 0.1), k, k * (0.95 + rng() * 0.1)]);
     if (this.level.edgeDistance(x, z) < 2) this.collide({ x, z, r: def.trunkR * scale, h: 6 });
   }
 
-  /** Add one instance of a mineral model (rock, crystal cluster …). */
-  mineral(kind, x, z, scale, yaw, rng, collide = true) {
+  /**
+   * Add one instance of a mineral model (rock, crystal cluster …). `small` things are drawn at mid range only.
+   */
+  mineral(kind, x, z, scale, yaw, rng, small = false) {
     const def = MINERALS[kind];
-    const variant = cellVariant(x, z, def.variants, rng);
-    const key = `${kind}:${variant}`;
-    this.batch.model(key, () => buildMineral(kind, variant, this.look), { mat: def.mat, shadow: def.shadow && scale > 0.9 });
+    const variant = variantOf(rng, def.variants, small ? 2 : 3);
+    const key = `${kind}:${variant}${small ? ':s' : ''}`;
+    this.batch.model(key, () => buildMineral(kind, variant, this.look), small ? { mat: `${def.mat}Mid`, tier: 'mid' } : { mat: def.mat, shadow: def.shadow });
     const k = 0.85 + rng() * 0.3;
     const y = this.ground(x, z);
     this.batch.addInstance(key, placement(x, y, z, yaw, scale, _m), kind === 'crystals' ? null : [k, k, k]);
-    if (collide && def.collide > 0 && def.collide * scale > 0.3 && this.level.edgeDistance(x, z) < 2) this.collide({ x, z, r: def.collide * scale, h: 2 * scale });
+    if (def.collide > 0 && def.collide * scale > 0.3 && this.level.edgeDistance(x, z) < 2) this.collide({ x, z, r: def.collide * scale, h: 2 * scale });
     if (kind === 'crystals') {
       this.fire.add({ kind: 'glow', x, y: y + 0.9 * scale, z, w: 3.6 * scale, color: this.look.crystal, amp: 0.3 });
       this.fire.addLight({ x, y: y + 1.1 * scale, z, color: this.look.crystal, intensity: 16 * scale, dist: 10, flicker: 0.04 });
@@ -192,7 +203,7 @@ class PropContext {
 
   /** Add one instance of a small-plant model. */
   plant(kind, build, variants, x, z, scale, rng, opts) {
-    const variant = cellVariant(x, z, variants, rng);
+    const variant = variantOf(rng, variants, 3);
     const key = `${kind}:${variant}`;
     this.batch.model(key, () => build(variant, this.look), opts);
     const k = 0.82 + rng() * 0.36;
@@ -208,8 +219,13 @@ class PropContext {
     if (this._cull <= 0 && cam) {
       this._cull = CULL_INTERVAL;
       const fog = G.scene?.fog;
-      const view = fog ? (fog.isFogExp2 ? 2.3 / Math.max(fog.density, 1e-4) : (fog.far ?? 400)) : 400;
-      this.batch.cull(cam, clamp(view, 60, 420), NEAR_DISTANCE);
+      this._dist.view = clamp(fog ? (fog.isFogExp2 ? 1.9 / Math.max(fog.density, 1e-4) : (fog.far ?? 400)) : 400, 60, 420);
+      this.batch.cull(cam, this._dist);
+      const reach = Math.min(this._dist.view, OBJECT_DISTANCE);
+      for (const id in this.objects) {
+        const o = this.objects[id], dx = o.x - cam.x, dz = o.z - cam.z;
+        o.group.visible = dx * dx + dz * dz < reach * reach;
+      }
     }
     this.fire.update(dt, G.player?.pos ?? cam);
     const ups = this.updaters;
@@ -239,12 +255,8 @@ function hashString(s) {
   return (h >>> 0) % 100000 + 1;
 }
 
-/** Variant choice that uses at most two variants of a model per cell (fewer draw calls, neighbours still differ). */
-function cellVariant(x, z, variants, rng) {
-  if (variants <= 1) return 0;
-  const base = (Math.floor(x / 48) * 7 + Math.floor(z / 48) * 13) % variants;
-  return (base + (rng() < 0.6 ? 0 : 1)) % variants;
-}
+/** Random variant index. Every distinct model costs a draw call for the whole level, so scatter uses at most `cap`. */
+function variantOf(rng, variants, cap) { return Math.floor(rng() * Math.min(variants, cap)); }
 
 // ---------------------------------------------------------------------------------------------
 // Scatter
@@ -259,7 +271,7 @@ const SCATTER = {
   forest: { area: 26, path: 3.6, clearing: 1.5, slope: 0.95, water: 'no', spacing: 2.6, max: 1400 },
   bushes: { area: 16, path: 2.8, clearing: 0.5, slope: 0.9, water: 'no', spacing: 1.6, max: 700 },
   reeds: { area: 2.6, path: 1.6, clearing: null, slope: 0.6, water: 'wet', spacing: 0.7, max: 1500 },
-  grassfield: { area: 1.5, path: 1.5, clearing: null, slope: 0.75, water: 'no', spacing: 0, max: 2600 },
+  grassfield: { area: 1.7, path: 1.5, clearing: null, slope: 0.75, water: 'no', spacing: 0, max: 2600 },
   flowers: { area: 5, path: 1.5, clearing: null, slope: 0.7, water: 'no', spacing: 0.9, max: 900 },
   mushrooms: { area: 14, path: 1.8, clearing: null, slope: 0.9, water: 'no', spacing: 1.2, max: 400 },
   rocks: { area: 16, path: 2.2, clearing: 0, slope: 1.15, water: 'ok', spacing: 1.2, max: 700 },
@@ -334,41 +346,41 @@ const SCATTER_BUILDERS = {
       ctx.tree(species, x, z, range[0] + rng() * (range[1] - range[0]), rng() * TAU, rng);
       if (species !== 'frostpine' && species !== 'dead' && rng() < 0.3) {      // undergrowth near the trunk
         const a = rng() * TAU, d = 1.4 + rng() * 2.2, bx = x + Math.cos(a) * d, bz = z + Math.sin(a) * d;
-        if (allowed(ctx, SCATTER.bushes, bx, bz, 0)) ctx.plant('bush', buildBush, 3, bx, bz, 0.8 + rng() * 0.7, rng, { mat: 'veg', near: true });
+        if (allowed(ctx, SCATTER.bushes, bx, bz, 0)) ctx.plant('bush', buildBush, 2, bx, bz, 0.8 + rng() * 0.7, rng, { mat: 'vegMid', tier: 'mid' });
       }
     });
   },
-  bushes(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('bush', buildBush, 3, x, z, 0.8 + rng() * 0.8, rng, { mat: 'veg', near: true })); },
+  bushes(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('bush', buildBush, 2, x, z, 0.8 + rng() * 0.8, rng, { mat: 'vegMid', tier: 'mid' })); },
   reeds(ctx, def) {
     scatter(ctx, def, (x, z, rng) => {
       // reeds crowd the waterline: thin them out on dry ground far from water
       if (ctx.level.waterLevel !== null && ctx.level.waterDepthAt(x, z) <= 0 && rng() < 0.55) return;
-      ctx.plant('reeds', buildReeds, 2, x, z, 0.8 + rng() * 0.6, rng, { mat: 'grass', near: true, density: true });
+      ctx.plant('reeds', buildReeds, 2, x, z, 0.8 + rng() * 0.6, rng, { mat: 'grass', tier: 'near', density: true });
     });
   },
-  grassfield(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('grass', buildGrass, 3, x, z, 0.85 + rng() * 0.7, rng, { mat: 'grass', near: true, density: true })); },
-  flowers(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('flowers', buildFlowers, 3, x, z, 0.9 + rng() * 0.5, rng, { mat: 'grass', near: true })); },
+  grassfield(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('grass', buildGrass, 3, x, z, 0.85 + rng() * 0.7, rng, { mat: 'grass', tier: 'near', density: true })); },
+  flowers(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('flowers', buildFlowers, 2, x, z, 0.9 + rng() * 0.5, rng, { mat: 'grass', tier: 'near' })); },
   mushrooms(ctx, def) {
     let n = 0;
     scatter(ctx, def, (x, z, rng) => {
       const s = 0.9 + rng() * 1.1, y = ctx.ground(x, z);
-      ctx.plant('mushrooms', buildMushrooms, 3, x, z, s, rng, { mat: 'veg', near: true });
+      ctx.plant('mushrooms', buildMushrooms, 2, x, z, s, rng, { mat: 'vegMid', tier: 'mid' });
       ctx.fire.add({ kind: 'glow', x, y: y + 0.25 * s, z, w: 1.5 * s, color: ctx.look.shroom, amp: 0.2 });
       if (n++ % 3 === 0) ctx.fire.addLight({ x, y: y + 0.5, z, color: ctx.look.shroom, intensity: 5, dist: 6, flicker: 0.03 });
     });
   },
-  rocks(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('rock', x, z, 0.22 + rng() * rng() * 0.75, rng() * TAU, rng)); },
+  rocks(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('rock', x, z, 0.22 + rng() * rng() * 0.75, rng() * TAU, rng, true)); },
   boulders(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('rock', x, z, 1.2 + rng() * 1.4, rng() * TAU, rng)); },
   crystals(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('crystals', x, z, 0.7 + rng() * 0.8, rng() * TAU, rng)); },
   stalagmites(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('stalagmites', x, z, 0.7 + rng() * 0.8, rng() * TAU, rng)); },
   icespikes(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('icespikes', x, z, 0.7 + rng() * 0.9, rng() * TAU, rng)); },
   snowdrifts(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('snowdrifts', x, z, 0.7 + rng() * 0.9, rng() * TAU, rng)); },
-  rubble(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('rubble', x, z, 0.7 + rng() * 0.7, rng() * TAU, rng)); },
-  deadwood(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('log', buildLog, 3, x, z, 0.8 + rng() * 0.5, rng, { mat: 'veg', shadow: true })); },
+  rubble(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.mineral('rubble', x, z, 0.7 + rng() * 0.7, rng() * TAU, rng, true)); },
+  deadwood(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('log', buildLog, 1, x, z, 0.8 + rng() * 0.5, rng, { mat: 'vegMid', tier: 'mid' })); },
   stumps(ctx, def) {
     scatter(ctx, def, (x, z, rng) => {
       const s = 0.8 + rng() * 0.6;
-      ctx.plant('stump', buildStump, 3, x, z, s, rng, { mat: 'veg' });
+      ctx.plant('stump', buildStump, 1, x, z, s, rng, { mat: 'vegMid', tier: 'mid' });
       if (ctx.level.edgeDistance(x, z) < 2) ctx.collide({ x, z, r: 0.45 * s, h: 0.8 });
     });
   },
@@ -464,8 +476,8 @@ export async function buildProps(level, chapterDef) {
   for (const def of defs) {
     if (SCATTER_TYPES.includes(def.type)) continue;
     if (LINE_PROPS.includes(def.type)) {
-      const a = level.pos(def.from), b = level.pos(def.to);
-      ctx.keepOutLine(a.x, a.z, b.x, b.z, (LINES[def.type]?.keep ?? 1.5));
+      const ends = lineEnds(level, def);
+      if (ends) ctx.keepOutLine(ends.a.x, ends.a.z, ends.b.x, ends.b.z, LINES[def.type]?.keep ?? 1.5);
     } else {
       const p = level.pos(def.at);
       ctx.keepOut(p.x, p.z, (KEEP_OUT[def.type] ?? 2.5) * (def.scale ?? 1));

@@ -24,7 +24,12 @@ export class Parts {
    */
   m(mat) {
     let g = this.geos.get(mat);
-    if (!g) { g = new Geo(this.seed * 31 + this.geos.size * 7 + 3); g.vary(0.07); this.geos.set(mat, g); }
+    if (!g) {
+      g = new Geo(this.seed * 31 + this.geos.size * 7 + 3);
+      g.vary(0.07);
+      if (mat === 'stone') g.uvS = 0.3;        // large ashlar blocks: reads as masonry from afar instead of a fine checker
+      this.geos.set(mat, g);
+    }
     return g;
   }
 

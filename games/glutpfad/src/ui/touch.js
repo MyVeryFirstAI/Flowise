@@ -491,7 +491,7 @@ export function createTouchControls(root, opts = {}) {
     if (stick.pointer !== null) endStick();
   }
 
-  function preventDefault(e) { e.preventDefault(); }
+  function preventDefault(e) { if (e.cancelable) e.preventDefault(); }
 
   layer.addEventListener('pointerdown', onPointerDown);
   layer.addEventListener('pointermove', onPointerMove);

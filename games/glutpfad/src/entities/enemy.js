@@ -6,8 +6,9 @@
 // when to start which attack.
 import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
-import { clamp, clamp01, damp, dampAngle, yawOf } from '../core/util.js';
+import { angleDiff, clamp, clamp01, damp, dampAngle, yawOf } from '../core/util.js';
 import { Actor } from './actor.js';
+import { hasModel } from './characters.js';
 import { ENEMY_TYPES, ELITE, scaleStats, difficultyOf } from './enemyTypes.js';
 
 const FAR_DIST = 45;              // beyond this distance to the player an enemy only thinks at ~5 Hz
@@ -135,6 +136,53 @@ function releaseToken(e) {
 
 const releaseStep = (e) => releaseToken(e);
 
+// ───────────────────────────────────────────── announced danger ─────────────────────────────────────────────
+
+const MAX_THREATS = 32;
+const threats = [];             // pooled {left, shape, x, z, r, yaw, arc, width, length}
+
+/**
+ * Remember a ground area an enemy has announced (the telegraph of a pending area attack) for `dur` seconds.
+ * Milo reads these to get out of the way.
+ */
+export function noteThreat(shape, x, z, r, yaw, arc, width, length, dur) {
+  let t = null;
+  for (let i = 0; i < threats.length; i++) if (threats[i].left <= 0) { t = threats[i]; break; }
+  if (!t) {
+    if (threats.length < MAX_THREATS) { t = { left: 0 }; threats.push(t); }
+    else { t = threats[0]; for (let i = 1; i < threats.length; i++) if (threats[i].left < t.left) t = threats[i]; }
+  }
+  t.left = dur; t.shape = shape; t.x = x; t.z = z; t.r = r; t.yaw = yaw; t.arc = arc; t.width = width; t.length = length;
+}
+
+/** Let the announced areas run out (called once per frame by Milo, their only reader). */
+export function ageThreats(dt) {
+  for (let i = 0; i < threats.length; i++) if (threats[i].left > 0) threats[i].left -= dt;
+}
+
+/**
+ * The announced area that covers a point, if any.
+ * @param {number} x @param {number} z @param {number} [pad=0] extra margin in metres
+ * @returns {{shape:string, x:number, z:number, r:number, yaw:number, width:number, length:number, left:number}|null}
+ */
+export function threatAt(x, z, pad = 0) {
+  for (let i = 0; i < threats.length; i++) {
+    const t = threats[i];
+    if (t.left <= 0) continue;
+    const dx = x - t.x, dz = z - t.z;
+    if (t.shape === 'line') {
+      const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
+      const along = dx * fx + dz * fz;
+      if (along >= -pad && along <= t.length + pad && Math.abs(dx * fz - dz * fx) <= t.width * 0.5 + pad) return t;
+      continue;
+    }
+    const d = Math.hypot(dx, dz);
+    if (d > t.r + pad) continue;
+    if (t.shape !== 'cone' || d < 0.5 || Math.abs(angleDiff(t.yaw, yawOf(dx, dz))) <= t.arc * 0.5 + 0.2) return t;
+  }
+  return null;
+}
+
 // ───────────────────────────────────────────── attack helpers ─────────────────────────────────────────────
 
 /** Aim the running action at its target: fills a.tx/tz, a.yaw and a.dir. `lead` (s) predicts the target's movement. */
@@ -148,11 +196,15 @@ export function aimAct(e, a, lead = 0) {
   if (d > 1e-3) { a.dir.x = dx / d; a.dir.z = dz / d; a.yaw = yawOf(dx, dz); } else { a.dir.x = Math.sin(e.yaw); a.dir.z = Math.cos(e.yaw); a.yaw = e.yaw; }
 }
 
-/** Ground warning without damage; cancelled automatically when the action is interrupted. */
-export function addTelegraph(a, shape, x, z, yaw, dur, r, width, length, color, arc) {
+/**
+ * Ground warning without damage; cancelled automatically when the action is interrupted. `quiet` keeps it out of
+ * the announced areas Milo runs from (markers that show where it is safe).
+ */
+export function addTelegraph(a, shape, x, z, yaw, dur, r, width, length, color, arc, quiet = false) {
   const o = teleOpts;
   o.shape = shape; o.x = x; o.z = z; o.yaw = yaw; o.dur = dur; o.r = r; o.width = width; o.length = length; o.arc = arc ?? 1;
   o.color = color ?? TELE_COLOR;
+  if (!quiet) noteThreat(shape, x, z, r, yaw, o.arc, width, length, dur);
   const h = G.fx?.telegraph?.(o);
   if (h) a.handles.push(h);
 }
@@ -167,6 +219,7 @@ export function addAoe(e, a, spec, shape, x, z, r, delay, yaw = 0, arc = 1, widt
   o.damage = e.stats.atk * (spec.damage ?? 1); o.kind = spec.dmgKind ?? 'phys'; o.faction = e.faction; o.source = e;
   o.knockback = spec.knockback ?? 4; o.stagger = spec.stagger ?? 20; o.status = e.statusSpec(spec.status);
   o.telegraph = delay > 0; o.color = spec.color;
+  if (delay > 0) noteThreat(shape, x, z, r, yaw, arc, width, length, delay);
   const h = G.combat?.aoe(o);
   if (h && delay > 0) a.handles.push(h);
 }
@@ -271,7 +324,7 @@ export function relocate(e, target, mode, dist) {
 
 /** Spawn a reinforcement next to its summoner (no rewards, hunts at once). @returns {object|null} */
 export function spawnAdd(e, typeId, x, z) {
-  const opts = { level: e.level, aggro: 'hunt', group: e.group, yaw: e.yaw };
+  const opts = { level: e.level, aggro: 'hunt', group: e.pack, yaw: e.yaw };
   let add = null;
   if (G.game?.spawnEnemy) add = G.game.spawnEnemy(typeId, x, z, opts);
   else { add = createEnemy(typeId, x, z, opts); G.game?.addActor?.(add); }
@@ -311,19 +364,24 @@ function trackTick(e, a, dt) {
 function dashKind(mode) {
   return (def) => {
     const wind = def.windup ?? 0.6, dash = def.dash ?? 7, speed = def.speed ?? 14, width = def.width ?? 1.6;
-    const run = dash / speed, recover = def.recover ?? 0.8;
+    const run = dash / speed, recover = def.recover ?? 0.8, clip = def.clip ?? (mode === 'lunge' ? 'pounce' : mode === 'dive' ? 'dive' : 'attack1');
     const steps = [
       { t: 0, fn(e, a) {
         e.yaw = a.yaw;
         a.len = mode === 'charge' ? dash : mode === 'dive' ? Math.max(dash, a.dist + 3) : clamp(a.dist + 1.2, 3, dash);
         addTelegraph(a, 'line', e.pos.x, e.pos.z, a.yaw, wind, a.len, width, a.len + e.radius, def.color);
-        e.playLoop(def.windClip ?? (mode === 'dive' ? 'idle' : 'crouch'));
+        // A clip with a 'start' mark holds its own wind-up; otherwise a wind-up pose, then the strike clip.
+        a.flag = !def.runClip && e.playWind(clip, wind);
+        if (!a.flag) { if (mode === 'charge') e.playFit(def.windClip ?? 'taunt', wind); else e.playLoop(def.windClip ?? (mode === 'dive' ? 'idle' : 'crouch')); }
         e.voice();
       } },
       { t: wind, fn(e, a) {
         a.left = a.len; a.v = e.yOffset;
         if (def.armor !== false) e.superArmor = true;
-        e.playFit(def.clip ?? 'attack1', Math.max(0.2, (a.len / speed) * 0.8));
+        const time = Math.max(0.2, a.len / speed);
+        if (def.runClip) e.playLoop(def.runClip);
+        else if (a.flag) e.launchClip(clip, time);
+        else e.playFit(clip, time * 0.8);
         e.sfx(def.sfx ?? 'swing_heavy');
       } },
       { t: wind + run + Math.min(recover, 0.4), fn: releaseStep },
@@ -335,7 +393,7 @@ function dashKind(mode) {
       if (e.canMove) e.moveBy(a.dir.x * step, a.dir.z * step);
       a.left -= step;
       const k = 1 - a.left / a.len;
-      if (mode === 'dive') e.yOffset = Math.max(0.25, a.v * (1 - Math.sin(k * Math.PI)));
+      if (mode === 'dive') e.yOffset = Math.max(Math.min(0.25, a.v), a.v * (1 - Math.sin(k * Math.PI)));
       else if (mode === 'lunge') e.yOffset = Math.sin(k * Math.PI) * (def.hop ?? 0.45);
       const actors = G.actors, combat = G.combat;
       for (let i = 0; i < actors.length; i++) {
@@ -474,6 +532,7 @@ export const ATTACK_KINDS = {
       { t: 0, fn(e, a) {
         e.superArmor = true;
         addTelegraph(a, 'circle', e.pos.x, e.pos.z, 0, wind, r, 1, r, def.color);
+        e.playFit(def.clip ?? 'explode', wind);
         e.sfx('ghost_wail');
       } },
       { t: wind, fn(e, a) {
@@ -598,7 +657,8 @@ export function compileAttack(def) {
 const VANISH = { id: 'vanish', kind: 'blink', windup: 0.3, dist: 9, recover: 0.2 };
 const ARCHER_PREF = [9, 14];
 
-function flipSide(b, dt) {
+/** Now and then reverse the direction an enemy circles in. */
+export function flipSide(b, dt) {
   if ((b.flip -= dt) > 0) return;
   b.flip = 2 + Math.random() * 2.5;
   if (Math.random() < 0.4) b.dir = -b.dir;
@@ -700,8 +760,8 @@ export const BRAINS = {
       e.orbit(t, t.radius + 5, b.dir, 0.35);
       return;
     }
-    e.hoverNow = e.def.hover;
-    if (e.yOffset > e.def.hover * 0.7 && e.engage('melee') && e.tryAttack(d, COMBAT)) return;
+    e.hoverNow = e.hoverBase;
+    if (e.yOffset > e.hoverBase * 0.7 && e.engage('melee') && e.tryAttack(d, COMBAT)) return;
     flipSide(b, dt);
     e.orbit(t, t.radius + (e.def.pref ?? 7), b.dir, 0.8);
   },
@@ -754,10 +814,13 @@ export class Enemy extends Actor {
     const diffId = G.profile?.difficulty;
     const st = scaleStats(def, level, elite, diffId);
     const scale = (def.scale ?? 1) * (elite ? ELITE.scale : 1);
+    const model = def.model ?? def.id;
+    // A registered creature model knows its own footprint; the numbers of the type are the fallback.
+    const ownDims = hasModel(model);
     super({
       typeId: def.id, name: def.name, faction: 'enemy', isBoss: !!def.boss, x, z, yaw: o.yaw, level,
-      model: def.model ?? def.id, visualOpts: scale !== 1 ? { scale } : undefined,
-      radius: def.radius * scale, height: def.height * scale,
+      model, visualOpts: scale !== 1 ? { scale } : undefined,
+      radius: ownDims ? undefined : def.radius * scale, height: ownDims ? undefined : def.height * scale,
       hp: st.hp, stamina: def.guard?.stamina ?? 0,
       stats: { atk: st.atk, def: st.def, speed: def.speed, poise: st.poise },
       resist: def.resist, statusImmune: def.statusImmune, hitSfx: def.hitSfx, knockResist: def.knockResist,
@@ -769,7 +832,8 @@ export class Enemy extends Actor {
     /** Experience this enemy is worth (before the level factors of the progression module). */
     this.xp = st.xp;
     this.noReward = false;
-    this.group = o.group ?? null;
+    /** Pack id (opts.group): packmates wake each other however far apart they stand. */
+    this.pack = o.group ?? null;
     /** 'idle' (unaware), 'alert' (expecting trouble: wider senses) or 'hunt'. */
     this.aggro = o.aggro ?? 'idle';
     this.home = { x, z };
@@ -788,7 +852,8 @@ export class Enemy extends Actor {
     /** Running action (attack timeline) or null. */
     this.act = null;
     this._act = { def: null, tl: null, i: 0, t: 0, target: null, tx: 0, tz: 0, sx: 0, sz: 0, yaw: 0, dist: 0, dir: { x: 0, z: 1 },
-      handles: [], hits: [], n: 0, v: 0, left: 0, len: 0, flag: false, track: 0, stepV: 0, stepUntil: 0, reach: 2 };
+      handles: [], hits: [], n: 0, v: 0, left: 0, len: 0, flag: false, track: 0, stepV: 0, stepUntil: 0, reach: 2,
+      ox: 0, oz: 0, acc: 0, mark: 0, pts: null };
     this.tokenList = null; this.tokenT = 0;
     this.minions = [];
 
@@ -803,10 +868,14 @@ export class Enemy extends Actor {
     this.senseT = Math.random() * 0.3; this.alertT = 0; this.pauseT = 0; this.pauseLook = null;
     this.grudge = null; this.grudgeT = 0;
     this.guardRestT = 0; this._guardBreak = false; this.broken = false;
-    this.hoverNow = def.hover ?? 0;
+    /** Flying height above the ground the brain asks for; the lift already built into the model's pose is subtracted. */
+    this.hoverBase = Math.max(0, (def.hover ?? 0) - (this.visual?.hover ?? 0));
+    this.hoverNow = this.hoverBase;
     this.yOffset = this.hoverNow;
     this.opacity = 1; this.opTarget = 1; this.opRate = 0;
     this._acc = 0; this._dt = 0; this._clip = null; this._age = Math.random() * 10;
+    /** While true the locomotion clips leave the current pose alone (kneeling, exposed bosses). */
+    this.holdPose = false;
     this._statusCache = new Map();
 
     const g = def.guard;
@@ -918,7 +987,7 @@ export class Enemy extends Actor {
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o === this || !o.alive || o.aggro === 'hunt' || typeof o.alertTo !== 'function') continue;
-      if ((this.group && o.group === this.group) || this.distanceTo(o) < PACK_ALERT_RADIUS) o.alertTo(who, false);
+      if ((this.pack && o.pack === this.pack) || this.distanceTo(o) < PACK_ALERT_RADIUS) o.alertTo(who, false);
     }
   }
 
@@ -1046,7 +1115,7 @@ export class Enemy extends Actor {
     if (slot && !this.isBoss && !acquireToken(this, target, slot)) return false;
     const a = this._act;
     a.def = def; a.tl = tl; a.i = 0; a.t = 0; a.target = target;
-    a.handles.length = 0; a.hits.length = 0; a.n = 0; a.left = 0; a.flag = false; a.track = 0; a.stepUntil = 0;
+    a.handles.length = 0; a.hits.length = 0; a.n = 0; a.left = 0; a.flag = false; a.track = 0; a.stepUntil = 0; a.acc = 0;
     aimAct(this, a);
     this.act = a;
     if (index >= 0) { this.cd[index] = (def.cooldown ?? 0) + tl.dur; this.lastAttack = index; }
@@ -1172,7 +1241,7 @@ export class Enemy extends Actor {
   _hover(dt) {
     if (!this.def.hover || this.act) return;
     const grounded = this.staggerT > 0 || this.statuses.stunned;
-    const want = grounded ? 0.15 : this.hoverNow + Math.sin(this._age * 2.1) * 0.12;
+    const want = grounded ? Math.min(0.15, this.hoverNow) : Math.max(0, this.hoverNow + Math.sin(this._age * 2.1) * 0.12);
     this.yOffset = damp(this.yOffset, want, grounded ? 7 : 3, dt);
   }
 
@@ -1211,6 +1280,25 @@ export class Enemy extends Actor {
     this._clip = null;
   }
 
+  /**
+   * Start a clip that carries its own wind-up (a 'start' mark where the leap leaves the ground), stretched so the
+   * mark lands after `wind` seconds. @returns {boolean} false when the clip has no such mark (nothing is played)
+   */
+  playWind(clip, wind) {
+    const start = this.anim?.mark?.(clip, 'start', 0) ?? 0;
+    if (!(start > 0.05)) return false;
+    this.playFit(clip, wind, 'start');
+    return true;
+  }
+
+  /** Second half of playWind: retime the running clip so its 'hit' mark lands `time` seconds from now. */
+  launchClip(clip, time) {
+    const anim = this.anim;
+    if (!anim) return;
+    const span = anim.mark(clip, 'hit', 1) - anim.mark(clip, 'start', 0);
+    anim.speed = clamp(anim.duration(clip) * Math.max(0.05, span) / Math.max(0.1, time), 0.3, 5);
+  }
+
   /** Looping clip (wind-up poses). */
   playLoop(clip) {
     this.anim?.play(clip, { fade: 0.12, loop: true });
@@ -1244,7 +1332,7 @@ export class Enemy extends Actor {
 
   _animate() {
     const anim = this.anim;
-    if (!anim || this.act || this.staggerT > 0) return;
+    if (!anim || this.act || this.staggerT > 0 || this.holdPose) return;
     const speed = Math.hypot(this.vx, this.vz);
     const s01 = clamp01(speed / Math.max(0.1, this.base.speed));
     anim.setMoveBlend?.(s01, speed);

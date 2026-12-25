@@ -95,6 +95,8 @@ export class Geo {
     this.wind0 = 0; this.wind1 = 0;
     /** emissive share (0..1) of following primitives */
     this.glow = 0;
+    /** low-detail mode: round primitives use fewer segments (same shapes and colours, for distant LODs) */
+    this.low = false;
     this._hasWind = false; this._hasGlow = false;
   }
 
@@ -244,7 +246,9 @@ export class Geo {
    */
   cyl(r0, r1, h, seg = 8, o = NONE) {
     this._begin();
+    if (this.low) seg = Math.max(4, Math.ceil(seg * 0.6));
     const x = o.x ?? 0, y = o.y ?? 0, z = o.z ?? 0, jag = o.jag ?? 0, drop = o.drop ?? 0;
+    const jrng = jag || drop ? makeRng(Math.floor(this.rng() * 1e9) + 1) : null;      // own stream: detail must not shift colours
     const slope = (r0 - r1) / (h || 1);
     const rep = Math.max(1, Math.round(TAU * Math.max(r0, r1) * this.uvS));
     const base = this.count;
@@ -253,7 +257,7 @@ export class Geo {
       const a = (s / seg) * TAU, cs = Math.cos(a), sn = Math.sin(a);
       let jr = 1, dr = 0;
       if (jag || drop) {
-        if (s === seg) { jr = j0; dr = d0; } else { jr = 1 + (this.rng() - 0.5) * 2 * jag; dr = this.rng() * drop; if (s === 0) { j0 = jr; d0 = dr; } }
+        if (s === seg) { jr = j0; dr = d0; } else { jr = 1 + (jrng() - 0.5) * 2 * jag; dr = jrng() * drop; if (s === 0) { j0 = jr; d0 = dr; } }
       }
       const u = (s / seg) * rep;
       this._vert(x + cs * r0 * jr, y - dr, z + sn * r0 * jr, cs, slope, sn, u, y * this.uvS, 0);
@@ -324,6 +328,7 @@ export class Geo {
    */
   tube(pts, seg = 6, o = NONE) {
     this._begin();
+    if (this.low) seg = Math.max(3, Math.ceil(seg * 0.6));
     const n = pts.length;
     if (n < 2) return this;
     const base = this.count, uRep = o.uRep ?? 1, vS = o.vScale ?? this.uvS;
@@ -338,7 +343,7 @@ export class Geo {
       nx -= tx * d; ny -= ty * d; nz -= tz * d;
       const nl = Math.hypot(nx, ny, nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
-      const bx = ty * nz - tz * ny, by = tz * nx - tx * nz, bz = tx * ny - ty * nx;
+      const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;      // n × t: ring runs like cyl()
       if (k > 0) len += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]);
       const t = k / (n - 1);
       for (let s = 0; s <= seg; s++) {
@@ -372,7 +377,7 @@ export class Geo {
    */
   blob(rx, ry, rz, detail = 1, o = NONE) {
     this._begin();
-    const ico = icosphere(detail);
+    const ico = icosphere(this.low ? Math.max(0, detail - 1) : detail);
     const x = o.x ?? 0, y = o.y ?? 0, z = o.z ?? 0, amp = o.amp ?? 0.18, freq = o.freq ?? 1.3, seed = o.seed ?? 0;
     const floor = o.floor ?? -Infinity;
     const n = ico.pos.length / 3;

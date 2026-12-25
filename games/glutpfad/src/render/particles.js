@@ -309,8 +309,9 @@ void main() {
   float front = filled * (1.0 - smoothstep(0.0, 0.3, fill));
   float a = inside * (0.13 + 0.33 * filled + 0.3 * front) + rim * 0.7;
   vec3 col = uColor * (1.0 + front * 0.9 + rim * 0.7);
-  col = mix(col, vec3(1.0, 0.94, 0.82) * 2.4, uFlash * 0.75);
-  a = mix(min(a, 1.0), inside, uFlash * 0.85);
+  // the strike flash keeps the telegraph's hue and stays translucent (a solid white slab hides the fight)
+  col = mix(col, uColor * 1.5 + vec3(1.0, 0.9, 0.75) * 0.55, uFlash * 0.7);
+  a = mix(min(a, 1.0), inside * 0.55, uFlash * 0.85);
   gl_FragColor = vec4(mix(col, uFogColor, vFog), a * uOpacity);
 }`;
 

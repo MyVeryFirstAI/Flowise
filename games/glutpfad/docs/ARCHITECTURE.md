@@ -82,7 +82,10 @@ Guard optional systems: `G.audio?.playSfx(...)`, `G.fx?.burst(...)`, `G.ui?.toas
 - Time in seconds. `update(dt)` everywhere, dt already clamped (≤ 0.05) and multiplied by `G.timeScale`.
 - Factions: `'hero'` (player, Milo, allied NPCs), `'enemy'`, `'neutral'`.
 - No per-frame allocations in hot paths (reuse vectors). Pool particles/projectiles.
-- Mobile budget: ≤ 150 draw calls, ≤ 350k triangles on screen, ≤ 4 dynamic point lights + 1 shadow-casting sun.
+- Mobile budget: ≤ 150 draw calls, ≤ 350k triangles on screen, ≤ 4 dynamic point lights + 1 shadow-casting sun
+  (+ 1 shadowless fill light owned by the sky, see §7), `update()` ≤ 4 ms. Check with `node tools/perf.mjs`.
+  Point lights per tier: Milo's lantern 1 · fire pool (props) low 1 / medium 2 / high 2 · effect pool (`G.fx.light`)
+  low 1 / medium 1 / high 2 · the travelling projectile light exists on `high` only → 3 / 4 / 6.
   Use `InstancedMesh` for vegetation/rocks, merge static geometry, share materials.
 - Texts shown to the player are German with real umlauts (ä ö ü ß).
 
@@ -168,7 +171,11 @@ G.cam.cinematic({from:[x,y,z], lookAt:[x,y,z], to?:[x,y,z], lookAtTo?:[x,y,z], d
 G.cam.endCinematic()  G.cam.forward(out) // flat forward dir of camera
 ```
 Follow distance ~4.6 m, shoulder offset, collision via `G.level.raycast`, terrain clearance, gentle auto-centre while
-moving on touch, soft framing of the lock-on target.
+moving on touch, soft framing of the lock-on target (only the point looked at shifts toward the target; the boom stays
+anchored to the hero so the hero never leaves the frame). Gently rising ground behind the hero lifts the camera
+instead of shortening the boom; when a wall squeezes the boom below 0.8 m the followed actor's `group` is hidden
+until the camera is free again (`cam.distance` tells the current boom length). `snapBehind()` (spawn, checkpoint,
+teleport) turns to the nearest view direction with a free boom when the place straight behind the hero is blocked.
 
 ## 7. Rendering (render/* → `G.renderer`, `G.sky`, `G.weather`, `G.fx`)
 
@@ -190,10 +197,16 @@ G.fx.floatText is NOT here (damage numbers are UI).
   fogColor, fogDensity, skyTop, skyHorizon, stars:0..1, moon:bool, exposure, grade:{tint:[r,g,b], contrast, saturation, vignette},
   weather: WEATHER id, weatherIntensity, wind:0..1 }
 ```
+Readability floor: the sky owns a shadowless directional **fill light** (`G.sky.fill`) that shines from above the
+camera's shoulder. Its strength is what the environment lacks to a fixed ground illuminance (≈ 0.1 in `dusk`,
+≈ 0.26 in `twilight`/`night`, 0.42 in `cave`), so the ground, the heroes and the enemies stay readable in every preset.
+Chapter authors do not need to brighten dark presets by hand.
+
 Materials: `materials.js` exports shared procedural textures/materials: `getMaterial(name)` for
 `'bark' 'leaf' 'pine' 'rock' 'stone_wall' 'wood' 'thatch' 'metal' 'dark_metal' 'cloth' 'leather' 'skin' 'snow' 'ice'
 'moss' 'crystal' 'ember' 'water'` and `groundTextures(biome)` for terrain. Quality tiers decide shadow map size,
-pixel ratio cap, bloom on/off, grass density.
+pixel ratio cap, bloom on/off, grass density, the point-light pools (§2) and the anisotropy of the baked textures
+(low 1 / medium 2 / high 4 — the ground fills most of the screen, so this is the biggest single fill-rate lever).
 
 ## 8. World (world/* → `G.level`)
 
@@ -398,6 +411,12 @@ __glut.god(bool)  __glut.killAll()  __glut.teleport(x,z|poi)  __glut.completeBea
 ```
 `autopilot`: bot that walks to the objective marker, fights nearest enemies, interacts, revives Milo — used to
 prove every chapter can be finished. URL params: `?debug=1&class=elf&chapter=3&quality=low&autopilot=1&mute=1`.
+`__glut.settle()` steps (without rendering) through title card, cutscenes and dialogue boxes until the hero can act.
+
+Test tools (each starts its own server): `tools/smoke.mjs` (boot + 20 s per class), `tools/autoplay.mjs` (bot plays a
+chapter), `tools/dev-core-flow.mjs [--mobile]` (whole flow through the real UI and input devices), `tools/shot.mjs`
+(screenshots), `tools/perf.mjs` (update/render time, draw calls, triangles, lights, DOM writes against the §2 budget),
+`tools/validate.mjs` (chapter data).
 
 Headless Chromium in this environment renders WebGL through SwiftShader (slow): use small viewports (≤ 960×540) and
 `quality=low` for logic tests. Playwright is pre-installed: `import { chromium } from 'playwright'` works from anywhere,

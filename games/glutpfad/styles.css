@@ -335,6 +335,8 @@ html, body {
 
 /* toasts, banner, level-up (visible in every game state) */
 .gp-toasts { position: absolute; left: calc(var(--sl) + 0.9em); top: calc(var(--st) + 8.4em); display: flex; flex-direction: column; align-items: flex-start; gap: 0.35em; max-width: 46vw; }
+/* left-handed touch layout: the action cluster owns the left edge, so notices move to the right */
+.gp-ui.is-touch.is-lefty .gp-toasts { left: auto; right: calc(var(--sr) + 0.9em); align-items: flex-end; }
 .gp-toast {
   display: none; align-items: center; gap: 0.5em; padding: 0.3em 0.9em 0.3em 0.5em;
   background: linear-gradient(90deg, rgba(12, 10, 9, 0.88), rgba(12, 10, 9, 0.6)); border-left: 2px solid var(--gp-gold);

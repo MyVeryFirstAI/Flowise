@@ -1,7 +1,7 @@
 // Village, camp and mine structures. Every builder fills a Parts object in local space: origin on the ground,
 // +Z is the front. Foundations reach below the ground so that props sit well on sloping terrain.
 import { TAU } from '../../core/util.js';
-import { mixColor } from './geo.js';
+import { Geo, mixColor } from './geo.js';
 import { C } from './look.js';
 
 const dk = (c, k = 0.4) => mixColor(c, 0x000000, k);
@@ -218,7 +218,7 @@ function windmill(P, rng, variant, look) {
   wd.color(C.timberDark, C.timber);
   wd.at(0, 8.6, 1.6, 0, Math.PI / 2); wd.cyl(0.2, 0.16, 1.5, 6, { base: true }); wd.end();        // axle
   // sails: built around the origin in the XY plane, spun about Z
-  const sails = new (wd.constructor)(P.seed + 5);
+  const sails = new Geo(P.seed + 5);
   sails.vary(0.08);
   for (let k = 0; k < 4; k++) {
     sails.at(0, 0, 0, 0, 0, (k / 4) * TAU);
@@ -344,9 +344,6 @@ function banner(P, rng, variant) {
   }
   // emblem: a ring with a flame tongue (the old sign of the watch fires)
   cl.wind(0.4, 0.3).color(dk(emblem, 0.2), emblem);
-  cl.at(0, 3.45, z + 0.012, 0, Math.PI / 2);
-  cl.cyl(0.36, 0.36, 0.004, 14, { cap: false, base: false });
-  cl.end();
   for (let k = 0; k < 12; k++) {
     const a0 = (k / 12) * TAU, a1 = ((k + 1) / 12) * TAU;
     cl.quad([Math.cos(a0) * 0.26, 3.45 + Math.sin(a0) * 0.26, z + 0.012], [Math.cos(a1) * 0.26, 3.45 + Math.sin(a1) * 0.26, z + 0.012],

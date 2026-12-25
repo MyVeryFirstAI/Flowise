@@ -8,8 +8,12 @@ export const propUniforms = {
   uTime: { value: 0 },
   uWind: { value: 0.6 },                              // global wind strength 0..1.5
   uWindDir: { value: new THREE.Vector2(0.8, 0.6) },   // world XZ direction (normalised)
-  uGrassFade: { value: new THREE.Vector3(34, 52, 10) },   // fade start, fade end, per-patch random spread (metres)
+  uFadeNear: { value: new THREE.Vector3(26, 40, 8) },    // fade start, fade end, per-instance random spread (metres)
+  uFadeMid: { value: new THREE.Vector3(64, 82, 8) },
 };
+
+/** Distance beyond which instances of the 'near' / 'mid' fading materials are fully gone. */
+export const FADE_END = { near: 40, mid: 82 };
 
 /**
  * key → definition. base: shared material to clone · boost: colour multiplier (leaves headroom so vertex colours can
@@ -17,8 +21,10 @@ export const propUniforms = {
  */
 const DEFS = {
   veg: { base: 'leaf', boost: 1, wind: 'tree', glow: 1.5 },
-  grass: { base: 'leaf', boost: 1, wind: 'grass' },
+  vegMid: { base: 'leaf', boost: 1, wind: 'tree', glow: 1.5, fade: 'uFadeMid' },
+  grass: { lambert: true, wind: 'grass', fade: 'uFadeNear' },
   rock: { base: 'rock', boost: 1.9 },
+  rockMid: { base: 'rock', boost: 1.9, fade: 'uFadeMid' },
   stone: { base: 'stone_wall', boost: 1.7, glow: 3 },
   wood: { base: 'wood', boost: 1.7 },
   thatch: { base: 'thatch', boost: 1.5 },
@@ -29,18 +35,25 @@ const DEFS = {
   ice: { base: 'ice', boost: 1 },
   crystal: { base: 'crystal', boost: 1, glow: 2.6, noEmissive: true },
   ember: { base: 'ember', shared: true },
+  item: { plain: true, glow: 2.6 },
   glow: { basic: true, boost: 2.4 },
 };
-
-/** Material keys understood by propMaterial(). */
-export const PROP_MATERIALS = Object.keys(DEFS);
 
 const WIND_PARS = /* glsl */`
   uniform float uTime;
   uniform float uWind;
   uniform vec2 uWindDir;
-  uniform vec3 uGrassFade;
   attribute float aWind;
+`;
+
+/** Shrinks instances to nothing between two distances, each with its own random offset, so nothing pops. */
+const fadeChunk = (uniform) => /* glsl */`
+  #ifdef USE_INSTANCING
+    vec3 fOrg = vec3(modelMatrix * vec4(vec3(instanceMatrix[3]), 1.0));
+    float fDist = distance(cameraPosition.xz, fOrg.xz);
+    float fRand = fract(sin(dot(fOrg.xz, vec2(12.9898, 78.233))) * 43758.5453);
+    transformed *= 1.0 - smoothstep(${uniform}.x, ${uniform}.y, fDist + fRand * ${uniform}.z);
+  #endif
 `;
 
 /** Shared prologue: instance origin, wind direction in local space, phase. */
@@ -69,11 +82,6 @@ const WIND_BODY = {
     float wSway = sin(uTime * 1.6 + wPh + position.x * 0.9) + 0.5 * sin(uTime * 3.1 + wPh * 1.3 + position.z * 1.1);
     transformed.xz += wLoc * (0.1 + wSway * 0.12) * wAmt;
     transformed.y -= abs(wSway) * 0.03 * wAmt;
-    #ifdef USE_INSTANCING
-      float gDist = distance(cameraPosition.xz, wOrg.xz);
-      float gRand = fract(sin(dot(wOrg.xz, vec2(12.9898, 78.233))) * 43758.5453);
-      transformed *= 1.0 - smoothstep(uGrassFade.x, uGrassFade.y, gDist + gRand * uGrassFade.z);
-    #endif
   `,
   cloth: /* glsl */`
     float wWave = sin(uTime * 2.6 + position.y * 2.4 + position.x * 1.3 + position.z * 1.3)
@@ -87,10 +95,12 @@ function inject(mat, key, def) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, propUniforms, { uGlowK: glowK });
     let vs = shader.vertexShader, fs = shader.fragmentShader;
-    const vPars = (def.wind ? WIND_PARS : '') + (def.glow ? 'attribute float aGlow;\nvarying float vGlow;\n' : '');
+    const vPars = (def.wind ? WIND_PARS : '') + (def.fade ? `uniform vec3 ${def.fade};\n` : '')
+      + (def.glow ? 'attribute float aGlow;\nvarying float vGlow;\n' : '');
     vs = vs.replace('#include <common>', `#include <common>\n${vPars}`);
     let body = '#include <begin_vertex>\n';
     if (def.wind) body += WIND_SETUP + WIND_BODY[def.wind];
+    if (def.fade) body += fadeChunk(def.fade);
     if (def.glow) body += 'vGlow = aGlow;\n';
     vs = vs.replace('#include <begin_vertex>', body);
     if (def.wind === 'grass') {
@@ -123,20 +133,21 @@ export function propMaterial(key) {
   if (def.basic) {
     mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     mat.color.setScalar(def.boost);
+  } else if (def.lambert) {
+    // blades are tiny: no texture, and no specular (flat blades lit like the ground would mirror sun and fires)
+    mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    inject(mat, key, def);
+  } else if (def.plain) {
+    mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
+    inject(mat, key, def);
   } else {
     mat = getMaterial(def.base).clone();
     mat.vertexColors = true;
     mat.color.setScalar(def.boost);
     if (def.noEmissive) mat.emissive.setScalar(0);
-    if (def.wind || def.glow) inject(mat, key, def);
+    if (def.wind || def.glow || def.fade) inject(mat, key, def);
   }
   mat.name = `prop:${key}`;
   cache.set(key, mat);
   return mat;
-}
-
-/** Free the cached prop materials (the shared textures stay with the render module). */
-export function disposePropMaterials() {
-  for (const mat of cache.values()) mat.dispose();
-  cache.clear();
 }

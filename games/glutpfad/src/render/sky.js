@@ -68,8 +68,8 @@ export const ENV_PRESET_DATA = {
   twilight: {
     skyTop: 0x1b1446, skyHorizon: 0x2b9690, fogColor: 0x243a5a, fogDensity: 0.0115,
     sunDir: [0.6, 0.07, -0.78], sunColor: 0xa690ff, sunIntensity: 1.15, sunDisc: 0.25,
-    ambientSky: 0x5c52a8, ambientGround: 0x143232, ambientIntensity: 0.78, stars: 0.6, moon: 0,
-    exposure: 1.05, tint: [0.98, 0.98, 1.08], contrast: 1.08, saturation: 1.06, vignette: 0.45, lift: 0.014, bloom: 0.7,
+    ambientSky: 0x5c52a8, ambientGround: 0x143232, ambientIntensity: 1.05, stars: 0.6, moon: 0,
+    exposure: 1.22, tint: [0.98, 0.98, 1.08], contrast: 1.08, saturation: 1.06, vignette: 0.45, lift: 0.014, bloom: 0.7,
     clouds: 0.4, cloudColor: 0x251b4c, horizonFocus: 0.45, wind: 0.25, lightning: 0,
   },
   blizzard: {
@@ -349,6 +349,13 @@ const LIGHT_UNIT = Math.PI;
 const SHADOW_DISTANCE = 110;       // light distance from the frustum centre
 const MIN_LIGHT_ELEVATION = 0.3;   // the light never rakes flatter than this (keeps shadows short and stable)
 
+// Readability floor: a shadowless fill light that comes from above the camera's shoulder. Its strength is whatever
+// the environment lacks to reach FILL_TARGET (rough ground illuminance in artist units), so dark presets ('night',
+// 'cave', 'twilight') stay playable while bright ones are left almost untouched.
+const FILL_TARGET = 0.36, FILL_MIN = 0.05, FILL_MAX = 0.42, FILL_GROUND = 0.78;
+const LUMA = new THREE.Color();
+const luma = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _fwd = new THREE.Vector3();
 const _lightDir = new THREE.Vector3(), _center = new THREE.Vector3();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -393,6 +400,12 @@ export function createSky() {
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
   hemi.name = 'ambient';
   root.add(hemi);
+
+  const fill = new THREE.DirectionalLight(0xffffff, 0);
+  fill.name = 'fill';
+  fill.castShadow = false;
+  root.add(fill, fill.target);
+  let fillBase = 0;
   G.scene.add(root);
 
   let tier = SHADOW_TIERS[G.renderer?.quality] ?? SHADOW_TIERS.medium;
@@ -424,6 +437,12 @@ export function createSky() {
     const wantShadow = s.sunIntensity > 0.04 || blend.to.sunIntensity > 0.04;
     if (sun.castShadow !== wantShadow) sun.castShadow = wantShadow;
     hemi.color.copy(s.ambientSky); hemi.groundColor.copy(s.ambientGround);
+    // fill light: what is missing to the readability floor, in a colour between white and the ambient hue
+    const ambient = luma(s.ambientSky) * s.ambientIntensity;
+    const direct = luma(s.sunColor) * s.sunIntensity * Math.max(s.sunDir.y, MIN_LIGHT_ELEVATION) * 0.35;   // most of a low sun is shadow
+    fillBase = clamp((FILL_TARGET - ambient - direct) / FILL_GROUND, FILL_MIN, FILL_MAX);
+    const peak = Math.max(s.ambientSky.r, s.ambientSky.g, s.ambientSky.b, 1e-4);
+    fill.color.copy(LUMA.copy(s.ambientSky).multiplyScalar(1 / peak)).lerp(scratchColor.setRGB(1, 0.96, 0.9), 0.62);
     sky.sunDirection.copy(s.sunDir);
     // light that unlit sprites (weather, smoke) should assume
     sky.particleLight.copy(s.ambientSky).multiplyScalar(s.ambientIntensity * 0.9)
@@ -462,6 +481,21 @@ export function createSky() {
     sun.updateMatrixWorld();
   }
 
+  /** The fill light shines from above and slightly beside the camera onto what the camera looks at. */
+  function aimFill(focusPos) {
+    const cam = G.camera;
+    if (!cam) return;
+    cam.getWorldDirection(_fwd);
+    _fwd.y = 0;
+    if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, 1); else _fwd.normalize();
+    _right.crossVectors(_fwd, WORLD_UP);
+    if (focusPos) fill.target.position.copy(focusPos); else fill.target.position.copy(cam.position).addScaledVector(_fwd, 5);
+    fill.position.copy(fill.target.position).addScaledVector(_fwd, -22).addScaledVector(_right, -14);
+    fill.position.y += 34;
+    fill.target.updateMatrixWorld();
+    fill.updateMatrixWorld();
+  }
+
   /** Storm lightning: double-pulse sky flash, ambient spike and delayed thunder. */
   function updateLightning(dt) {
     const rate = blend.state.lightning;
@@ -483,7 +517,7 @@ export function createSky() {
   }
 
   const sky = {
-    root, dome, sun, hemi,
+    root, dome, sun, hemi, fill,
     /** Current blended environment (THREE.Color / number / Vector3 fields, see ENV_PRESET_DATA). Read-only. */
     state: blend.state,
     /** Unit vector toward the sun or moon. */
@@ -521,6 +555,8 @@ export function createSky() {
       uniforms.uTime.value = time % 1000;
       updateLightning(dt);
       hemi.intensity = (s.ambientIntensity + flash * 2.2) * LIGHT_UNIT;
+      fill.intensity = fillBase * LIGHT_UNIT;
+      aimFill(focusPos);
       if (sun.castShadow || s.sunIntensity > 0) followFocus(focusPos);
     },
 
@@ -541,7 +577,7 @@ export function createSky() {
       offQuality?.();
       root.removeFromParent();
       dome.geometry.dispose(); dome.material.dispose();
-      sun.shadow.map?.dispose(); sun.dispose(); hemi.dispose();
+      sun.shadow.map?.dispose(); sun.dispose(); hemi.dispose(); fill.dispose();
       if (G.sky === sky) G.sky = null;
     },
   };

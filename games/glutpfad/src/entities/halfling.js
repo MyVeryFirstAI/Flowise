@@ -5,12 +5,14 @@ import { G } from '../core/ctx.js';
 import { clamp, clamp01, damp, dampAngle, angleDiff, yawOf, resolveText } from '../core/util.js';
 import { HERO_NAMES } from '../story/schema.js';
 import { Actor } from './actor.js';
-import { Navigator, burstAt } from './enemy.js';
+import { Navigator, burstAt, ageThreats, threatAt } from './enemy.js';
+import { hazardAt } from './bosses.js';
 import { LEVEL_SCALE } from './enemyTypes.js';
 
 const BASE_HP = 70;
 const RUN_SPEED = 5.8, WALK_SPEED = 3.4;
-const FOLLOW_BACK = 2.4, FOLLOW_SIDE = 1.7;       // anchor behind/beside the hero (≈ 2.9 m away)
+const FOLLOW_BACK = -0.9, FOLLOW_SIDE = 1.5;      // anchor beside and a step ahead of the hero: in view of the follow
+                                                  // camera and clear of the touch buttons in the lower screen corners
 const TELEPORT_DIST = 35;
 const THREAT_RADIUS = 14, COWER_RADIUS = 7, FLEE_RADIUS = 4.5;
 const TASK_REACH = 1.9;
@@ -21,8 +23,15 @@ const GLUT_RADIUS = 12, GLUT_HEAL = 0.35, GLUT_SLOWMO = 0.3, GLUT_SLOWMO_TIME = 
 const EMBER_PER_KILL = 5, EMBER_PER_ELITE = 10, EMBER_PER_BOSS = 30, EMBER_DAMAGE = 9, EMBER_BOSS_DAMAGE = 60;
 const LIGHT_COLOR = 0xffb060, LIGHT_INTENSITY = 16, LIGHT_RANGE = 13;
 const BARK_GAP = 5.5;
+const GRAZE = 0.35;                  // share of the damage Milo takes from blows that were meant for somebody else
 const TASK_CLIPS = { ignite: 'interact', unlock: 'interact', read: 'talk', pray: 'revive', repair: 'interact' };
 const DARK_PRESETS = { night: true, cave: true, gloom: true, blizzard: true, storm: true };
+
+/** Announced circular attack over a point (lanes and cones are left by running, not by choosing another spot). */
+function circleThreat(x, z) {
+  const t = threatAt(x, z, 0.8);
+  return t && t.shape === 'circle' ? t : null;
+}
 
 /** Milo's lines. Entries are strings or {elf, dwarf, human, any} variants; {hero} is the protector's first name. */
 const BARKS = {
@@ -332,6 +341,9 @@ export class Halfling extends Actor {
     this._barkFree = this._clock + BARK_GAP;
   }
 
+  /** A boss darkens the arena: Milo calls his protector into the lantern's light. @returns {boolean} whether he spoke */
+  callToLight() { return this._bark('light', 6, true); }
+
   // A line of a category, at most every `cooldown` seconds, never two barks close together unless forced.
   _bark(cat, cooldown = 15, force = false) {
     const list = BARKS[cat];
@@ -424,6 +436,11 @@ export class Halfling extends Actor {
 
   // ───────────────────────────── downed / revive ─────────────────────────────
 
+  /** Shock waves, pools and stray blows of an enemy that fights somebody else only graze Milo. */
+  modifyIncoming(info, source) {
+    if (source?.faction === 'enemy' && (source.act?.target ?? source.target) !== this) info.amount *= GRAZE;
+  }
+
   onDamaged(info, dealt) {
     if (dealt <= 0) return;
     this._hurtT = 0;
@@ -483,7 +500,9 @@ export class Halfling extends Actor {
       if (G.state === 'playing' && G.input?.pressed?.('command')) this._toggleCommand();
       this._scan(dt);
       this._timers(dt);
+      ageThreats(dt);
       if (!this.canAct) { this.wx = 0; this.wz = 0; }
+      else if (this._evade(dt)) { /* running out of an announced attack */ }
       else if (this.job) this._updateJob(dt);
       else if (this.mode === 'follow') this._updateFollow(dt);
       else if (this.mode === 'hide') this._updateHide(dt);
@@ -554,6 +573,27 @@ export class Halfling extends Actor {
 
   _halt() { this.wx = 0; this.wz = 0; }
 
+  // Get out of an area an enemy has marked for its next attack (not while he works on a task: that is the player's job).
+  _evade(dt) {
+    if (this.job?.kind === 'channel' && this.job.arrived) return false;
+    const p = this.pos, th = threatAt(p.x, p.z, this.radius + 0.5);
+    if (!th) return false;
+    let ex, ez;
+    if (th.shape === 'line') {                             // sideways out of the lane
+      const fx = Math.sin(th.yaw), fz = Math.cos(th.yaw), side = (p.x - th.x) * fz - (p.z - th.z) * fx >= 0 ? 1 : -1;
+      ex = fz * side; ez = -fx * side;
+    } else {
+      ex = p.x - th.x; ez = p.z - th.z;
+      const l = Math.hypot(ex, ez);
+      if (l > 0.2) { ex /= l; ez /= l; } else { ex = Math.sin(this.yaw + 2.2); ez = Math.cos(this.yaw + 2.2); }
+    }
+    const L = G.level;
+    if (L?.isWalkable && !L.isWalkable(p.x + ex * 1.5, p.z + ez * 1.5, this.radius)) { ex = -ex; ez = -ez; }
+    this.wx = ex * RUN_SPEED; this.wz = ez * RUN_SPEED;
+    this._moving = true; this._settled = false;
+    return true;
+  }
+
   // Follow: a spot behind and beside the hero. In a fight: the far side of the hero, away from the enemies.
   _updateFollow(dt) {
     const hero = G.player;
@@ -591,6 +631,13 @@ export class Halfling extends Actor {
         ax = hp.x - fx * FOLLOW_BACK - rx * this.side * FOLLOW_SIDE; az = hp.z - fz * FOLLOW_BACK - rz * this.side * FOLLOW_SIDE;
         if (!L.isWalkable(ax, az, this.radius)) { ax = hp.x - fx * 1.5; az = hp.z - fz * 1.5; }
       }
+    }
+    const pool = hazardAt(ax, az, 0.8) ?? circleThreat(ax, az);
+    if (pool) {                                           // never wait inside a pool or under an announced blow
+      let ox = ax - pool.x, oz = az - pool.z, ol = Math.hypot(ox, oz);
+      if (ol < 0.1) { ox = p.x - hp.x; oz = p.z - hp.z; ol = Math.hypot(ox, oz); }
+      if (ol < 0.1) { ox = 1; oz = 0; ol = 1; }
+      ax = pool.x + (ox / ol) * (pool.r + 1.2); az = pool.z + (oz / ol) * (pool.r + 1.2);
     }
     const d = Math.hypot(ax - p.x, az - p.z);
     if (this._moving) { if (d < 0.45) this._moving = false; } else if (d > (fight ? 1 : 1.4)) this._moving = true;

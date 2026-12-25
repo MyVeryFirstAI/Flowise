@@ -138,6 +138,16 @@ const thrustKeys = keyframes([
   [0.5, P(READY, THRUST_OUT), 'in'], [0.72, P(READY, { ...THRUST_OUT, hip: [0, -0.2, 0.19] }), 'lin'], [1, READY],
 ]);
 
+// shield bash: coil behind the shield, drive it forward off the back foot
+const BASH_COIL = { hip: [0, -0.1, -0.06], hips: [0, 30, 0], spine: [2, 8, 0], chest: [0, 18, 0], neck: [0, -14, 0], head: [0, -34, 0],
+  armL: [-24, 14, 26], foreL: [-108, 0, 0], armR: [10, 0, 16], foreR: [-40, 0, 0] };
+const BASH_OUT = { hip: [0, -0.17, 0.2], hips: [6, -14, 0], spine: [8, -6, 0], chest: [6, -22, 0], neck: [-4, 8, 0], head: [-6, 22, 0],
+  armL: [-80, -26, 8], foreL: [-36, 0, 0], armR: [26, 0, 18], foreR: [-50, 0, 0], stepR: [0.05, 0, 0.44, 0, 0], stepL: [0.09, 0.02, -0.22, 34, 30] };
+const bashKeys = keyframes([
+  [0, READY], [0.34, P(READY, BASH_COIL), 'out'], [0.46, P(READY, { ...BASH_COIL, hip: [0, -0.12, -0.08], chest: [0, 22, 0] }), 'lin'],
+  [0.56, P(READY, BASH_OUT), 'in'], [0.74, P(READY, { ...BASH_OUT, hip: [0, -0.16, 0.19] }), 'lin'], [1, READY],
+]);
+
 // --- ranged ----------------------------------------------------------------------------------------------------------
 const XBOW_AIM = { hip: [0, -0.06, 0], hips: [0, -30, 0], spine: [2, -6, 0], chest: [0, -8, 0], neck: [0, 18, 0], head: [2, 24, 0],
   shR: [0, 0, 6], armR: [-84, -14, 10], foreR: [-12, 0, 0], handR: [0, 0, 0], armL: [-66, -46, 6], foreL: [-52, 0, 0], handL: [0, 0, -20],
@@ -168,7 +178,8 @@ const breathKeys = keyframes([
 ]);
 
 /**
- * Clips shared by several humanoid-skeleton creatures. Every one-shot carries marks.hit (0..1) for the strike frame.
+ * Clips shared by several humanoid-skeleton creatures. Every one-shot carries marks.hit (0..1) for the strike frame;
+ * marks.start is the end of the wind-up (the swing is released, the leap leaves the ground), marks.end the last active frame.
  */
 export const EXTRA = {
   slam: clip(1.3, slamKeys, { hold: [0, 0], marks: { hit: 0.56, start: 0.46, end: 0.62 } }),
@@ -180,9 +191,10 @@ export const EXTRA = {
   twin: clip(0.66, twinKeys, { hold: [0, 0], marks: { hit: 0.44, start: 0.38, end: 0.5 } }),
   flurry: clip(1.35, flurryKeys, { hold: [0, 0], marks: { hit: 0.2, hit2: 0.42, hit3: 0.68 } }),
   thrust: clip(0.8, thrustKeys, { hold: [1, 0], marks: { hit: 0.5, start: 0.44, end: 0.56 } }),
+  bash: clip(0.85, bashKeys, { hold: [0, 1], marks: { hit: 0.56, start: 0.46, end: 0.62 } }),
   crossbow_shot: clip(1.0, crossbowKeys, { hold: [0, 0], marks: { hit: 0.62 } }),
   bow_shot: clip(1.1, bowShot, { hold: [0, 0], marks: { hit: 0.66 } }),
-  breath: clip(1.9, (ch, t, A) => {
+  breath: clip(1.9, (ch, t) => {
     breathKeys(ch, t);
     if (t > 0.5 && t < 0.9) { const s = Math.sin((t - 0.5) / 0.4 * Math.PI * 2); ch[JOINT.head * 3 + 1] += 18 * s * DEG; ch[JOINT.chest * 3 + 1] += 8 * s * DEG; }
   }, { hold: [0.3, 0.3], marks: { hit: 0.52, start: 0.52, end: 0.88 } }),
@@ -197,8 +209,10 @@ export const EXTRA = {
 // Flight (storm harpies): the arms carry the wing feathers, legs dangle (FK), the hover height is part of the pose.
 // ---------------------------------------------------------------------------------------------------------------------
 const FLY_HIP = 0.62;
-/** Hover / forward flight driven by the move blend; flap phase from the animator clock. */
-function flyPose(ch, A, o = {}) {
+const WING_JOINTS = [[JOINT.armL, JOINT.foreL, JOINT.handL], [JOINT.armR, JOINT.foreR, JOINT.handR]];
+const PLAIN_FLIGHT = {};
+/** Hover / forward flight driven by the move blend; flap phase from the animator clock. o: { rate, amp, spread, lift, lean } */
+function flyPose(ch, A, o = PLAIN_FLIGHT) {
   const m = A.move, rate = (o.rate ?? 1) * lerp(7.2, 9.5, m), ph = A.time * rate + A.seed;
   const s = Math.sin(ph), s2 = Math.sin(ph - 0.9), s3 = Math.sin(ph - 1.7);
   const amp = o.amp ?? 1, spread = o.spread ?? 84;
@@ -211,10 +225,11 @@ function flyPose(ch, A, o = {}) {
   setJ(ch, JOINT.chest, -8 - 4 * s, 0, 0);
   setJ(ch, JOINT.neck, -8 - lean * 0.4, 0, 0);
   setJ(ch, JOINT.head, -6 - lean * 0.45 + 2 * s2, 5 * Math.sin(A.time * 0.7 + A.seed), 0);
-  for (const [arm, fore, hand] of [[JOINT.armL, JOINT.foreL, JOINT.handL], [JOINT.armR, JOINT.foreR, JOINT.handR]]) {
-    setJ(ch, arm, -6, -12 - 10 * s, spread + 34 * s * amp);
-    setJ(ch, fore, 0, -8, 8 + 26 * s2 * amp);
-    setJ(ch, hand, 0, 0, 4 + 18 * s3 * amp);
+  for (let i = 0; i < 2; i++) {
+    const wing = WING_JOINTS[i];
+    setJ(ch, wing[0], -6, -12 - 10 * s, spread + 34 * s * amp);
+    setJ(ch, wing[1], 0, -8, 8 + 26 * s2 * amp);
+    setJ(ch, wing[2], 0, 0, 4 + 18 * s3 * amp);
   }
   const dangle = 8 * Math.sin(ph * 0.5);
   setJ(ch, JOINT.thighL, -50 + dangle + 24 * m, 0, 10); setJ(ch, JOINT.shinL, 86 - 30 * m, 0, 0); setJ(ch, JOINT.footL, 38, 0, 0);
@@ -322,6 +337,7 @@ const flyDeathKeys = keyframes([
 ]);
 
 const fly = (o) => ({ hold: [0, 0], posture: 0, ...o });
+const screechFlight = overHover(screechKeys, 0.5);
 /** Complete clip set of the winged creatures (replaces the humanoid set). */
 export const FLIGHT = {
   idle: clip(1, (ch, t, A) => flyPose(ch, A), fly({ loop: true, loco: 0 })),
@@ -330,7 +346,7 @@ export const FLIGHT = {
   attack1: clip(0.8, overHover(talonKeys, 0), fly({ marks: { hit: 0.52, start: 0.44, end: 0.6 } })),
   attack2: clip(1.25, overHover(diveKeys, 0), fly({ marks: { hit: 0.58, start: 0.42, end: 0.68 } })),
   attack3: clip(1.1, overHover(gustKeys, 0), fly({ marks: { hit: 0.56 } })),
-  special1: clip(1.4, (ch, t, A) => { overHover(screechKeys, 0.5)(ch, t, A); tremble(ch, A, t, 0.32, 0.82, 1.3); }, fly({ marks: { hit: 0.36, start: 0.34, end: 0.8 } })),
+  special1: clip(1.4, (ch, t, A) => { screechFlight(ch, t, A); tremble(ch, A, t, 0.32, 0.82, 1.3); }, fly({ marks: { hit: 0.36, start: 0.34, end: 0.8 } })),
   special2: clip(1.8, overHover(stormKeys, 0.6), fly({ marks: { hit: 0.66, start: 0.3, end: 0.7 } })),
   hit: clip(0.4, overHover(flyHitKeys, 0), fly({})),
   stagger: clip(1.0, overHover(flyStaggerKeys, 0.4), fly({})),

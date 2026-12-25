@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Glutpfad – KI-Harness</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d12; color: #e9dfc8; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 10px; top: 8px; white-space: pre; text-shadow: 0 1px 2px #000; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<script type="module">
+// Harness for the [ai] module: flat mock level, the real actor / combat / player / projectile / fx code, an
+// auto-fighting hero and the real Milo. window.__ai exposes:
+//   unit()                         static checks of the registries
+//   duel(typeId, opts)             one enemy type against hero + Milo → time to kill, damage taken, assertions
+//   group()                        a mixed pack: attack slots, separation, far throttle, leash, path finding
+//   boss(id, opts)                 a whole boss fight → phases, patterns, events, assertions
+//   milo()                         follow / hide / task / walkPath / downed / revive / Glutstoß
+//   npc()                          peaceful and allied NPCs
+//   show(kind, id, opts)           pose a fight for a screenshot
+import * as THREE from '../src/three.js';
+import { G } from '../src/core/ctx.js';
+import { ACTIONS, ENEMY_IDS, BOSS_IDS, FX_TYPES, SFX, STATUSES, DAMAGE_KINDS, MILO_TASKS } from '../src/story/schema.js';
+import { registerCreatures } from '../src/entities/creatures.js';
+import { hasModel } from '../src/entities/characters.js';
+import { createPlayer } from '../src/entities/player.js';
+import { createProjectiles, PROJECTILE_KINDS } from '../src/entities/projectiles.js';
+import { createCombat } from '../src/combat/combat.js';
+import { createProgression } from '../src/combat/progression.js';
+import { ITEMS, resolveItemId } from '../src/combat/items.js';
+import { createFx } from '../src/render/particles.js';
+import { ENEMY_TYPES, scaleStats, ELITE } from '../src/entities/enemyTypes.js';
+import { createEnemy, compileAttack, ATTACK_KINDS, BRAINS } from '../src/entities/enemy.js';
+import { BOSSES, createBoss, hazardAt } from '../src/entities/bosses.js';
+import { createHalfling, BARK_COUNT } from '../src/entities/halfling.js';
+import { createNpc } from '../src/entities/npc.js';
+
+const errors = [];
+window.addEventListener('error', (e) => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+registerCreatures();
+
+// ───────────────────────── rendering (screenshots only) ─────────────────────────
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+let scene, camera;
+function buildScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x10141c);
+  scene.fog = new THREE.FogExp2(0x10141c, 0.012);
+  camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 300);
+  scene.add(new THREE.HemisphereLight(0xa9bbdc, 0x4a3c2c, 2.4));
+  const sun = new THREE.DirectionalLight(0xffd9a8, 3);
+  sun.position.set(-20, 40, -30); scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c3327, roughness: 1 }));
+  scene.add(ground);
+  const grid = new THREE.GridHelper(400, 200, 0x3a4434, 0x333c2e); grid.position.y = 0.01; scene.add(grid);
+}
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  if (camera) { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+}
+addEventListener('resize', resize);
+
+// ───────────────────────── mocks of the rest of the game ─────────────────────────
+function createMockInput() {
+  const down = {}, prev = {}, fp = {}, fr = {};
+  return {
+    move: { x: 0, y: 0 }, look: { dx: 0, dy: 0 }, isTouch: true,
+    simulate(a, d) { down[a] = !!d; },
+    simulateMove(x, y) { this.move.x = x; this.move.y = y; },
+    beginFrame() { for (const a of ACTIONS) { fp[a] = !!down[a] && !prev[a]; fr[a] = !down[a] && !!prev[a]; } },
+    pressed: (a) => !!fp[a], held: (a) => !!down[a], released: (a) => !!fr[a],
+    endFrame() { for (const a of ACTIONS) prev[a] = !!down[a]; },
+    releaseAll() { for (const a of ACTIONS) down[a] = false; this.move.x = 0; this.move.y = 0; },
+    update() {}, setEnabled() {},
+  };
+}
+
+const log = { fx: {}, sfx: {}, barks: [], telegraphs: 0, rings: 0, fails: [], bossBars: 0, badFx: new Set(), badSfx: new Set(), pathCalls: 0, env: [], weather: [] };
+function resetLog() {
+  log.fx = {}; log.sfx = {}; log.barks = []; log.telegraphs = 0; log.rings = 0; log.fails = []; log.bossBars = 0; log.pathCalls = 0;
+  log.env = []; log.weather = [];
+}
+
+/** Ground warnings currently shown; the hero bot reads them the way a player reads the ground. */
+const warnings = [];
+let realFx = null;
+/** Optional wall for the path-finding check: {x0, x1, z0, z1}. */
+let wall = null;
+
+function segHitsBox(ax, az, bx, bz, w, pad = 0) {
+  const x0 = w.x0 - pad, x1 = w.x1 + pad, z0 = w.z0 - pad, z1 = w.z1 + pad;
+  let t0 = 0, t1 = 1;
+  const dx = bx - ax, dz = bz - az;
+  for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dz, az - z0], [dz, z1 - az]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
+}
+
+function installMocks() {
+  buildScene(); resize();
+  G.scene = scene; G.camera = camera;
+  const inWall = (x, z, r = 0) => wall && x > wall.x0 - r && x < wall.x1 + r && z > wall.z0 - r && z < wall.z1 + r;
+  G.level = {
+    size: [200, 200], objects: {},
+    heightAt: () => 0, surfaceAt: () => 'grass',
+    isWalkable: (x, z, r = 0) => x > 2 && x < 198 && z > 2 && z < 198 && !inWall(x, z, r),
+    hasLineOfSight: (a, b) => !wall || !segHitsBox(a.x, a.z, b.x, b.z, wall),
+    resolveMove(pos, r, dx, dz) {
+      const nx = Math.min(198, Math.max(2, pos.x + dx)), nz = Math.min(198, Math.max(2, pos.z + dz));
+      if (!inWall(nx, nz, r)) { pos.x = nx; pos.z = nz; }
+      else if (!inWall(nx, pos.z, r)) pos.x = nx;
+      else if (!inWall(pos.x, nz, r)) pos.z = nz;
+      pos.y = 0;
+    },
+    findPath(a, b) {
+      log.pathCalls++;
+      if (!wall || !segHitsBox(a.x, a.z, b.x, b.z, wall, 0.6)) return [{ x: a.x, z: a.z }, { x: b.x, z: b.z }];
+      // Around the nearer end of the wall: the corner on the walker's side, then the one on the goal's side.
+      const m = 1.6, zA = a.z > wall.z1 ? wall.z1 + m : wall.z0 - m, zB = zA > wall.z1 ? wall.z0 - m : wall.z1 + m;
+      const len = (pts) => pts.reduce((sum, q, i) => sum + (i ? Math.hypot(q.x - pts[i - 1].x, q.z - pts[i - 1].z) : 0), 0);
+      const around = (x) => {
+        const pts = [{ x: a.x, z: a.z }, { x, z: zA }, { x, z: zB }, { x: b.x, z: b.z }];
+        if (!segHitsBox(a.x, a.z, x, zB, wall, 0.6)) pts.splice(1, 1);       // already past the first corner
+        return pts;
+      };
+      const left = around(wall.x0 - m), right = around(wall.x1 + m);
+      return len(left) < len(right) ? left : right;
+    },
+    raycast(o, d, max) { if (d.y >= 0) return null; const t = -o.y / d.y; return t >= 0 && t <= max ? { dist: t, point: new THREE.Vector3(o.x + d.x * t, 0, o.z + d.z * t), normal: new THREE.Vector3(0, 1, 0) } : null; },
+  };
+  G.input = createMockInput();
+  G.cam = {
+    yaw: 0, pitch: 0.3, lockTarget: null,
+    forward(out) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); },
+    shake() {}, fovKick() {}, lockOn(a) { this.lockTarget = a; }, setTarget() {},
+  };
+  G.fx = null;
+  realFx = createFx();
+  G.fx = {
+    burst(type, pos, o) {
+      log.fx[type] = (log.fx[type] ?? 0) + 1;
+      if (!FX_TYPES.includes(type)) log.badFx.add(type);
+      if (!pos || !Number.isFinite(pos.x + pos.y + pos.z)) errors.push(`fx.burst(${type}) with a bad position: ${JSON.stringify(pos)} ${new Error().stack.split('\n').slice(2, 5).join(' < ')}`);
+      realFx.burst(type, pos, o);
+    },
+    telegraph(o) {
+      log.telegraphs++;
+      if (!Number.isFinite(o.x + o.z + (o.dur ?? 1) + (o.r ?? 1))) errors.push('fx.telegraph with NaN');
+      const h = realFx.telegraph(o);
+      const w = { shape: o.shape ?? 'circle', x: o.x, z: o.z, r: o.r ?? 2, yaw: o.yaw ?? 0, arc: o.arc ?? Math.PI / 2, width: o.width ?? 1.5,
+        length: o.length ?? o.r ?? 2, end: G.time + (o.dur ?? 1), off: false };
+      warnings.push(w);
+      return { cancel() { w.off = true; h?.cancel?.(); } };
+    },
+    ring(pos, o) { log.rings++; realFx.ring(pos, o); },
+    beam: (...a) => realFx.beam(...a), light: (...a) => realFx.light(...a), flash() {},
+    trail: (...a) => realFx.trail(...a),
+  };
+  G.audio = { playSfx(name) { log.sfx[name] = (log.sfx[name] ?? 0) + 1; if (!SFX.includes(name)) log.badSfx.add(name); } };
+  G.renderer = { applyEnv(env, dur) { log.env.push(env?.preset ?? 'patch'); } };
+  G.sky = { applyEnv() {} };
+  G.weather = { set(kind, k) { log.weather.push(kind); } };
+  let prompt = null;
+  G.ui = {
+    toast() {}, damageNumber() {}, progressBar() {}, objective() {},
+    bark(line) { log.barks.push(`${line.who}: ${line.text}`); if (typeof line.text !== 'string' || !line.text) errors.push('empty bark'); return Promise.resolve(); },
+    bossBar(a) { log.bossBars += a ? 1 : 0; },
+    get interactPrompt() { return prompt; }, set interactPrompt(v) { prompt = v; },
+  };
+  G.game = {
+    addActor(a) {
+      G.actors.push(a);
+      if (a.faction === 'enemy') G.enemies.push(a); else if (!a.isPlayer && !a.isHalfling) G.npcs.push(a);
+      scene.add(a.group);
+      if (a.faction === 'enemy') watchEnemy(a);
+      G.events.emit('actor:spawned', { actor: a });
+      return a;
+    },
+    removeActor(a) {
+      for (const list of [G.actors, G.enemies, G.npcs]) { const i = list.indexOf(a); if (i >= 0) list.splice(i, 1); }
+      scene.remove(a.group);
+    },
+    spawnEnemy(type, x, z, o) { return G.game.addActor(createEnemy(type, x, z, o)); },
+    spawnBoss(id, x, z, o) { return G.game.addActor(createBoss(id, x, z, o)); },
+    spawnNpc(id, x, z, o) { return G.game.addActor(createNpc(id, x, z, o)); },
+    failChapter(reason) { log.fails.push(reason); },
+  };
+  G.settings = { damageNumbers: false };
+  G.chapter = { index: 0, enemyLevel: 1, env: { preset: 'dusk' } };
+  G.state = 'playing'; G.time = 0; G.timeScale = 1;
+}
+
+const WEAPON_TIER = (l) => (l >= 16 ? 5 : l >= 12 ? 4 : l >= 7 ? 3 : l >= 4 ? 2 : 1);
+const ARMOR_TIER = (l) => (l >= 13 ? 3 : l >= 7 ? 2 : 1);
+function newProfile(classId, level = 1) {
+  return { version: 1, classId, difficulty: 'normal', level, xp: 0, skillPoints: level - 1, skills: {},
+    equipment: { weapon: `weapon_${classId}_${WEAPON_TIER(level)}`, armor: `armor_${classId}_${ARMOR_TIER(level)}`, trinket: null },
+    inventory: [], potions: 0, gold: 0, chapterIndex: Math.min(9, Math.floor(level / 2)), checkpoint: null, flags: {},
+    stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 } };
+}
+
+function teardown() {
+  for (const a of [...G.actors]) { G.game.removeActor(a); a.dispose(); }
+  G.actors.length = 0; G.enemies.length = 0; G.npcs.length = 0;
+  G.player = null; G.halfling = null;
+  G.combat?.dispose(); G.projectiles?.dispose(); G.progression?.dispose(); realFx?.dispose?.();
+  G.combat = null; G.projectiles = null; G.progression = null; G.fx = null; realFx = null;
+  G.events.clear();
+  G.timeScale = 1;
+  warnings.length = 0; wall = null;
+}
+
+let stat = null;
+function setup(classId = 'human', level = 1, o = {}) {
+  if (G.game) teardown();
+  installMocks(); resetLog();
+  G.profile = newProfile(classId, level);
+  if (o.difficulty) G.profile.difficulty = o.difficulty;
+  G.chapter.enemyLevel = level;
+  G.combat = createCombat();
+  G.projectiles = createProjectiles();
+  G.progression = createProgression();
+  instrument();
+  G.player = createPlayer(classId, { x: 100, z: 100 });
+  G.game.addActor(G.player);
+  if (o.milo !== false) {
+    G.halfling = createHalfling(98.5, 98);
+    G.game.addActor(G.halfling);
+  }
+  stat = { dealt: 0, taken: 0, miloTaken: 0, hits: 0, miloHits: 0, acts: 0, early: [], kills: 0, refills: 0, miloDowns: 0, patterns: {}, phases: [],
+    bossStart: 0, bossEnd: 0, maxMeleeActs: 0, events: {} };
+  bot.reset();
+  G.events.on('actor:damaged', (e) => {
+    if (e.source === G.player && e.target.faction === 'enemy') stat.dealt += e.amount;
+    if (e.target === G.player && e.amount > 0) { stat.taken += e.amount; if (!e.dot) stat.hits++; }
+    if (e.target === G.halfling && e.amount > 0) { stat.miloTaken += e.amount; if (!e.dot) stat.miloHits++; }
+  });
+  G.events.on('actor:died', (e) => { if (e.actor.faction === 'enemy') stat.kills++; });
+  G.events.on('boss:start', () => stat.bossStart++);
+  G.events.on('boss:end', () => stat.bossEnd++);
+  G.events.on('boss:phase', (e) => stat.phases.push(e.phase));
+  G.events.on('halfling:downed', () => stat.miloDowns++);
+  for (const name of ['halfling:downed', 'halfling:revived', 'ember:changed', 'halfling:channel']) G.events.on(name, () => { stat.events[name] = (stat.events[name] ?? 0) + 1; });
+  return G.player;
+}
+
+// ───────────────────────── instrumentation: telegraphs precede damage ─────────────────────────
+const MIN_WARN = 0.25;          // no enemy attack may hurt earlier than this after it began
+const actStart = new WeakMap(); // enemy → time its current action began
+
+function watchEnemy(e) {
+  if (typeof e.startAct !== 'function' || e._watched) return;
+  e._watched = true;
+  const orig = e.startAct;
+  e.startAct = function (def, target, index) {
+    const ok = orig.call(this, def, target, index);
+    if (ok && def) {
+      this._act.seen = -1;
+      stat.acts++;
+      stat.patterns[def.id] = (stat.patterns[def.id] ?? 0) + 1;
+      actStart.set(this, G.time);
+    }
+    return ok;
+  };
+}
+
+// An enemy that hurts through a running action must have been in it for at least MIN_WARN seconds.
+function vet(source, what) {
+  if (!source || source.faction !== 'enemy' || typeof source.startAct !== 'function') return;
+  const a = source.act;
+  if (a && a.t < MIN_WARN && a.def?.kind !== 'phase') stat.early.push(`${source.typeId}/${a.def.id} ${what} after ${a.t.toFixed(2)} s`);
+  if (!a && !actStart.has(source)) stat.early.push(`${source.typeId} ${what} without any attack`);
+}
+
+function instrument() {
+  const c = G.combat, pj = G.projectiles;
+  const damage = c.damage, meleeArc = c.meleeArc, aoe = c.aoe, spawn = pj.spawn;
+  // Direct contact only: projectiles, rings and beams were vetted when they were launched.
+  c.damage = (source, target, info) => { if (!info?.dot && !info?.ranged && target?.faction === 'hero') vet(source, 'damage'); return damage(source, target, info); };
+  c.meleeArc = (source, o) => { vet(source, 'meleeArc'); return meleeArc(source, o); };
+  c.aoe = (o) => { if (!(o.delay >= MIN_WARN)) vet(o.source, 'aoe'); return aoe(o); };
+  pj.spawn = (o) => { if (!o.visual) vet(o.source, 'projectile'); return spawn(o); };
+}
+
+// ───────────────────────── the auto-fighting hero ─────────────────────────
+const inWarning = (w, p, pad) => {
+  const dx = p.x - w.x, dz = p.z - w.z;
+  if (w.shape === 'line') {
+    const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw);
+    const along = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+    return along >= -pad && along <= w.length + pad && side <= w.width * 0.5 + pad;
+  }
+  const d = Math.hypot(dx, dz);
+  if (d > w.r + pad) return false;
+  if (w.shape !== 'cone') return true;
+  let diff = Math.atan2(dx, dz) - w.yaw;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  return Math.abs(diff) <= w.arc * 0.5 + 0.25;
+};
+
+const bot = {
+  skill: 1, right: -1, dodgeT: 0, runT: 0, rx: 0, rz: 0, atkT: 0, abilT: 2, abilI: 0, miloT: 0, kiteT: 8, backT: 0, enabled: true,
+  reset() { this.dodgeT = 0; this.runT = 0; this.atkT = 0; this.abilT = 2; this.miloT = 0; this.kiteT = 8; this.backT = 0; this.enabled = true; this.skill = 1; },
+  stick(dx, dz) {
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-3) { G.input.simulateMove(0, 0); return; }
+    G.input.simulateMove(this.right * dx / l, dz / l);     // camera yaw is 0: forward = +Z
+  },
+  target() {
+    const p = G.player;
+    let best = null, bd = Infinity;
+    for (const e of G.enemies) {
+      if (!e.alive) continue;
+      const d = p.distanceTo(e) + (e.isBoss ? 4 : 0);        // reinforcements first
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  },
+  update(dt) {
+    const p = G.player, inp = G.input, milo = G.halfling;
+    if (!this.enabled || !p?.alive) return;
+    inp.simulate('dodge', false); inp.simulate('attack', false); inp.simulate('ember', false);
+    for (const a of ['ability1', 'ability2', 'ability3']) inp.simulate(a, false);
+    this.dodgeT -= dt; this.atkT -= dt; this.abilT -= dt;
+
+    // The harness plays the potions: the hero never dies, every refill is counted.
+    if (p.hp < p.hpMax * 0.3) { p.hp = p.hpMax; stat.refills++; }
+    if (milo?.downed) { if ((this.miloT += dt) > 3) { milo.revive(); this.miloT = 0; } } else this.miloT = 0;
+    if (milo && milo.ember >= 100 && !milo.downed) inp.simulate('ember', true);
+
+    // Danger on the ground: a warning about to go off, a shock ring about to arrive, a pool under the feet.
+    for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].off || warnings[i].end < G.time) warnings.splice(i, 1);
+    if (this.runT > 0) { this.runT -= dt; this.stick(this.rx, this.rz); return; }
+    let ex = 0, ez = 0, urgent = false;
+    for (const w of warnings) {
+      const left = w.end - G.time;
+      if (left > 0.75 || !inWarning(w, p.pos, p.radius + 0.3)) continue;
+      urgent = true;
+      if (w.shape === 'line') {
+        const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw), side = (p.pos.x - w.x) * fz - (p.pos.z - w.z) * fx;
+        ex += fz * (side >= 0 ? 1 : -1); ez += -fx * (side >= 0 ? 1 : -1);
+      } else {
+        const dx = p.pos.x - w.x, dz = p.pos.z - w.z, d = Math.hypot(dx, dz);
+        if (d > 0.3) { ex += dx / d; ez += dz / d; } else { ex += Math.sin(p.yaw + 1.6); ez += Math.cos(p.yaw + 1.6); }
+      }
+    }
+    for (const e of G.enemies) {
+      const rings = e.hazards?.rings;
+      if (!rings) continue;
+      for (const rg of rings) {
+        if (!rg.active) continue;
+        const d = Math.hypot(p.pos.x - rg.x, p.pos.z - rg.z), gap = d - rg.r;
+        if (gap > 0 && gap < rg.speed * 0.22) { urgent = true; ex += (rg.x - p.pos.x) / (d || 1); ez += (rg.z - p.pos.z) / (d || 1); }   // roll through it
+      }
+    }
+    // Wind-ups of melee swings and stabs: step out of reach shortly before the blow.
+    if (!urgent && this.dodgeT <= 0) {
+      for (const e of G.enemies) {
+        const a = e.act;
+        if (!a || a.target !== p || (a.def.kind !== 'melee' && a.def.kind !== 'backstab') || a.i >= a.tl.steps.length) continue;
+        const left = a.tl.steps[a.i].t - a.t;
+        if (left > 0.22 || left < 0.05 || p.distanceTo(e) - e.radius > (a.def.reach ?? 2.2) + 1) continue;
+        if (a.seen === a.i) continue;
+        a.seen = a.i;                                        // one decision per swing
+        if (Math.random() > this.skill * 0.6) continue;
+        urgent = true; ex += p.pos.x - e.pos.x; ez += p.pos.z - e.pos.z;
+      }
+      if (urgent) {
+        this.rx = ex; this.rz = ez; this.runT = 0.3;
+        this.stick(ex, ez);
+        inp.simulate('dodge', true); this.dodgeT = 0.9;
+        return;
+      }
+    }
+    if (urgent && Math.random() < this.skill) {
+      this.rx = ex; this.rz = ez; this.runT = 0.35;
+      this.stick(ex, ez);
+      if (this.dodgeT <= 0) { inp.simulate('dodge', true); this.dodgeT = 0.9; }
+      return;
+    }
+    const pool = hazardAt(p.pos.x, p.pos.z, 0.4);
+    if (pool) { this.stick(p.pos.x - pool.x || 1, p.pos.z - pool.z); return; }
+
+    const t = this.target();
+    if (!t) { this.stick(0, 0); return; }
+    // Now and then fall back for a moment, the way a player does to catch breath (lets ranged patterns happen).
+    if ((this.kiteT -= dt) <= 0) { this.kiteT = 9 + Math.random() * 6; this.backT = t.isBoss ? 2.2 : 0; }
+    if (this.backT > 0) { this.backT -= dt; this.stick(p.pos.x - t.pos.x, p.pos.z - t.pos.z); return; }
+    const gap = p.distanceTo(t) - t.radius - p.radius;
+    const bow = p.classDef?.basic?.type === 'bow';
+    const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z;
+    if (bow) {
+      if (gap > 12) this.stick(dx, dz); else if (gap < 6) this.stick(-dx, -dz); else this.stick(0, 0);
+      if (gap < 16 && this.atkT <= 0) { inp.simulate('attack', true); this.atkT = 0.3; }
+    } else {
+      if (gap > 1.1) this.stick(dx, dz); else this.stick(0, 0);
+      if (gap < 1.8 && this.atkT <= 0) { inp.simulate('attack', true); this.atkT = 0.28; }
+    }
+    if (this.abilT <= 0 && gap < (bow ? 14 : 4)) { inp.simulate(`ability${1 + (this.abilI++ % 3)}`, true); this.abilT = 3.5; }
+  },
+};
+
+// ───────────────────────── simulation ─────────────────────────
+let frameErrors = 0;
+function step(dt = 1 / 60) {
+  const sdt = dt * G.timeScale;
+  G.dt = sdt; G.time += sdt;
+  bot.update(sdt);
+  G.input.beginFrame();
+  G.player?.update(sdt);
+  G.halfling?.update(sdt);
+  for (let i = G.enemies.length - 1; i >= 0; i--) G.enemies[i]?.update(sdt);
+  for (let i = G.npcs.length - 1; i >= 0; i--) G.npcs[i]?.update(sdt);
+  G.projectiles.update(sdt);
+  G.combat.update(sdt);
+  realFx.update(sdt);
+  G.input.endFrame();
+  for (const a of G.actors) {
+    if (!Number.isFinite(a.pos.x + a.pos.y + a.pos.z + a.hp + a.yaw + a.yOffset) && frameErrors++ < 5) errors.push(`NaN in actor ${a.typeId}`);
+  }
+}
+/** Simulate up to `seconds`; stops early when `until()` turns true. @returns {number} simulated seconds */
+function run(seconds, until, each) {
+  const n = Math.round(seconds * 60);
+  for (let i = 0; i < n; i++) {
+    step();
+    each?.(i);
+    if (until?.()) return (i + 1) / 60;
+  }
+  return seconds;
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+let checks = [];
+function check(name, ok, detail = '') { checks.push({ name, ok: !!ok, detail: String(detail) }); return !!ok; }
+function result(extra = {}) {
+  const res = { checks, errors: errors.splice(0), ...extra };
+  checks = [];
+  return res;
+}
+function calibrate() {
+  // Which way does the stick's x axis point in the world while the camera looks along +Z?
+  const p = G.player, x0 = p.pos.x;
+  bot.enabled = false;
+  G.input.simulateMove(1, 0); run(0.3); G.input.simulateMove(0, 0); run(0.3);
+  bot.right = p.pos.x > x0 ? 1 : -1;
+  p.teleport(100, 100, 0);
+  bot.enabled = true;
+}
+
+// ───────────────────────── static checks ─────────────────────────
+const KNOWN_ZONES = ['fire', 'frost', 'shadow', 'spore', 'dusk'];
+function checkAttack(owner, def, list) {
+  const tag = `${owner}/${def.id ?? '?'}`;
+  if (!def.id || !ATTACK_KINDS[def.kind]) { list.push(`${tag}: unknown kind ${def.kind}`); return; }
+  let tl = null;
+  try { tl = compileAttack(def); } catch (err) { list.push(`${tag}: ${err.message}`); return; }
+  if (!(tl.dur > 0) || !tl.steps.length) list.push(`${tag}: empty timeline`);
+  for (let i = 1; i < tl.steps.length; i++) if (tl.steps[i].t < tl.steps[i - 1].t) list.push(`${tag}: steps out of order`);
+  const wind = def.hits ? (def.hits[0].windup ?? def.windup) : def.kind === 'backstab' ? (def.fade ?? 0.55) + (def.windup ?? 0.45) : def.windup;
+  const harmless = ['support', 'summon', 'blink', 'phase', 'expose'].includes(def.kind);
+  if (!harmless && !(wind >= 0.3)) list.push(`${tag}: wind-up ${wind} is too short to read`);
+  if (!harmless && def.kind !== 'burst' && !((def.recover ?? 0.5) >= 0.2)) list.push(`${tag}: no recovery`);
+  if (def.dmgKind && !DAMAGE_KINDS.includes(def.dmgKind)) list.push(`${tag}: damage kind ${def.dmgKind}`);
+  for (const st of [def.status, ...(def.hits ?? []).map((h) => h.status)]) if (st && !STATUSES.includes(st.id)) list.push(`${tag}: status ${st.id}`);
+  if (def.projectile && !PROJECTILE_KINDS[def.projectile]) list.push(`${tag}: projectile ${def.projectile}`);
+  if (def.visual && !PROJECTILE_KINDS[def.visual]) list.push(`${tag}: visual ${def.visual}`);
+  for (const ty of [def.type, ...(def.types ?? [])]) if (ty && !ENEMY_TYPES[ty]) list.push(`${tag}: summons unknown ${ty}`);
+  if (def.zone && !KNOWN_ZONES.includes(def.zone.type)) list.push(`${tag}: zone ${def.zone.type}`);
+  if (def.then) checkAttack(owner, def.then, list);
+}
+
+function unit() {
+  const bad = [];
+  check('enemy types: every id of the schema has an entry', ENEMY_IDS.every((id) => ENEMY_TYPES[id]?.id === id), ENEMY_IDS.filter((id) => !ENEMY_TYPES[id]));
+  check('enemy types: nothing beyond the schema', Object.keys(ENEMY_TYPES).every((id) => ENEMY_IDS.includes(id)));
+  for (const id of ENEMY_IDS) {
+    const d = ENEMY_TYPES[id];
+    if (!d.name || !(d.hp > 0) || !(d.atk > 0) || !(d.speed > 0) || !(d.xp > 0) || !(d.gold >= 0) || !BRAINS[d.ai]) bad.push(`${id}: stats`);
+    if (!hasModel(d.model ?? id)) bad.push(`${id}: model ${d.model} is not registered`);
+    if (!d.attacks?.length) bad.push(`${id}: no attacks`);
+    for (const a of d.attacks ?? []) { checkAttack(id, a, bad); if (!(a.range > 0)) bad.push(`${id}/${a.id}: range`); }
+    if (d.voice && !SFX.includes(d.voice)) bad.push(`${id}: voice ${d.voice}`);
+    if (d.deathFx && !FX_TYPES.includes(d.deathFx)) bad.push(`${id}: deathFx ${d.deathFx}`);
+  }
+  const s1 = scaleStats(ENEMY_TYPES.wicht, 1), s2 = scaleStats(ENEMY_TYPES.wicht, 2), se = scaleStats(ENEMY_TYPES.wicht, 1, true);
+  check('scaling: about 12 % per level', Math.abs(s2.hp / s1.hp - 1.12) < 0.03 && s2.atk / s1.atk > 1.08 && s2.atk / s1.atk < 1.14, `${s2.hp / s1.hp} ${s2.atk / s1.atk}`);
+  check('scaling: elites have 1.8 × hit points and 1.3 × damage', Math.abs(se.hp / s1.hp - ELITE.hp) < 0.05 && Math.abs(se.atk / s1.atk - 1.3) < 1e-6);
+  const story = scaleStats(ENEMY_TYPES.schrat, 5, false, 'story'), hard = scaleStats(ENEMY_TYPES.schrat, 5, false, 'hard');
+  check('scaling: difficulty changes hit points and damage', story.hp < hard.hp && story.atk < hard.atk);
+
+  check('bosses: every id of the schema has an entry', BOSS_IDS.every((id) => BOSSES[id]?.id === id), BOSS_IDS.filter((id) => !BOSSES[id]));
+  const names = new Set();
+  for (const id of BOSS_IDS) {
+    const d = BOSSES[id];
+    if (!d) continue;
+    names.add(d.name);
+    if (!d.name || !d.title || !(d.hp > 0) || !(d.atk > 0) || !d.boss || d.ai !== 'boss') bad.push(`${id}: stats`);
+    if (!hasModel(d.model)) bad.push(`${id}: model ${d.model} is not registered`);
+    if (!(d.phases?.length >= 2) || d.phases[0].hpBelow !== 1) bad.push(`${id}: phases`);
+    for (let i = 1; i < (d.phases?.length ?? 0); i++) if (!(d.phases[i].hpBelow < d.phases[i - 1].hpBelow && d.phases[i].hpBelow > 0)) bad.push(`${id}: thresholds`);
+    const ids = new Set();
+    for (const ph of d.phases ?? []) {
+      if (!ph.name || !(ph.patterns?.length >= 3)) bad.push(`${id}: phase ${ph.name} needs a name and at least three patterns`);
+      for (const p of ph.patterns ?? []) { checkAttack(id, p, bad); ids.add(p.id); if (p.kind !== 'blink' && !(p.range > 0)) bad.push(`${id}/${p.id}: range`); }
+      const summon = ph.enter?.summon;
+      if (summon && !ENEMY_TYPES[summon.type]) bad.push(`${id}: enter summon ${summon.type}`);
+    }
+    if (ids.size < 5) bad.push(`${id}: only ${ids.size} patterns`);
+    for (const l of d.loot ?? []) if (!ITEMS[resolveItemId(l, 'human', 5)]) bad.push(`${id}: loot ${l}`);
+    for (const m of [d.meter?.act, d.resurface]) if (m) checkAttack(id, m, bad);
+    if (d.voice && !SFX.includes(d.voice)) bad.push(`${id}: voice ${d.voice}`);
+  }
+  check('bosses: ten different names', names.size === 10, [...names].join(', '));
+  check('registries are well-formed', bad.length === 0, bad.join(' | '));
+  check('Milo has at least 60 bark lines', BARK_COUNT >= 60, BARK_COUNT);
+  return result();
+}
+
+// ───────────────────────── duel: one enemy type against the party ─────────────────────────
+function duel(typeId, o = {}) {
+  const level = o.level ?? 6, cls = o.cls ?? 'human';
+  const p = setup(cls, level);
+  calibrate();
+  bot.skill = o.skill ?? 1;
+  const def = ENEMY_TYPES[typeId];
+  const count = o.count ?? 1;
+  const foes = [];
+  for (let i = 0; i < count; i++) foes.push(G.game.spawnEnemy(typeId, 100 + (i - (count - 1) / 2) * 2.2, 113, { level, elite: !!o.elite, aggro: 'idle' }));
+  const e = foes[0];
+  check(`${typeId}: spawns with scaled stats`, e.hpMax === scaleStats(def, level, !!o.elite).hp && e.level === level && e.def === def && e.xp > 0, `${e.hpMax}`);
+  check(`${typeId}: stands on a visual with a rig`, e.group.isObject3D && e.group.parent === scene && (!!e.anim || !!e.visual), '');
+  run(0.5);
+  const noticed = run(4, () => e.aggro === 'hunt');
+  check(`${typeId}: notices the party`, e.aggro === 'hunt' && e.target, noticed);
+  const hpMax = e.hpMax;
+  let approach = 0;
+  const ttk = run(o.maxTime ?? 75, () => foes.every((f) => !f.alive), () => { if (stat.dealt === 0) approach += 1 / 60; });
+  const dead = foes.every((f) => !f.alive);
+  // An archer shoots light enemies down while they are still running at her.
+  check(`${typeId}: attacks`, stat.acts > 0 || p.classDef?.basic?.type === 'bow', stat.acts);
+  check(`${typeId}: can be killed`, dead, `${Math.round(e.hp)}/${hpMax} after ${ttk.toFixed(0)} s`);
+  check(`${typeId}: every attack is telegraphed (≥ ${MIN_WARN} s before it hurts)`, stat.early.length === 0, stat.early.slice(0, 4).join('; '));
+  run(5);
+  check(`${typeId}: corpse is removed and disposed`, !dead || foes.every((f) => f.removed && !G.actors.includes(f) && f._disposed));
+  check(`${typeId}: hero gains experience (unless the enemy destroyed itself)`, !dead || foes.every((f) => f.noReward) || G.profile.xp > 0 || G.profile.level > level, G.profile.xp);
+  return result({ row: { type: typeId, name: def.name, ai: def.ai, level, hp: hpMax, ttk: dead ? +ttk.toFixed(1) : null, heroDmg: Math.round(stat.taken),
+    heroPct: Math.round(100 * stat.taken / p.hpMax), hits: stat.hits, dps: Math.round(stat.dealt / Math.max(0.5, ttk - approach)), miloDmg: Math.round(stat.miloTaken), acts: stat.acts,
+    patterns: Object.keys(stat.patterns).join(',') }, sfx: [...log.badSfx], fx: [...log.badFx] });
+}
+
+// ───────────────────────── group: slots, separation, throttle, leash, paths ─────────────────────────
+function group() {
+  const p = setup('dwarf', 6);
+  calibrate();
+  bot.enabled = false;
+  p.invulnerable = true;
+  if (G.halfling) G.halfling.invulnerable = true;
+  // Attack slots: at most two melee attackers at once on the hero.
+  const pack = [];
+  for (let i = 0; i < 7; i++) pack.push(G.game.spawnEnemy(i < 5 ? 'wicht' : 'raeuber', 96 + i * 1.3, 109, { level: 6, aggro: 'hunt', group: 'pack' }));
+  let maxMelee = 0, minGap = Infinity, onMilo = 0;
+  run(25, null, (i) => {
+    let n = 0;
+    // An attacker holds its slot from the wind-up until shortly after the hit (the recovery no longer counts).
+    for (const e of pack) if (e.act && e.tokenList && e.act.target === p && ['melee', 'lunge', 'charge', 'slam'].includes(e.act.def.kind)) n++;
+    maxMelee = Math.max(maxMelee, n);
+    if (i > 600 && i % 20 === 0) {
+      onMilo = Math.max(onMilo, pack.filter((e) => e.target === G.halfling).length);
+      for (let a = 0; a < pack.length; a++) for (let b = a + 1; b < pack.length; b++) {
+        if (!pack[a].act && !pack[b].act) minGap = Math.min(minGap, pack[a].distanceTo(pack[b]) - pack[a].radius - pack[b].radius);
+      }
+    }
+  });
+  check('slots: at most two melee attackers act on the hero at once', maxMelee <= 2 && maxMelee >= 1, maxMelee);
+  check('slots: the pack keeps attacking', stat.acts >= 10, stat.acts);
+  check('separation: enemies do not stack', minGap > -0.25, minGap.toFixed(2));
+  check('targets: only part of the pack goes for Milo', onMilo <= 3, onMilo);
+  for (const e of pack) { e.noReward = true; e.die(null); }
+  run(4);
+
+  // Far throttle: beyond 45 m an idle enemy only thinks at about 5 Hz.
+  const far = G.game.spawnEnemy('fahlwolf', 100, 160, { level: 6 });
+  let thinks = 0;
+  const perceive = far._perceive;
+  far._perceive = function (dt) { thinks++; return perceive.call(this, dt); };
+  run(4);
+  check('throttle: a far enemy updates at ~5 Hz', thinks >= 15 && thinks <= 26, thinks);
+  thinks = 0; far.teleport(100, 130); run(2);
+  check('throttle: a near enemy updates every frame', thinks >= 110, thinks);
+
+  // Leash: an enemy pulled too far from home walks back and heals.
+  far.teleport(100, 112); far.home.x = 100; far.home.z = 112; far.leash = 12; far.alertTo(p);
+  run(1);
+  p.teleport(100, 70); G.halfling?.teleport(99, 69);
+  far.hp = far.hpMax * 0.5;
+  const back = run(20, () => !far.returning && far.aggro === 'idle' && Math.hypot(far.pos.x - 100, far.pos.z - 112) < 3);
+  check('leash: gives up, returns home and recovers', Math.hypot(far.pos.x - 100, far.pos.z - 112) < 3 && far.hp > far.hpMax * 0.6, `${back.toFixed(1)} s, hp ${Math.round(far.hp)}`);
+  far.noReward = true; far.die(null); run(3);
+
+  // Paths: around a wall instead of into it, with at most two searches per second.
+  p.teleport(100, 100); G.halfling?.teleport(99, 98);
+  wall = { x0: 88, x1: 112, z0: 106, z1: 108 };
+  const walker = G.game.spawnEnemy('raeuber', 100, 116, { level: 6, aggro: 'hunt' });
+  log.pathCalls = 0;
+  const took = run(14, () => walker.distanceTo(p) < 2.5);
+  check('paths: walks around the wall to the hero', walker.distanceTo(p) < 2.5, `${took.toFixed(1)} s, dist ${walker.distanceTo(p).toFixed(1)}`);
+  check('paths: re-plans at most every 0.5 s', log.pathCalls >= 1 && log.pathCalls <= Math.ceil(took * 2) + 1, `${log.pathCalls} searches in ${took.toFixed(1)} s`);
+  wall = null;
+
+  // Milo hidden: enemies ignore him.
+  walker.noReward = true; walker.die(null); run(3);
+  const milo = G.halfling;
+  milo.invulnerable = false;
+  milo.setMode('hide');
+  run(4);
+  const hunter = G.game.spawnEnemy('schattenalb', milo.pos.x + 9, milo.pos.z, { level: 6, aggro: 'hunt' });
+  let hunted = 0;
+  run(8, null, () => { if (hunter.target === milo) hunted++; });
+  check('hidden Milo is not hunted', milo.hidden && hunted === 0, `${milo.hidden} ${hunted}`);
+  milo.setMode('follow'); run(1.5);
+  let afterHide = 0;
+  p.teleport(60, 60); run(6, null, () => { if (hunter.target === milo) afterHide++; });
+  check('a visible Milo can be chosen as a target', afterHide > 0 || hunter.target === p, afterHide);
+  return result({ acts: stat.acts });
+}
+
+// ───────────────────────── boss fights ─────────────────────────
+const BOSS_LEVEL = { haeuptling: 2, grauzahn: 4, moormutter: 6, varga: 8, schlackenwaechter: 10, kreischwind: 12, aschenvogt: 14, nachtweberin: 16,
+  frostkoloss: 18, vhar: 20 };
+
+function boss(id, o = {}) {
+  const level = o.level ?? BOSS_LEVEL[id], cls = o.cls ?? 'human';
+  const p = setup(cls, level, o);
+  calibrate();
+  bot.skill = o.skill ?? 0.8;
+  const def = BOSSES[id];
+  if (o.story) G.events.emit('boss:start', { actor: null, name: 'other' });      // unrelated announcement must not count
+  const b = G.game.spawnBoss(id, 100, 114);
+  if (o.story) G.events.emit('boss:start', { actor: b, name: b.name });          // the story announces the fight itself
+  check(`${id}: is a boss with name, title and phases`, b.isBoss && b.name === def.name && b.title === def.title && b.bossDef.phases === def.phases && b.phase === 0);
+  check(`${id}: hit points scale with the level`, b.hpMax === scaleStats(def, level).hp, b.hpMax);
+  const phaseAt = [], hpAtPhase = [];
+  G.events.on('boss:phase', (e) => { phaseAt.push(+G.time.toFixed(1)); hpAtPhase.push(+(e.actor.hp / e.actor.hpMax).toFixed(3)); });
+  let hazardsSeen = 0, peakActors = 0, peakProj = 0, airTime = 0, exposedTime = 0;
+  const t0 = G.time;
+  const ttk = run(o.maxTime ?? 480, () => !b.alive, (i) => {
+    if (i % 30 === 0) {
+      hazardsSeen = Math.max(hazardsSeen, b.hazards.zones.filter((z) => z.active).length + b.hazards.rings.filter((r) => r.active).length);
+      peakActors = Math.max(peakActors, G.actors.length);
+      peakProj = Math.max(peakProj, G.projectiles.activeCount);
+    }
+    if (b.airborne) airTime += 1 / 60;
+    if (b.exposed > 0) exposedTime += 1 / 60;
+  });
+  const all = new Set(def.phases.flatMap((ph) => ph.patterns.flatMap((x) => (x.then ? [x.id, x.then.id] : [x.id]))));
+  const used = Object.keys(stat.patterns).filter((k) => all.has(k));
+  check(`${id}: can be defeated`, !b.alive, `${Math.round(100 * b.hp / b.hpMax)} % left after ${ttk.toFixed(0)} s (phase ${b.phase})`);
+  check(`${id}: goes through every phase in order`, stat.phases.join() === def.phases.slice(1).map((_, i) => i + 1).join(), stat.phases.join());
+  check(`${id}: phases start at their thresholds`, hpAtPhase.every((h, i) => h <= def.phases[i + 1].hpBelow + 0.01 && h >= def.phases[i + 1].hpBelow * 0.9), hpAtPhase.join());
+  const bow = p.classDef?.basic?.type === 'bow';       // an archer keeps away: melee patterns and hits are rare
+  check(`${id}: uses most of its patterns`, used.length >= (bow ? 3 : Math.min(all.size - 1, 6)), `${used.length}/${all.size}: ${used.join(',')}`);
+  check(`${id}: every pattern is telegraphed (≥ ${MIN_WARN} s before it hurts)`, stat.early.length === 0, [...new Set(stat.early)].slice(0, 5).join('; '));
+  check(`${id}: boss:start exactly once`, stat.bossStart === (o.story ? 2 : 1), stat.bossStart);
+  check(`${id}: boss:end ${o.story ? 'left to the story' : 'once'}`, stat.bossEnd === (o.story || b.alive ? 0 : 1), stat.bossEnd);
+  check(`${id}: lands hits`, stat.hits >= 1 || bow, stat.hits);
+  check(`${id}: the fight has a sensible length`, b.alive || (ttk > 35 && ttk < 400), ttk.toFixed(0));
+  const minionsLeft = G.enemies.filter((e) => e !== b && e.alive).length;
+  check(`${id}: reinforcements fall with the boss`, b.alive || minionsLeft === 0, minionsLeft);
+  if (def.flight) check(`${id}: spends time in the air and on the ground`, airTime > 10 && airTime < ttk - 8, `${airTime.toFixed(0)} s of ${ttk.toFixed(0)} s`);
+  if (def.meter?.act) check(`${id}: overheats and is exposed`, exposedTime > 3, exposedTime.toFixed(1));
+  if (log.env.length) check(`${id}: restores the environment`, b.alive || log.env[log.env.length - 1] === 'dusk', log.env.join('>'));
+  run(8);
+  check(`${id}: corpse and hazards are cleaned up`, b.alive || (b.removed && b._disposed && !scene.getObjectByName('boss-hazards') && !scene.getObjectByName('boss-beam')
+    && hazardAt(b.pos.x, b.pos.z, 100) === null));
+  return result({ row: { boss: id, name: def.name, level, cls, hp: b.hpMax, ttk: b.alive ? null : +ttk.toFixed(0), phaseAt: phaseAt.map((t) => Math.round(t - t0)).join('/'),
+    heroBars: +(stat.taken / p.hpMax).toFixed(1), hits: stat.hits, miloDowns: stat.miloDowns, miloDmg: Math.round(stat.miloTaken), used: `${used.length}/${all.size}`,
+    hazards: hazardsSeen, peakActors, peakProj, air: Math.round(airTime), exposed: Math.round(exposedTime) },
+    patterns: stat.patterns, barks: log.barks.filter((x) => !x.startsWith('milo')), sfx: [...log.badSfx], fx: [...log.badFx], fails: log.fails });
+}
+
+// ───────────────────────── boss mechanics, one by one ─────────────────────────
+function mechanics() {
+  const idle = (b) => () => { b.restT = 99; };
+  const rawHit = (src, t, amount) => G.combat.damage(src, t, { amount, raw: true, kind: 'phys' });
+
+  // Vhar: the eclipse spares whoever stands in Milo's light; dusk pools dissolve in it.
+  let p = setup('human', 20);
+  calibrate(); bot.enabled = false;
+  let m = G.halfling;
+  const v = G.game.spawnBoss('vhar', 100, 126);
+  run(1, null, idle(v));
+  const ecl = BOSSES.vhar.phases[1].patterns.find((x) => x.kind === 'eclipse');
+  if (v.act) v.endAct(true);
+  p.teleport(m.pos.x + 1.5, m.pos.z); p.hp = p.hpMax;
+  v.startAct(ecl, p, -1);
+  run(ecl.windup + 0.6, null, idle(v));
+  check('vhar: the eclipse spares the hero in the lantern light', p.hp === p.hpMax && log.barks.some((b) => b.startsWith('milo') && /Licht|Laterne/.test(b)), `${p.hp}/${p.hpMax}`);
+  m.setMode('stay'); p.teleport(m.pos.x + 14, m.pos.z); run(0.2, null, idle(v));
+  if (v.act) v.endAct(true);
+  v.startAct(ecl, p, -1);
+  run(ecl.windup + 0.6, null, idle(v));
+  check('vhar: the eclipse burns the hero outside the light', p.hp < p.hpMax * 0.9, `${Math.round(p.hp)}/${p.hpMax}`);
+  v.hazards.addZone(m.pos.x + 1, m.pos.z + 1, { type: 'dusk', r: 3, dur: 16, dps: 0.6 });
+  v.hazards.addZone(m.pos.x + 30, m.pos.z, { type: 'dusk', r: 3, dur: 16, dps: 0.6 });
+  run(1.6, null, idle(v));
+  check('vhar: dusk pools dissolve in the lantern light and stay elsewhere', hazardAt(m.pos.x + 1, m.pos.z + 1) === null && hazardAt(m.pos.x + 30, m.pos.z) !== null);
+  check('vhar: a boss cannot die before its last phase', (rawHit(p, v, v.hpMax * 3), v.alive && v.hp >= v.hpMax * 0.6), v.hp / v.hpMax);
+
+  // Nachtweberin: the thread binds Milo and tears when she is hurt enough.
+  p = setup('human', 16);
+  calibrate(); bot.enabled = false; p.invulnerable = true;
+  m = G.halfling;
+  const n = G.game.spawnBoss('nachtweberin', 100, 112);
+  run(1, null, idle(n));
+  const reel = BOSSES.nachtweberin.phases[0].patterns.find((x) => x.kind === 'reel');
+  if (n.act) n.endAct(true);
+  n.startAct(reel, p, -1);
+  const d0 = n.distanceTo(m);
+  run(reel.windup + 1.5, null, idle(n));
+  check('nachtweberin: the thread takes Milo, not the hero', n.act?.target === m && n.bound === m && !!m.statuses.rooted && n.breakLeft > 0, `${n.act?.def.id} ${n.bound?.typeId}`);
+  check('nachtweberin: Milo is dragged toward her and hurt', n.distanceTo(m) < d0 - 1.5 && stat.miloTaken > 0, `${d0.toFixed(1)} → ${n.distanceTo(m).toFixed(1)}`);
+  rawHit(p, n, n.hpMax * reel.breakDamage * 1.3);
+  check('nachtweberin: enough damage tears the thread and staggers her', n.bound === null && !m.statuses.rooted && n.staggerT > 0.5 && n.breakLeft === 0, `${n.staggerT}`);
+  run(2.5, null, idle(n));
+  m.setMode('hide'); run(6, null, idle(n));
+  check('nachtweberin: a hidden Milo cannot be bound', m.hidden && n.usable(reel) === false, m.hidden);
+
+  // Schlackenwächter: armoured until he overheats.
+  p = setup('human', 10);
+  calibrate(); bot.enabled = false; p.invulnerable = true;
+  const g = G.game.spawnBoss('schlackenwaechter', 100, 112);
+  run(1, null, idle(g));
+  if (g.act) g.endAct(true);
+  const armoured = rawHit(p, g, 100);
+  g.startAct(BOSSES.schlackenwaechter.meter.act, p, -1);
+  run(0.4, null, idle(g));
+  const open = rawHit(p, g, 100);
+  check('schlackenwaechter: takes far more damage while overheated', g.exposed > 0 && open / armoured > 2.5, `${armoured.toFixed(1)} → ${open.toFixed(1)}`);
+  run(BOSSES.schlackenwaechter.meter.act.dur + 0.5, null, idle(g));
+  check('schlackenwaechter: cools down again', g.exposed === 0 && Math.abs(rawHit(p, g, 100) - armoured) < 0.5 && g.meter === 0);
+
+  // Kreischwind: out of reach in the air, crashes when staggered, takes off again.
+  p = setup('human', 12);
+  calibrate(); bot.enabled = false; p.invulnerable = true;
+  const k = G.game.spawnBoss('kreischwind', 100, 112);
+  run(2.5, null, idle(k));
+  if (k.act) k.endAct(true);
+  run(1.5, null, idle(k));
+  check('kreischwind: flies out of melee reach', k.airborne && k.yOffset > 1.5 && G.combat.damage(p, k, { amount: 50, melee: true }) === 0, k.yOffset.toFixed(2));
+  check('kreischwind: arrows still reach her', G.combat.damage(p, k, { amount: 50, ranged: true }) > 0);
+  k.stagger(1);
+  check('kreischwind: a stagger knocks her out of the air', !k.airborne && k.staggerT >= 2 && k.exposed > 1, `${k.staggerT}`);
+  run(1.5, null, idle(k));
+  check('kreischwind: lies in reach on the ground', k.yOffset < 0.6 && G.combat.damage(p, k, { amount: 50, melee: true }) > 0, k.yOffset.toFixed(2));
+  run(10, null, idle(k));
+  check('kreischwind: takes off again', k.airborne && k.exposed === 0, `${k.airborne} ${k.groundT}`);
+
+  // Difficulty and the story's own announcement.
+  G.profile.difficulty = 'story';
+  const easy = createBoss('haeuptling', 60, 60);
+  G.profile.difficulty = 'hard';
+  const hard = createBoss('haeuptling', 60, 60);
+  check('difficulty: scales boss hit points, damage and pauses', easy.hpMax < hard.hpMax && easy.stats.atk < hard.stats.atk && easy.restBase > hard.restBase);
+  easy.dispose(); hard.dispose();
+  return result();
+}
+
+// ───────────────────────── Milo ─────────────────────────
+async function milo() {
+  const p = setup('human', 4);
+  calibrate();
+  bot.enabled = false;
+  const m = G.halfling;
+  check('Milo: is the halfling actor with a lantern light', m.isHalfling && m.faction === 'hero' && m.mode === 'follow' && m.light?.isPointLight && m.lightRadius > 3, m.lightRadius);
+
+  // follow
+  G.input.simulateMove(0, 1); run(6); G.input.simulateMove(0, 0); run(2);
+  check('follow: keeps up with the hero and stops beside him', p.pos.z > 120 && m.distanceTo(p) < 4.5 && m.distanceTo(p) > 0.8, `${p.pos.z.toFixed(0)} / ${m.distanceTo(p).toFixed(1)}`);
+  p.teleport(160, 160); run(1);
+  check('follow: catches up after being left far behind', m.distanceTo(p) < 5, m.distanceTo(p).toFixed(1));
+
+  // stay
+  m.setMode('stay', { x: 150, z: 150 }); run(8);
+  check('stay: walks to the spot and waits', m.mode === 'stay' && Math.hypot(m.pos.x - 150, m.pos.z - 150) < 1.2);
+  p.teleport(140, 150); run(2);
+  check('stay: does not follow', Math.hypot(m.pos.x - 150, m.pos.z - 150) < 1.2);
+
+  // command button toggles hide / follow
+  G.input.simulate('command', true); step(); G.input.simulate('command', false); run(5);
+  check('command: toggles to hide and Milo settles in cover', m.mode === 'hide' && m.hidden, `${m.mode} ${m.hidden}`);
+  G.input.simulate('command', true); step(); G.input.simulate('command', false); run(3);
+  check('command: toggles back to follow', m.mode === 'follow' && !m.hidden && m.distanceTo(p) < 5);
+
+  // task
+  let done = null, channels = 0;
+  G.events.on('halfling:channel', (e) => { if (e.task === 'ignite' && e.progress >= 0 && e.progress <= 1) channels++; });
+  m.startTask('ignite', { x: 146, z: 156 }, 3).then((ok) => { done = ok; });
+  check('task: mode is task', m.mode === 'task');
+  run(3); await tick();
+  check('task: walks to the spot first', done === null && Math.hypot(m.pos.x - 146, m.pos.z - 156) < 2.2, Math.hypot(m.pos.x - 146, m.pos.z - 156).toFixed(1));
+  run(4); await tick();
+  check('task: finishes and resolves true', done === true && channels > 2, `${done} ${channels}`);
+  let cancelled = null;
+  m.startTask('read', { x: 146, z: 156 }, 20).then((ok) => { cancelled = ok; });
+  run(1); m.setMode('follow'); await tick();
+  check('task: setMode cancels and resolves false', cancelled === false && m.mode === 'follow');
+  check('task: all task ids are accepted', MILO_TASKS.every((t) => { const pr = m.startTask(t, m.pos, 0.2); run(0.6); return pr instanceof Promise; }));
+  await tick();
+
+  // walkPath
+  let walked = null;
+  p.teleport(150, 150); m.teleport(150, 152); run(0.2);
+  m.walkPath([{ x: 150, z: 160 }, { x: 158, z: 160 }], 2.5).then((ok) => { walked = ok; });
+  run(3);
+  const foe = G.game.spawnEnemy('wicht', m.pos.x + 4, m.pos.z + 3, { level: 4, aggro: 'idle' });
+  foe.invulnerable = true; foe.attacks = []; foe.cd = new Float32Array(0);
+  const before = { x: m.pos.x, z: m.pos.z };
+  run(2);
+  check('walkPath: stops and cowers while an enemy is close', Math.hypot(m.pos.x - before.x, m.pos.z - before.z) < 1.5 && walked === null);
+  foe.invulnerable = false; foe.noReward = true; foe.die(null);
+  run(12); await tick();
+  check('walkPath: reaches the last point and resolves true', walked === true && Math.hypot(m.pos.x - 158, m.pos.z - 160) < 1.5, `${walked} ${m.pos.x.toFixed(1)},${m.pos.z.toFixed(1)}`);
+
+  // downed / revive
+  m.setMode('follow'); run(1);
+  const hp0 = m.hpMax;
+  G.combat.damage(null, m, { amount: hp0 * 5, kind: 'phys', raw: true });
+  check('downed: goes down instead of dying', m.downed && m.alive && m.downedTimer > 0 && m.downedMax >= m.downedTimer && stat.events['halfling:downed'] === 1, `${m.downed} ${m.downedTimer}`);
+  const t1 = m.downedTimer; run(2);
+  check('downed: the timer runs and he cannot be hurt', m.downedTimer < t1 - 1.5 && G.combat.damage(null, m, { amount: 50 }) === 0);
+  const wolf = G.game.spawnEnemy('fahlwolf', m.pos.x + 6, m.pos.z, { level: 4, aggro: 'hunt' });
+  p.invulnerable = true;
+  let onDowned = 0;
+  run(3, null, () => { if (wolf.target === m) onDowned++; });
+  check('downed: enemies leave him alone', onDowned === 0, onDowned);
+  wolf.noReward = true; wolf.die(null);
+  m.revive(); run(0.5);
+  check('revive: back on his feet with half his hit points', !m.downed && m.hp >= m.hpMax * 0.45 && stat.events['halfling:revived'] === 1, m.hp);
+  G.combat.damage(null, m, { amount: hp0 * 5, kind: 'phys', raw: true });
+  run(1); G.combat.damage(null, m, { amount: hp0 * 5, kind: 'phys', raw: true });
+  if (!m.downed) { run(3); G.combat.damage(null, m, { amount: hp0 * 5, kind: 'phys', raw: true }); }
+  run(m.downedMax + 1);
+  check('downed: the chapter fails when nobody helps in time', m.downed && log.fails.join() === 'milo', log.fails.join());
+  m.revive(); run(3.5);
+
+  // ember and Glutstoß
+  p.invulnerable = false;
+  check('Glutstoß: refused while the ember is not full', m.glutstoss() === false);
+  m.addEmber(100);
+  const ring = [];
+  for (let i = 0; i < 4; i++) ring.push(G.game.spawnEnemy(i < 3 ? 'wicht' : 'schrat', m.pos.x + Math.sin(i * 1.6) * 5, m.pos.z + Math.cos(i * 1.6) * 5, { level: 4, aggro: 'hunt' }));
+  run(0.3);
+  p.hp = p.hpMax * 0.4;
+  const hpBefore = ring.map((e) => e.hp);
+  const fired = m.glutstoss();
+  check('Glutstoß: fires at full ember, hurts every enemy around, heals the hero, empties the meter',
+    fired && m.ember === 0 && ring.every((e, i) => e.hp < hpBefore[i]) && p.hp > p.hpMax * 0.6 && G.timeScale < 1, `${fired} ${m.ember} ${p.hp / p.hpMax}`);
+  check('Glutstoß: staggers what survives', ring.filter((e) => e.alive).every((e) => e.staggerT > 0));
+  run(3);
+  check('Glutstoß: time returns to normal', G.timeScale === 1, G.timeScale);
+  check('light call: Milo calls the hero to the lantern', m.callToLight() === true && log.barks.some((b) => b.includes('Licht') || b.includes('Laterne')));
+  for (const e of ring) if (e.alive) { e.noReward = true; e.die(null); }
+  check('barks: Milo talks', log.barks.filter((b) => b.startsWith('milo')).length >= 5, log.barks.length);
+  return result({ barks: log.barks.slice(0, 12) });
+}
+
+// ───────────────────────── NPCs ─────────────────────────
+async function npc() {
+  const p = setup('human', 5);
+  calibrate();
+  bot.enabled = false;
+  let talked = 0;
+  const elder = G.game.spawnNpc('elder', 104, 100, { name: 'Älteste Runa', model: 'villager_elder', prompt: 'Sprechen', onInteract: () => { talked++; } });
+  check('npc: peaceful, named, cannot be hurt', elder.faction === 'neutral' && elder.name === 'Älteste Runa' && elder.npcId === 'elder' && G.combat.damage(p, elder, { amount: 50 }) === 0);
+  p.teleport(101.6, 101.5); run(2.5);
+  const want = Math.atan2(p.pos.x - elder.pos.x, p.pos.z - elder.pos.z);
+  check('npc: turns to the hero when he is near', Math.abs(Math.atan2(Math.sin(elder.yaw - want), Math.cos(elder.yaw - want))) < 0.5, elder.yaw.toFixed(2));
+  p.teleport(102.5, 100); run(0.5);
+  G.input.simulate('interact', true); step(); G.input.simulate('interact', false); run(0.3);
+  check('npc: interaction reaches onInteract', talked === 1, talked);
+  let arrived = null;
+  elder.walkTo({ x: 112, z: 106 }, 2.4).then((ok) => { arrived = ok; });
+  run(7); await tick();
+  check('npc: walkTo arrives and resolves true', arrived === true && Math.hypot(elder.pos.x - 112, elder.pos.z - 106) < 1, `${arrived}`);
+  const kid = G.game.spawnNpc('kid', 120, 100, { name: 'Pip', model: 'villager_m', wander: 5 });
+  const k0 = { x: kid.pos.x, z: kid.pos.z }; let roam = 0;
+  run(25, null, () => { roam = Math.max(roam, Math.hypot(kid.pos.x - k0.x, kid.pos.z - k0.z)); });
+  check('npc: wanders around its post', roam > 0.8 && roam < 7.5, roam.toFixed(1));
+
+  // allies fight
+  const guard = G.game.spawnNpc('guard', 96, 104, { name: 'Wächter Tjorn', model: 'dwarf_guard' });
+  const archer = G.game.spawnNpc('ranger', 94, 100, { name: 'Späherin Ilva', model: 'ranger', ally: 'archer' });
+  check('ally: fights for the hero', guard.faction === 'hero' && guard.role && archer.role === 'archer', `${guard.role} ${archer.role}`);
+  p.invulnerable = true;
+  const foes = [];
+  for (let i = 0; i < 3; i++) foes.push(G.game.spawnEnemy('wicht', 96 + i * 2, 116, { level: 5, aggro: 'hunt' }));
+  const took = run(60, () => foes.every((f) => !f.alive));
+  check('ally: allies defeat a small pack on their own', foes.every((f) => !f.alive), `${took.toFixed(0)} s`);
+  const brute = G.game.spawnEnemy('schrat', guard.pos.x, guard.pos.z + 5, { level: 9, aggro: 'hunt' });
+  brute.base.atk *= 6; brute.refreshStats();
+  run(30, () => guard.downed);
+  check('ally: goes down instead of dying', guard.alive && (guard.downed || guard.hp > 0), `${guard.downed}`);
+  brute.noReward = true; brute.die(null);
+  run(15);
+  check('ally: gets up again on his own', !guard.downed && guard.hp > 1, guard.hp);
+  guard.setOrder('follow'); p.teleport(140, 140); run(12);
+  check('ally: follows the hero on order', guard.distanceTo(p) < 7, guard.distanceTo(p).toFixed(1));
+  return result();
+}
+
+// ───────────────────────── screenshots ─────────────────────────
+function show(kind, id, o = {}) {
+  const level = o.level ?? (kind === 'boss' ? BOSS_LEVEL[id] : 6);
+  const p = setup(o.cls ?? 'human', level);
+  calibrate();
+  let subject;
+  if (kind === 'boss') subject = G.game.spawnBoss(id, 100, 112);
+  else {
+    const n = o.count ?? 3;
+    for (let i = 0; i < n; i++) subject = G.game.spawnEnemy(id, 100 + (i - (n - 1) / 2) * 2.4, 110, { level, aggro: 'hunt', elite: o.elite && i === 0 });
+    subject = G.enemies[0];
+  }
+  if (o.phase && subject.isBoss) subject.hp = subject.hpMax * (subject.bossDef.phases[o.phase].hpBelow - 0.01);
+  p.invulnerable = !!o.safe;
+  let caught = false;
+  run(o.t ?? 8, () => {
+    if (!o.until) return false;
+    const a = subject.act;
+    caught = !!a && a.def.id === o.until && a.t >= (o.at ?? 0.5);
+    return caught;
+  });
+  if (o.extra) run(o.extra);
+  const s = subject.alive ? subject : G.enemies.find((e) => e.alive) ?? p;
+  const cx = (p.pos.x + s.pos.x) / 2, cz = (p.pos.z + s.pos.z) / 2;
+  const dx = s.pos.x - p.pos.x, dz = s.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1;
+  const dist = o.dist ?? Math.max(9, d * 1.1 + 6), height = o.height ?? dist * 0.55, side = o.side ?? 0.5;
+  camera.position.set(cx - (dx / d) * dist * (1 - side) + (dz / d) * dist * side, height, cz - (dz / d) * dist * (1 - side) - (dx / d) * dist * side);
+  camera.lookAt(cx, o.lookY ?? 1.2, cz);
+  renderer.render(scene, camera);
+  document.getElementById('hud').textContent = `${kind} ${id}  ${s.name ?? ''}  phase ${s.phase ?? '-'}  act ${s.act?.def.id ?? '-'}  hp ${Math.round(100 * s.hp / s.hpMax)} %`;
+  return { caught, act: s.act?.def.id ?? null, phase: s.phase ?? null, hp: +(s.hp / s.hpMax).toFixed(2), errors: errors.splice(0), time: +G.time.toFixed(1) };
+}
+
+window.__ai = { unit, duel, group, boss, mechanics, milo, npc, show, ENEMY_IDS, BOSS_IDS, BOSS_LEVEL };
+window.__aiReady = true;
+</script>
+</body>
+</html>
