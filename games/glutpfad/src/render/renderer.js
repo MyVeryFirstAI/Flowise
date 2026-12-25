@@ -8,15 +8,16 @@ import { EnvBlend, relayEnv, syncFog } from './sky.js';
 
 /**
  * Settings per quality tier. Other modules read the active one via G.renderer.tier
- * (e.g. `grassDensity` for vegetation scatter, `pointLights` for the effect light pool, `particles` as a count scale).
+ * (e.g. `grassDensity` for vegetation scatter, `pointLights` for the effect light pool, `particles` as a count scale,
+ * `actorShadows` for how many characters cast a shadow, see game.updateShadows).
  */
 export const QUALITY_TIERS = {
   low: { name: 'low', pixelRatio: 1.0, shadowMap: 1024, shadowEvery: 2, bloom: false, bloomDiv: 4, samples: 0, sharpen: false,
-    grassDensity: 0.35, pointLights: 1, particles: 0.6 },
+    grassDensity: 0.35, pointLights: 1, particles: 0.6, actorShadows: 5 },
   medium: { name: 'medium', pixelRatio: 1.5, shadowMap: 1536, shadowEvery: 1, bloom: true, bloomDiv: 4, samples: 0, sharpen: false,
-    grassDensity: 0.7, pointLights: 1, particles: 1 },
+    grassDensity: 0.7, pointLights: 1, particles: 1, actorShadows: 8 },
   high: { name: 'high', pixelRatio: 2.0, shadowMap: 2048, shadowEvery: 1, bloom: true, bloomDiv: 2, samples: 4, sharpen: true,
-    grassDensity: 1, pointLights: 2, particles: 1 },
+    grassDensity: 1, pointLights: 2, particles: 1, actorShadows: 24 },
 };
 const TIER_ORDER = ['low', 'medium', 'high'];
 
@@ -27,6 +28,15 @@ const FAST_MS = 17.6;          // at display rate → may raise again
 const SCALE_MIN = 0.6, SCALE_DOWN = 0.12, SCALE_UP = 0.07;
 const UP_WAIT_START = 6, UP_WAIT_MAX = 48;     // fast windows required before raising (doubles after each drop)
 const SETTLE_FRAMES = 30;      // frames ignored after any change (shader compiles, reallocations)
+
+/**
+ * three.js lets point lights rise without bound close to their source: whoever carries or stands beside a lantern burns
+ * out to white. Real flames have a size; this caps the falloff near the source and leaves it unchanged a few metres away.
+ */
+function softenPointLights() {
+  const hard = 'max( pow( lightDistance, decayExponent ), 0.01 )', chunk = THREE.ShaderChunk;
+  chunk.lights_pars_begin = chunk.lights_pars_begin.replace(hard, '( pow( lightDistance, decayExponent ) + 2.0 )');
+}
 
 /** Guess a starting tier for 'auto' from coarse device hints. */
 function guessTier() {
@@ -177,6 +187,7 @@ export function createRenderer() {
         throw new Error('WebGL 2 wird von diesem Gerät oder Browser nicht unterstützt.', { cause: err });
       }
       R.three = three;
+      softenPointLights();
       three.outputColorSpace = THREE.SRGBColorSpace;
       three.toneMapping = THREE.NoToneMapping;          // tonemapping happens in the composite pass
       three.shadowMap.enabled = true;
@@ -269,6 +280,7 @@ export function createRenderer() {
       if (needsResize) R.resize();
       if (blend.update(dt)) pushGrade();
       if (R.tier.shadowEvery > 1 && frame % R.tier.shadowEvery === 0) three.shadowMap.needsUpdate = true;
+      G.level?.prepareView?.(G.camera);
       three.info.reset();
       postfx.render(G.scene, G.camera, time);
       R.stats.calls = three.info.render.calls;

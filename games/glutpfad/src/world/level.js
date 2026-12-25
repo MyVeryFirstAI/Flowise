@@ -239,6 +239,9 @@ export class Level {
     this.props?.update?.(dt);
   }
 
+  /** Choose what is drawn for a camera; the renderer calls this right before every frame. */
+  prepareView(camera) { this.props?.prepareView?.(camera); }
+
   /** Remove the level from the scene and free everything it created. */
   dispose() {
     if (this._disposed) return;

@@ -3,7 +3,7 @@
 import * as THREE from '../../three.js';
 import { Rig } from '../rig.js';
 import { Animator, HUMANOID } from '../anim.js';
-import { buildHumanoid, registerModel } from '../characters.js';
+import { ELITE_AURA, buildHumanoid, registerModel } from '../characters.js';
 import { easeInOut, easeOutCubic } from '../../core/util.js';
 import { CREATURE_DIMENSIONS } from './dims.js';
 
@@ -11,8 +11,8 @@ export const DEG = Math.PI / 180;
 
 /** Colours shared by the Fahlen (pale things of the long dusk). */
 export const FAHL = {
-  skin: 0x8e979d, eye: 0xd6efff, crack: 0x9fcdf2, rag: 0x443e42, bone: 0xc8c0ac,
-  ash: 0x74747b, ashDark: 0x46464c, ember: 0xff7a2e, violet: 0xb49cff, frost: 0xbfe2f2, frostDeep: 0x6f9db8,
+  eye: 0xd6efff, crack: 0x9fcdf2, rag: 0x443e42, bone: 0xc8c0ac,
+  ember: 0xff7a2e, violet: 0xb49cff, frost: 0xbfe2f2, frostDeep: 0x6f9db8,
 };
 
 /** Arm pose that carries a pole weapon upright beside the body (anim.js' own staff / spear holds lay it flat). */
@@ -21,7 +21,7 @@ export const POLE_HOLD = { sh: [0, 0, 0], arm: [-26, 0, 12], fore: [-56, 0, 0], 
 export const SPEAR_HOLD = { sh: [0, 0, 0], arm: [-18, 0, 12], fore: [-50, 0, 0], hand: [22, 0, 0], runW: 0.7 };
 
 const EASE = {
-  lin: (t) => t, io: easeInOut, out: easeOutCubic, in: (t) => t * t * t,
+  lin: (t) => t, io: easeInOut, out: easeOutCubic, in: (t) => t * t,
   snap: (t) => 1 - Math.pow(1 - t, 4), soft: (t) => t * t * (3 - 2 * t),
 };
 
@@ -143,6 +143,7 @@ export function makeCreature(bp, o = {}) {
     stowWeapon() {},
     setGlow(v) { rig.setGlow(v); },
     flash(color, strength, dur) { rig.flash(color, strength, dur); },
+    setElite(on = true, color = ELITE_AURA) { rig.setAura(on ? color : null); },
     dispose() { rig.dispose(); group.removeFromParent(); },
   }, o.id, o.dimScale ?? 1);
 }

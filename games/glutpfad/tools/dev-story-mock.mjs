@@ -73,7 +73,8 @@ export function installMock(chapter, opts = {}) {
   const start = chapter.pois.start ?? [10, 10];
   const player = makeActor('hero', start[0], start[1], { isPlayer: true, hp: 100, hpMax: 100, potions: 2, classDef: { id: opts.classId ?? 'elf' } });
   const milo = makeActor('milo', start[0] + 1.5, start[1] - 1, {
-    isHalfling: true, hp: 40, hpMax: 40, mode: 'follow', downed: false, ember: 0, order: null,
+    isHalfling: true, hp: 40, hpMax: 40, mode: 'follow', downed: false, ember: 0, lightLevel: 1, order: null,
+    addEmber(n) { this.ember = Math.min(100, Math.max(0, this.ember + n)); },
     endOrder(ok) { const o = this.order; this.order = null; o?.resolve(ok); },
     setMode(mode, pos) { this.endOrder(false); this.mode = mode; rec('milo:mode', { mode, pos }); },
     startTask(task, pos, duration) {
@@ -137,6 +138,8 @@ export function installMock(chapter, opts = {}) {
     fade(out, dur) { rec('ui:fade', { out, dur }); return Promise.resolve(); },
     bossBar(actor, name, title) { rec('ui:bossBar', { id: actor?.id ?? null, name, title }); },
     progressBar(label, value) { rec('ui:progressBar', { label, value }); },
+    hint(spec) { rec('ui:hint', { ...spec }); },
+    hintDone(followed) { rec('ui:hintDone', { followed }); },
   };
   const cam = {
     cinematic(shot) { rec('cam:cinematic', { shot }); return Promise.resolve(); },

@@ -117,6 +117,7 @@ function installMocks() {
     heightAt: () => 0, surfaceAt: () => 'grass',
     isWalkable: (x, z, r = 0) => x > 2 && x < 198 && z > 2 && z < 198 && !inWall(x, z, r),
     hasLineOfSight: (a, b) => !wall || !segHitsBox(a.x, a.z, b.x, b.z, wall),
+    walkableLine: (a, b) => !wall || !segHitsBox(a.x, a.z, b.x, b.z, wall, 0.6),
     resolveMove(pos, r, dx, dz) {
       const nx = Math.min(198, Math.max(2, pos.x + dx)), nz = Math.min(198, Math.max(2, pos.z + dz));
       if (!inWall(nx, nz, r)) { pos.x = nx; pos.z = nz; }
@@ -128,7 +129,7 @@ function installMocks() {
       log.pathCalls++;
       if (!wall || !segHitsBox(a.x, a.z, b.x, b.z, wall, 0.6)) return [{ x: a.x, z: a.z }, { x: b.x, z: b.z }];
       // Around the nearer end of the wall: the corner on the walker's side, then the one on the goal's side.
-      const m = 1.6, zA = a.z > wall.z1 ? wall.z1 + m : wall.z0 - m, zB = zA > wall.z1 ? wall.z0 - m : wall.z1 + m;
+      const m = 1.6, zA = (a.z < wall.z0 || a.z > wall.z1 ? a.z : b.z) > wall.z1 ? wall.z1 + m : wall.z0 - m, zB = zA > wall.z1 ? wall.z0 - m : wall.z1 + m;
       const len = (pts) => pts.reduce((sum, q, i) => sum + (i ? Math.hypot(q.x - pts[i - 1].x, q.z - pts[i - 1].z) : 0), 0);
       const around = (x) => {
         const pts = [{ x: a.x, z: a.z }, { x, z: zA }, { x, z: zB }, { x: b.x, z: b.z }];
@@ -228,7 +229,7 @@ function setup(classId = 'human', level = 1, o = {}) {
   installMocks(); resetLog();
   G.profile = newProfile(classId, level);
   if (o.difficulty) G.profile.difficulty = o.difficulty;
-  G.chapter.enemyLevel = level;
+  G.chapter.enemyLevel = o.enemyLevel ?? level;
   G.combat = createCombat();
   G.projectiles = createProjectiles();
   G.progression = createProgression();
@@ -638,12 +639,15 @@ function group() {
 }
 
 // ───────────────────────── boss fights ─────────────────────────
-const BOSS_LEVEL = { haeuptling: 2, grauzahn: 4, moormutter: 6, varga: 8, schlackenwaechter: 10, kreischwind: 12, aschenvogt: 14, nachtweberin: 16,
-  frostkoloss: 18, vhar: 20 };
+/** Enemy level of each boss's chapter and the hero level expected at its end (docs/STORY.md). */
+const BOSS_LEVEL = { haeuptling: 1, grauzahn: 2, moormutter: 3, varga: 4, schlackenwaechter: 6, kreischwind: 7, aschenvogt: 8, nachtweberin: 10,
+  frostkoloss: 11, vhar: 12 };
+const HERO_LEVEL = { haeuptling: 2, grauzahn: 4, moormutter: 6, varga: 8, schlackenwaechter: 10, kreischwind: 12, aschenvogt: 14, nachtweberin: 16,
+  frostkoloss: 18, vhar: 19 };
 
 function boss(id, o = {}) {
   const level = o.level ?? BOSS_LEVEL[id], cls = o.cls ?? 'human';
-  const p = setup(cls, level, o);
+  const p = setup(cls, o.heroLevel ?? HERO_LEVEL[id] ?? level, { ...o, enemyLevel: level });
   calibrate();
   bot.skill = o.skill ?? 0.8;
   const def = BOSSES[id];
@@ -909,6 +913,13 @@ async function npc() {
   for (let i = 0; i < 3; i++) foes.push(G.game.spawnEnemy('wicht', 96 + i * 2, 116, { level: 5, aggro: 'hunt' }));
   const took = run(60, () => foes.every((f) => !f.alive));
   check('ally: allies defeat a small pack on their own', foes.every((f) => !f.alive), `${took.toFixed(0)} s`);
+  const lone = G.game.spawnNpc('lone', 60, 60, { name: 'Späher Oswin', model: 'ranger', ally: 'archer' });
+  const chaser = G.game.spawnEnemy('wicht', 60, 62.5, { level: 5, aggro: 'hunt' });
+  lone.invulnerable = true;
+  run(25, () => !chaser.alive);
+  check('ally: an archer pressed by a runner still shoots', chaser.hp < chaser.hpMax * 0.6, `${Math.round(chaser.hp)}/${chaser.hpMax}`);
+  if (chaser.alive) { chaser.noReward = true; chaser.die(null); }
+  G.game.removeActor?.(lone);
   const brute = G.game.spawnEnemy('schrat', guard.pos.x, guard.pos.z + 5, { level: 9, aggro: 'hunt' });
   brute.base.atk *= 6; brute.refreshStats();
   run(30, () => guard.downed);
@@ -924,7 +935,7 @@ async function npc() {
 // ───────────────────────── screenshots ─────────────────────────
 function show(kind, id, o = {}) {
   const level = o.level ?? (kind === 'boss' ? BOSS_LEVEL[id] : 6);
-  const p = setup(o.cls ?? 'human', level);
+  const p = setup(o.cls ?? 'human', kind === 'boss' ? HERO_LEVEL[id] ?? level : level, { enemyLevel: level });
   calibrate();
   let subject;
   if (kind === 'boss') subject = G.game.spawnBoss(id, 100, 112);

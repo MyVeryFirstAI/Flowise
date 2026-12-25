@@ -10,6 +10,8 @@ import * as S from '../src/story/schema.js';
 const TRAVEL_SPEED = 5;
 const READ_CPS = 15;
 const LINE_PAUSE = 0.9;
+/** Longest control hint that still fits its card on a phone in two lines. */
+const HINT_CHARS = 90;
 
 /** Rough seconds a player needs per enemy, by type (unknown types count 9 s). */
 const ENEMY_SECONDS = {
@@ -23,10 +25,12 @@ const BOSS_SECONDS_DEFAULT = 160;
 /** Valid state keys per interactive object type. */
 const OBJECT_STATE = {
   beacon: ['lit'], gate: ['open'], bridge: ['down'], chest: ['open'], lever: ['on'], brazier: ['lit'], shrine: ['active'],
-  lorestone: ['read'], barricade: ['broken'], campfire: ['lit'], pickup: ['taken'], cart: [], door: ['open'],
+  lorestone: ['read'], barricade: ['broken'], campfire: ['lit'], pickup: ['taken'], cart: ['at', 'rot'], door: ['open'],
 };
 const FIXED_SPEAKERS = ['milo', 'hero', 'narrator'];
 const CAMERA_ACTORS = ['hero', 'milo'];
+const NPC_ROLES = ['soldier', 'archer'];
+const NPC_ORDERS = ['hold', 'follow', 'guard'];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isStr = (v) => typeof v === 'string' && v.trim().length > 0;
@@ -133,11 +137,12 @@ function lines(c, where, list, field, required = true) {
     const at = `${where} ${field}[${i}]`;
     if (!isObj(line)) { err(c, at, 'line must be an object {who, text}'); return; }
     if (!isStr(line.who)) err(c, at, 'missing "who"');
-    else if (!FIXED_SPEAKERS.includes(line.who) && !c.speakers.has(line.who)) {
-      err(c, at, `unknown speaker "${line.who}" (not 'milo', 'hero', 'narrator', a chapter npc or an npc spawned earlier)`);
+    else if (!FIXED_SPEAKERS.includes(line.who) && !S.BOSS_SPEAKERS[line.who] && !c.speakers.has(line.who)) {
+      err(c, at, `unknown speaker "${line.who}" (not 'milo', 'hero', 'narrator', a boss id, a chapter npc or an npc spawned earlier)`);
     }
     const chars = text(c, at, line.text, 'text');
     if (line.dur !== undefined) number(c, at, line.dur, 'dur', { min: 0.3 });
+    for (const key of ['portrait', 'emotion']) if (line[key] !== undefined && !isStr(line[key])) err(c, at, `"${key}" must be a string`);
     seconds += (line.dur ?? chars / READ_CPS) + LINE_PAUSE;
   });
   return seconds;
@@ -162,6 +167,13 @@ function groups(c, where, list, field, required = true) {
     if (countOk) seconds += g.count * (ENEMY_SECONDS[g.type] ?? 9) * (g.elite ? 2 : 1);
   });
   return seconds;
+}
+
+/** Behaviour of an npc: strolling villagers, fighting allies and their standing order. */
+function npcOptions(c, where, n) {
+  if (n.wander !== undefined && typeof n.wander !== 'boolean') number(c, where, n.wander, 'wander', { min: 0, max: 20 });
+  if (n.ally !== undefined && typeof n.ally !== 'boolean') oneOf(c, where, n.ally, NPC_ROLES, 'ally');
+  oneOf(c, where, n.order, NPC_ORDERS, 'order', false);
 }
 
 /** Interactive object reference; returns its prop definition or null. */
@@ -471,10 +483,11 @@ const BEATS = {
       c.present.delete(b.id);
       return newEstimate();
     }
-    oneOf(c, where, b.model, S.NPC_MODELS, 'model');
+    oneOf(c, where, b.model, S.STORY_MODELS, 'model');
     text(c, where, b.name, 'name');
     position(c, where, b.at, 'at');
     number(c, where, b.yaw, 'yaw', { required: false });
+    npcOptions(c, where, b);
     c.present.add(b.id); c.speakers.add(b.id);
     return newEstimate();
   },
@@ -510,7 +523,8 @@ const BEATS = {
   sfx(b, c, where) { oneOf(c, where, b.name, S.SFX, 'name'); return newEstimate(); },
 
   milo(b, c, where) {
-    oneOf(c, where, b.mode, S.MILO_MODES, 'mode');
+    oneOf(c, where, b.mode, S.MILO_MODES, 'mode', b.light === undefined);
+    number(c, where, b.light, 'light', { min: 0, max: 1.5, required: false });
     position(c, where, b.at, 'at', false);
     return newEstimate();
   },
@@ -555,6 +569,23 @@ const BEATS = {
   },
 
   end() { return newEstimate(); },
+
+  hint(b, c, where) {
+    const split = isObj(b.text) && ('touch' in b.text || 'keys' in b.text);
+    if (split) {
+      for (const key of Object.keys(b.text)) if (key !== 'touch' && key !== 'keys') err(c, where, `"text" has unknown variant "${key}"`);
+    }
+    for (const [value, field] of split ? [[b.text.touch, 'text.touch'], [b.text.keys, 'text.keys']] : [[b.text, 'text']]) {
+      const chars = text(c, where, value, field);
+      if (chars > HINT_CHARS) warn(c, where, `"${field}" is ${chars} characters long – hints should stay below ${HINT_CHARS}`);
+    }
+    oneOf(c, where, b.action, S.HINT_ACTIONS, 'action', !!b.wait);
+    number(c, where, b.dur, 'dur', { min: 2, max: 30, required: false });
+    if (b.wait !== undefined && typeof b.wait !== 'boolean') err(c, where, '"wait" must be true or false');
+    return { ...newEstimate(), other: b.wait ? 4 : 0 };
+  },
+
+  ember(b, c, where) { number(c, where, b.value, 'value', { min: 0, max: 100 }); return newEstimate(); },
 };
 
 function scale(e, f) { e.talk *= f; e.travel *= f; e.combat *= f; e.other *= f; return e; }
@@ -708,10 +739,11 @@ function checkNpcs(c, def) {
     if (FIXED_SPEAKERS.includes(n.id)) err(c, where, `id "${n.id}" is a reserved speaker`);
     if (c.present.has(n.id)) err(c, where, `duplicate npc id "${n.id}"`);
     c.present.add(n.id); c.speakers.add(n.id);
-    oneOf(c, where, n.model, S.NPC_MODELS, 'model');
+    oneOf(c, where, n.model, S.STORY_MODELS, 'model');
     text(c, where, n.name, 'name');
     position(c, where, n.at, 'at');
     number(c, where, n.yaw, 'yaw', { required: false });
+    npcOptions(c, where, n);
   });
 }
 

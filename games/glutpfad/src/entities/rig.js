@@ -144,6 +144,8 @@ export class Sculpt {
    * o.inner colour of an inner shell (for open sweeps) · o.thick shell thickness · o.grad [mulStart, mulEnd]
    * o.ripple(theta, t01) radial modulation · o.color / o.mat / o.w defaults · o.noise colour jitter
    * o.paint(x, y, z, rgb) -> rgb  per-vertex colour override (soft painted shading)
+   * o.level: rings stay parallel to the reference axes instead of tilting with the path (feet, sagging hems)
+   * o.lift(theta, t01) -> metres added to the height of a vertex (slanted or frayed hems)
    * @returns {[number, number]} [firstVertex, vertexCount]
    */
   tube(o) {
@@ -189,7 +191,7 @@ export class Sculpt {
     for (let i = 0; i < n; i++) {
       const ring = rings[i];
       const a = rings[Math.max(i - 1, 0)].p, b = rings[Math.min(i + 1, n - 1)].p;
-      const t = n > 1 ? dir(a, b) : [0, 1, 0];
+      const t = o.level ? [0, Math.sign(b[1] - a[1]) || 1, 0] : n > 1 ? dir(a, b) : [0, 1, 0];
       // right axis ⟂ tangent
       let d = axr[0] * t[0] + axr[1] * t[1] + axr[2] * t[2];
       let r = [axr[0] - d * t[0], axr[1] - d * t[1], axr[2] - d * t[2]];
@@ -220,7 +222,8 @@ export class Sculpt {
         const th = a0 + (a1 - a0) * (j / seg) + (ring.tw ?? 0);
         const k = o.ripple ? 1 + o.ripple(th, tt) : 1;
         const sx = sgnPow(Math.cos(th), e) * rx * k, sz = sgnPow(Math.sin(th), e) * rz * k;
-        const x = ring.p[0] + r[0] * sx + f[0] * sz, y = ring.p[1] + r[1] * sx + f[1] * sz, z = ring.p[2] + r[2] * sx + f[2] * sz;
+        const x = ring.p[0] + r[0] * sx + f[0] * sz, z = ring.p[2] + r[2] * sx + f[2] * sz;
+        const y = ring.p[1] + r[1] * sx + f[1] * sz + (o.lift ? o.lift(th, tt) : 0);
         this._vert(x, y, z, o.paint ? o.paint(x, y, z, col) : col, rsurf, typeof w === 'function' ? w(th, x, y, z, tt) : w, noise);
       }
     }
@@ -343,26 +346,62 @@ export class Sculpt {
 // Material: one MeshStandardMaterial per rig instance (same shader program for all) with per-vertex
 // roughness/metalness/emissive, a glow multiplier and an additive flash colour.
 // ---------------------------------------------------------------------------------------------------------------------
-/** Create the vertex-colour material used by rigs and weapons. Returns material with .userData.uniforms {uGlow,uFlash}. */
-export function createRigMaterial() {
-  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) } };
+/** Cool rim light (linear rgb) that lifts silhouettes off dark ground. */
+const RIM = [0.17, 0.2, 0.27];
+/** Share of the surface colour that stays visible without any light, so nobody turns into a black hole in caves (heroes: more). */
+const FILL = 0.07;
+export const HERO_FILL = 0.16;
+
+/**
+ * Create the vertex-colour material used by rigs and weapons: per-vertex surface, a cool rim light and a trace of fill.
+ * Returns the material with .userData.uniforms {uGlow, uFlash, uRim, uFill, uAura}. With `dusk` it also gets {uDusk, uTime, uSpan}: cloth and
+ * skin below the head dissolve from the ground upwards into night with cold stars in it (uDusk 0 … 1, uSpan = rest heights).
+ */
+export function createRigMaterial(dusk = false) {
+  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) } };
+  if (dusk) Object.assign(uniforms, { uDusk: { value: 0 }, uTime: { value: 0 }, uSpan: { value: new THREE.Vector2(0, 2) } });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   mat.userData.uniforms = uniforms;
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uGlow = uniforms.uGlow;
-    shader.uniforms.uFlash = uniforms.uFlash;
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
+      .replace('#include <common>', `#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;${dusk ? '\nvarying vec3 vRest;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSurf = surf;${dusk ? '\nvRest = position;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;\nuniform float uGlow;\nuniform vec3 uFlash;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;${dusk ? DUSK_HEAD : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vSurf.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vSurf.y;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (vSurf.z * uGlow) + uFlash;');
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimUp = 0.55 + 0.45 * (vec4(normal, 0.0) * viewMatrix).y;
+        float graze = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        float rim = pow(graze, 2.6) * rimUp;
+        ${dusk ? DUSK_BODY : ''}
+        totalEmissiveRadiance += vColor.rgb * (vSurf.z * uGlow + uFill) + uRim * rim * (0.35 + vColor.rgb) + uAura * (0.05 + graze * graze) + uFlash;`);
   };
-  mat.customProgramCacheKey = () => 'glut-rig-1';
+  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-4' : 'glut-rig-4');
   return mat;
 }
+
+const DUSK_HEAD = `
+uniform float uDusk; uniform float uTime; uniform vec2 uSpan; varying vec3 vRest;
+float duskHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float duskNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(duskHash(i), duskHash(i + vec3(1, 0, 0)), f.x), mix(duskHash(i + vec3(0, 1, 0)), duskHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(duskHash(i + vec3(0, 0, 1)), duskHash(i + vec3(1, 0, 1)), f.x), mix(duskHash(i + vec3(0, 1, 1)), duskHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
+const DUSK_BODY = `if (vSurf.z < 0.01 && vSurf.y < 0.2 && uDusk > 0.0) {
+          float h01 = (vRest.y - uSpan.x) / (uSpan.y - uSpan.x);
+          float edge = uDusk * 1.3 - h01 + (duskNoise(vRest * 7.0 + vec3(0.0, -uTime * 0.5, 0.0)) - 0.5) * 0.45;
+          if (edge > 0.55) discard;
+          float night = smoothstep(-0.12, 0.12, edge);
+          vec3 cell = floor(vRest * 26.0);
+          vec3 at = fract(vRest * 26.0) - 0.5;
+          float seed = duskHash(cell);
+          float star = step(0.93, seed) * smoothstep(0.42, 0.05, length(at)) * (0.55 + 0.45 * sin(uTime * 2.0 + seed * 90.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.013, 0.035), night);
+          totalEmissiveRadiance += night * star * vec3(0.8, 0.9, 1.3) * uGlow + night * rim * vec3(0.16, 0.14, 0.34);
+        }`;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Rig runtime
@@ -393,6 +432,7 @@ export class Rig {
     this.windScale = 1;
     this._flashT = 0; this._flashDur = 0;
     this._flashCol = new THREE.Color();
+    this._aura = null;
 
     const all = {};
     for (const d of bp.bones) {
@@ -413,9 +453,11 @@ export class Rig {
       palette.push(all[name]);
       inverses.push(new THREE.Matrix4().makeTranslation(-d.pos[0], -d.pos[1], -d.pos[2]));
     }
-    this.material = createRigMaterial();
+    this.material = createRigMaterial(!!opts.dusk);
+    if (opts.fill != null) this.material.userData.uniforms.uFill.value = opts.fill;
     this.mesh = new THREE.SkinnedMesh(bp.geometry, this.material);
     this.mesh.name = 'rigMesh';
+    this._solid = true; this._shadow = true;       // see setOpacity() and setShadow()
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = false;
     this.skeleton = new THREE.Skeleton(palette, inverses);
@@ -465,6 +507,7 @@ export class Rig {
       const k = this._flashDur > 0 ? this._flashT / this._flashDur : 0;
       this.material.userData.uniforms.uFlash.value.copy(this._flashCol).multiplyScalar(k * k);
     }
+    if (this._aura) this.material.userData.uniforms.uAura.value.copy(this._aura).multiplyScalar(0.95 + 0.3 * Math.sin(t * 3.2));
     for (let ci = 0; ci < this.chains.length; ci++) {
       const c = this.chains[ci], d = c.def, root = c.objs[0], parent = root.parent;
       if (!parent) continue;
@@ -516,13 +559,27 @@ export class Rig {
     this.material.userData.uniforms.uFlash.value.copy(this._flashCol);
   }
 
+  /** Elite look: a broad pulsing rim in the given colour around the whole silhouette (null switches it off). */
+  setAura(color) {
+    this._aura = color == null ? null : new THREE.Color(color);
+    if (!this._aura) this.material.userData.uniforms.uAura.value.setRGB(0, 0, 0);
+  }
+
+  /** Whether the character may cast a shadow (the game grants it to the nearest ones only). */
+  setShadow(on) {
+    if (on === this._shadow) return;
+    this._shadow = on;
+    this.mesh.castShadow = on && this._solid;
+  }
+
   /** Fade the whole character (1 = opaque). */
   setOpacity(a) {
     const m = this.material;
     const tr = a < 0.999;
     if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
     m.opacity = a;
-    this.mesh.castShadow = a > 0.5;
+    this._solid = a > 0.5;
+    this.mesh.castShadow = this._solid && this._shadow;
   }
 
   /** Show/hide an embedded weapon (name) or all of them (name omitted / null). */
@@ -614,8 +671,8 @@ const mixW = (a, b, t) => {
   return out;
 };
 
-/** Weight spec along a bone chain: d = distance from the first pivot, pivots = cumulative distances of the chain bones. */
-function chainWeights(d, pivots, names, parent) {
+/** Skin weights along a bone chain: d = distance from the first pivot, pivots = cumulative distances of the chain bones. */
+export function chainWeights(d, pivots, names, parent) {
   if (d <= 0) return { [parent]: 0.5, [names[0]]: 0.5 };
   for (let k = 0; k < names.length; k++) {
     const d0 = pivots[k], d1 = k + 1 < pivots.length ? pivots[k + 1] : Infinity;
@@ -627,6 +684,18 @@ function chainWeights(d, pivots, names, parent) {
     }
   }
   return names[names.length - 1];
+}
+
+/** Point on the torso surface at height y and angle th (PI/2 = front) with its skin weights. */
+export function onTorso(k, y, th, off = 0) {
+  const t = k.torsoAt(y);
+  return { p: [Math.cos(th) * (t.rx + off), y, t.cz + Math.sin(th) * (t.rz + off)], w: t.w };
+}
+
+/** Point on the skull at normalised head height y and angle th. */
+export function onHead(k, y, th, off = 0) {
+  const { hy, h, at } = k.head, c = at(y);
+  return [Math.cos(th) * (c.rx + off), hy + y * h, c.cz + Math.sin(th) * (c.rz + off)];
 }
 
 /** Glowing diamond-shaped rune glyph lying in the XY plane (centre c, half width hw, half height hh, stroke t). */
@@ -658,20 +727,20 @@ export function buildHumanoidBlueprint(specIn) {
   const seg = spec.detail >= 1 ? 10 : 8;
 
   // --- dimensions -------------------------------------------------------------------------------------------------
-  const headH = 0.235 * spec.headScale * lerp(0.84, 1, clamp01((H - 1.0) / 0.8));
+  const headH = 0.262 * spec.headScale * lerp(0.84, 1, clamp01((H - 1.0) / 0.8));
   const neckLen = 0.07 * spec.neck * Math.pow(H / 1.8, 0.5);
   const legLen = H * spec.legRatio;
   const ankleY = 0.075 * Math.pow(H / 1.8, 0.6);
   const kneeY = ankleY + (legLen - ankleY) * 0.49;
   const neckBaseY = H - headH - neckLen;
-  const shoulderY = neckBaseY - 0.045 * u;
+  const shoulderY = neckBaseY - 0.064 * u;
   const torsoLen = neckBaseY - legLen;
   const sw = spec.shoulderWidth / 2;
   const thR = 0.082 * B * u, knR = 0.056 * B * u, caR = 0.058 * B * u, anR = 0.04 * B * u;
   const hw = Math.max(spec.hipWidth != null ? spec.hipWidth / 2 : sw * 0.46, thR * 0.98);
-  const uaR = 0.054 * B * u, elR = 0.042 * B * u, foR = 0.044 * B * u, wrR = 0.032 * B * u;
+  const uaR = 0.057 * B * u, elR = 0.043 * B * u, foR = 0.044 * B * u, wrR = 0.032 * B * u;
   const uaLen = 0.162 * H * spec.armScale, faLen = 0.146 * H * spec.armScale;
-  const hs = Math.pow(H / 1.8, 0.75) * spec.handScale * Math.pow(B, 0.35);
+  const hs = 1.12 * Math.pow(H / 1.8, 0.75) * spec.handScale * Math.pow(B, 0.35);
   const chestX = sw - uaR * 0.35, chestZ = 0.112 * B * u;
   const waistX = chestX * lerp(0.8, 1.06, clamp01(spec.belly)), waistZ = 0.098 * B * u * (1 + spec.belly * 0.5);
   const pelvisX = hw + thR * 0.72, pelvisZ = 0.104 * B * u * (1 + spec.belly * 0.2);
@@ -719,7 +788,7 @@ export function buildHumanoidBlueprint(specIn) {
   };
 
   /** Build context handed to outfit pieces and attachments. */
-  const k = { s, spec, C, D, J, bones, boneMap, addBone, sockets, chains, weapons, slots, seg, torso: null, torsoAt: null, flags: {},
+  const k = { s, spec, C, D, J, bones, boneMap, addBone, sockets, chains, weapons, slots, seg, torso: null, torsoAt: null,
     /** Add a chain of bones through the given rest points; returns their names. */
     chain(prefix, parent, points, def = {}) {
       const names = [];
@@ -815,7 +884,7 @@ export function buildHumanoidBlueprint(specIn) {
   }
 
   const dims = { height: H, legLen: legLen - ankleY, thighLen: legLen - kneeY, shinLen: kneeY - ankleY, ankleY, hipW: hw, hipsY,
-    hipDrop: hipsY - legLen, shoulderY, shoulderW: sw, armLen: uaLen + faLen, headH, u, chestZ };
+    hipDrop: hipsY - legLen, shoulderY, shoulderW: sw, armLen: uaLen + faLen, headH, u, chestZ, footLen };
   const radius = Math.max(0.24, Math.max(sw + uaR, pelvisX) * 1.08);
   return makeBlueprint({ sculpt: s, bones, joints: HUMANOID_JOINTS, sockets, chains, weapons, dims, height: H, radius });
 }
@@ -908,7 +977,7 @@ function sculptLimbs(k) {
     s.tube({
       seg, mat: spec.mats?.sleeve ?? (spec.sleeves === 'none' ? 'skin' : 'cloth'), cap: ['round', 'none'],
       rings: [
-        { p: [ax - sd * uaR * 0.25, sy + uaR * 0.42, 0], r: uaR * 0.95, w: { chest: 0.25, [SHB]: 0.4, [UA]: 0.35 }, c: upCol },
+        { p: [ax - sd * uaR * 0.4, sy + uaR * 0.16, 0], r: uaR * 0.88, w: { chest: 0.25, [SHB]: 0.4, [UA]: 0.35 }, c: upCol },
         { p: [ax, sy - 0.012 * u, 0], r: uaR * 1.12, w: { [SHB]: 0.25, [UA]: 0.75 }, c: upCol },
         { p: [ax, sy - D.uaLen * 0.4, 0], r: uaR, w: UA, c: upCol },
         { p: [ax, ey + 0.055 * u, 0], r: elR * 1.08, w: { [UA]: 0.82, [FA]: 0.18 }, c: upCol },
@@ -988,8 +1057,14 @@ function sculptHead(k) {
     if (f.eyes !== 'none') {
       const glow = f.eyes === 'glow';
       const es = f.eyeSize * (glow ? 1.1 : 1), narrow = f.eyes === 'narrow' ? 0.55 : 1;
-      s.ball([sd * eyeX, eyeY, eyeZ - d * 0.012], [w * 0.145 * es, h * 0.044 * es * narrow, d * 0.065],
-        { color: glow ? (f.eyeColor ?? C.glow) : (f.eyeColor ?? C.eye), mat: glow ? 'eyeglow' : 'eye', w: 'head', seg: 8, rows: 5, noise: 0, rot: [0, sd * 0.38, -sd * 0.06] });
+      const rot = [0, sd * 0.38, -sd * 0.06], ball = (dx, dy, dz, r, color, mat) => s.ball([sd * eyeX + dx, eyeY + dy, eyeZ + dz], r, { color, mat, w: 'head', seg: 8, rows: 5, noise: 0, rot });
+      if (glow) ball(0, 0, -d * 0.012, [w * 0.145 * es, h * 0.044 * es * narrow, d * 0.065], f.eyeColor ?? C.glow, 'eyeglow');
+      else {   // white, iris, a lid line that shapes the gaze and a spark of light
+        ball(0, 0, -d * 0.03, [w * 0.2 * es, h * 0.05 * es * narrow, d * 0.07], 0xd9d0c2, 'eye');
+        ball(-sd * w * 0.015, -h * 0.004, -d * 0.012, [w * 0.105 * es, h * 0.047 * es * narrow, d * 0.07], f.eyeColor ?? C.eye, 'eye');
+        ball(-sd * w * 0.045, h * 0.014 * narrow, d * 0.052, [w * 0.028, h * 0.012, d * 0.014], 0xffffff, [0.3, 0, 0.5]);
+        ball(sd * w * 0.01, h * 0.046 * es * narrow, -d * 0.02, [w * 0.225 * es, h * 0.014, d * 0.075], 0x1c1411, 'hair');
+      }
       if (f.browSize > 0) {
         s.ball([sd * eyeX * 1.04, eyeY + h * 0.088, eyeZ - d * 0.0], [w * 0.25 * f.browSize, h * 0.024 * f.browSize, d * 0.075],
           { color: shade(C.brow ?? C.hair, 0.7), mat: 'hair', w: 'head', seg: 6, rows: 4, rot: [0, sd * 0.4, sd * (0.1 + f.brow)] });
@@ -1043,7 +1118,8 @@ function hairCap(k, col, rows, thick = 0.05) {
   };
   const rings = rows.map(([y, phi]) => ring(y, phi, 1));
   rings.push(ring(0.8, 0, 1), ring(0.88, 0, 1), ring(0.94, 0, 1, off * 0.3), ring(0.94, 0, 0.5, h * 0.06 + off * 0.75), ring(0.94, 0, 0.02, h * 0.075 + off * 0.5));
-  s.tube({ seg: 14, mat: 'hair', color: col, w: 'head', rings, inner: shade(col, 0.35), thick: off * 0.7, noise: 0.07 });
+  s.tube({ seg: 26, mat: 'hair', color: col, w: 'head', rings, inner: shade(col, 0.35), thick: off * 0.7, noise: 0.1,
+    ripple: (th, t) => (Math.sin(th * 13) * 0.035 + Math.sin(th * 5 + 1) * 0.02) * (1 - t * t) });
 }
 
 const HAIRLINES = {
@@ -1077,6 +1153,16 @@ function sculptHair(k, hooded = false) {
     : style === 'bun' || style === 'topknot' || style === 'ponytail' ? HAIRLINES.swept
       : style === 'cropped' ? HAIRLINES.cropped : HAIRLINES.long;
   hairCap(k, col, lines, 0.05 * vol);
+  if (hair.streak != null) {   // one pale lock swept back from the forehead
+    s.tube({ seg: 5, mat: 'hair', color: hair.streak, w: 'head', cap: ['round', 'round'], axes: 'x',
+      rings: [[0.76, 1.0], [0.9, 0.78], [1.0, 0.3], [1.0, -0.25], [0.9, -0.7]].map(([y, z], i) => ({ p: [-w * (0.34 + 0.05 * i), hy + h * y, zc + d * z], rx: w * 0.17 * (1 - 0.15 * i), rz: h * 0.045 })) });
+  }
+  for (let i = 0; i < (hair.tuft ?? 0); i++) {   // stubborn tuft on the crown
+    const a = (i / hair.tuft) * TAU, b = [Math.cos(a) * w * 0.25, hy + h * 1.0, zc - d * 0.1 + Math.sin(a) * d * 0.25];
+    const e = [b[0] * 1.9, b[1] + h * (0.2 + 0.08 * (i % 2)), b[2] + Math.sin(a) * d * 0.25];
+    s.rod(b, e, w * 0.2, w * 0.16, { color: shade(col, 1.05), mat: 'hair', w: 'head', seg: 6 });
+    s.ball([e[0] * 1.25, e[1] + h * 0.02, e[2] + d * 0.08], w * 0.2, { color: shade(col, 1.25), mat: 'hair', w: 'head', seg: 6, rows: 5 });
+  }
   if (style === 'curly') {
     let seed = 7;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -1090,12 +1176,13 @@ function sculptHair(k, hooded = false) {
     }
     return;
   }
-  if (style === 'wild') {
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * TAU + 0.3, up = 0.35 + (i % 3) * 0.2;
-      const bx = Math.cos(a) * w * 0.8, bz = zc - d * 0.2 + Math.sin(a) * d * 0.85, by = hy + h * (0.72 + up * 0.25);
-      if (bz > zc + d * 0.5) continue;
-      s.rod([bx, by, bz], [bx * 1.55, by + h * 0.16 * vol, zc - d * 0.2 + (bz - zc + d * 0.2) * 1.6], w * 0.24, w * 0.03, { color: shade(col, 0.8 + (i % 2) * 0.2), mat: 'hair', w: 'head', seg: 5 });
+  if (style === 'wild') {   // long unruly locks blown back from the hairline over the nape
+    for (let row = 0; row < 3; row++) for (let i = 0; i < 7; i++) {
+      const a = ((i + (row % 2) * 0.5) / 6.5 - 0.5) * 2.7, el = 1.15 - row * 0.5, ce = Math.cos(el), jit = Math.sin(i * 5.1 + row * 2.3), L = h * vol * (0.62 + 0.14 * jit);
+      const b = [Math.sin(a) * ce * w, hy + h * (0.5 + 0.48 * Math.sin(el)), zc - d * 0.12 - Math.cos(a) * ce * d * 0.85];
+      const m = [b[0] * 1.22 + Math.sin(a) * w * 0.12, b[1] + h * (0.1 - row * 0.1), b[2] - L * 0.5];
+      s.tube({ seg: 5, mat: 'hair', color: shade(col, 0.82 + 0.15 * ((i + row) % 3)), w: 'head', axes: 'xy', cap: ['round', 'round'], noise: 0.1,
+        rings: [{ p: b, r: w * 0.2 }, { p: m, rx: w * 0.26, rz: h * 0.1 }, { p: [m[0] * 1.12 + jit * w * 0.1, m[1] - L * (0.42 + row * 0.12), m[2] - L * 0.32], r: w * 0.03 }] });
     }
     return;
   }
@@ -1129,6 +1216,7 @@ function sculptHair(k, hooded = false) {
     for (let i = 0; i < n; i++) {
       const r = r0 * (1 - 0.4 * (i / n));
       s.ball(pts[i], [r, r * 0.95, r], { color: shade(col, i % 2 ? 0.8 : 1.04), mat: 'hair', w: chainWeights(stepL * i, piv, names, parent), seg: 6, rows: 4, rot: [0, i * 0.8, 0.3] });
+      if (hair.rings != null && i % 3 === 2) s.ball([pts[i][0], pts[i][1] + stepL * 0.45, pts[i][2]], [r * 1.12, r * 0.4, r * 1.12], { color: hair.rings, mat: 'gold', w: chainWeights(stepL * i, piv, names, parent), seg: 8, rows: 4 });
     }
     const at = (f) => [pts[n - 1][0] + dirv[0] * stepL * f, pts[n - 1][1] + dirv[1] * stepL * f, pts[n - 1][2] + dirv[2] * stepL * f];
     s.ball(at(0.75), r0 * 0.52, { color: hair.tie ?? C.trim, mat: 'leather', w: names[1], seg: 6, rows: 4 });
@@ -1283,7 +1371,13 @@ OUTFIT.pouch = (k, o) => {
   s.ball([px, y + 0.012 * D.u, pz + 0.027 * D.u * Math.sin(a)], 0.009 * D.u, { color: C.trim, mat: 'gold', w: 'hips', seg: 5, rows: 3 });
 };
 
-/** Skirt-like garment below the waist. o: length (0..1 of thigh+shin), color, flare, split ('front'|'none'), mat, top */
+/** Uneven, torn hem: lowers / raises the vertices of the last rows (o.lift of Sculpt.tube). */
+const tornHem = (amount, seed = 0) => (th, t) => (t > 0.8 ? (hash3(Math.round(th * 40), seed, 3) - 0.35) * amount * (t > 0.95 ? 1 : 0.4) : 0);
+
+/**
+ * Skirt-like garment below the waist. o: length (0..1 of thigh+shin), color, flare, split ('front'|'none'), mat, top, trim, tattered,
+ * singe (ember colour: the hem is burnt black with a smouldering edge)
+ */
 OUTFIT.skirt = (k, o) => {
   const { s, D, C } = k;
   const col = o.color ?? C.torso, topY = o.top ?? lerp(D.legLen, D.spineY, 0.6);
@@ -1307,7 +1401,14 @@ OUTFIT.skirt = (k, o) => {
         return { hips: 1 - lw, [x > 0 ? 'thighL' : 'thighR']: lw };
       } });
   }
-  s.tube({ seg: (D.seg + 2), mat: o.mat ?? 'cloth', color: col, arc, rings, inner: o.inner ?? shade(col, 0.45), grad: [1, o.hemShade ?? 0.78],
+  const lift = o.tattered || o.singe != null ? tornHem(0.1 * D.u) : undefined;
+  if (o.singe != null) {
+    const low = rings[rowsN], up = rings[rowsN - 1];
+    rings.splice(rowsN, 0, { ...low, p: [0, lerp(low.p[1], up.p[1], 0.55), low.p[2]], rx: lerp(low.rx, up.rx, 0.55), rz: lerp(low.rz, up.rz, 0.55), c: shade(col, 0.75) },
+      { ...low, p: [0, lerp(low.p[1], up.p[1], 0.2), low.p[2]], rx: lerp(low.rx, up.rx, 0.2), rz: lerp(low.rz, up.rz, 0.2), c: 0x1a1614 });
+    Object.assign(low, { c: o.singe, m: 'glow' });
+  }
+  s.tube({ seg: D.seg + (lift ? 8 : 4), mat: o.mat ?? 'cloth', color: col, arc, rings, inner: o.inner ?? shade(col, 0.45), grad: [1, o.hemShade ?? 0.78], lift,
     ripple: (th, t) => Math.sin(th * 5) * 0.035 * t });
   if (o.trim != null) {
     const last = rings[rings.length - 1];
@@ -1319,7 +1420,8 @@ OUTFIT.skirt = (k, o) => {
 };
 
 /** Cape with segmented bones + mantle over the shoulders. o: length (0..1 of body height below the shoulders), color, lining,
- *  width, mantle (bool), tattered, patches [[u,v,color]…], clasp colour */
+ *  width, mantle (bool), tattered, patches [[u,v,color]…], clasp colour, id (bone prefix when a model wears two layers),
+ *  sides [left, right] sweep factors (asymmetric cloaks), slant (hem height difference left − right in metres), out (layer offset) */
 OUTFIT.cloak = (k, o) => {
   const { s, D, C } = k;
   const col = o.color ?? C.cloak, lining = o.lining ?? shade(col, 0.5);
@@ -1331,7 +1433,8 @@ OUTFIT.cloak = (k, o) => {
   const total = topY - botY;
   const pts = [];
   for (let i = 0; i < nb; i++) pts.push([0, topY - 0.03 - (i / nb) * total * 0.92, backZ - 0.012 * i]);
-  const names = k.chain('cape', 'chest', pts, { stiff: 46, damp: 6.5, drag: 0.115, sway: (o.sway ?? 1) * 0.035, restX: 0.035, minX: -0.02, maxX: 1.5, maxZ: 0.5 });
+  const sides = o.sides ?? [1, 1], out = o.out ?? 0;
+  const names = k.chain(o.id ?? 'cape', 'chest', pts, { stiff: 46, damp: 6.5, drag: 0.115, sway: (o.sway ?? 1) * 0.035, restX: 0.035, minX: -0.02, maxX: 1.5, maxZ: 0.5 });
   const piv = pts.map((p) => topY - 0.03 - p[1]);
   const rings = [];
   for (let i = 0; i <= rowsN; i++) {
@@ -1339,13 +1442,13 @@ OUTFIT.cloak = (k, o) => {
     const half = lerp(1.25, 1.05, t) * (0.75 + 0.25 * width);         // half sweep angle behind the body
     const rx = (D.sw + D.uaR * 0.9) * lerp(0.96, 1.22 * width, Math.pow(t, 0.8)), rz = (D.chestZ + 0.05 * D.u) * lerp(0.9, 1.5, t);
     const hem = o.tattered && i === rowsN;
-    rings.push({ p: [0, y, backZ + rz * 0.55 - 0.02 * t], rx, rz, a: [-FRONT - half, -FRONT + half],
+    rings.push({ p: [0, y, backZ + rz * 0.55 - 0.02 * t], rx: rx + out, rz: rz + out, a: [-FRONT - half * sides[1], -FRONT + half * sides[0]],
       w: chainWeights(topY - 0.03 - y, piv, names, 'chest'),
       c: hem ? shade(col, 0.6) : undefined });
   }
-  const tatter = o.tattered ? (th, t) => (t > 0.95 ? Math.sin(th * 23) * 0.05 : 0) : null;
-  s.tube({ seg: segs, mat: 'wool', color: col, rings, inner: lining, thick: 0.014, grad: [1.0, 0.72],
-    ripple: (th, t) => Math.sin(th * 7 + 1) * 0.03 * t + (tatter ? tatter(th, t) : 0) });
+  const torn = o.tattered ? tornHem(0.16 * D.u, o.seed ?? 1) : null, slant = o.slant ?? 0;
+  s.tube({ seg: o.tattered ? segs + 6 : segs + 2, mat: 'wool', color: col, rings, inner: lining, thick: 0.014, grad: [1.0, 0.72],
+    ripple: (th, t) => Math.sin(th * 8 + 1) * 0.05 * t, lift: torn || slant ? (th, t) => (torn ? torn(th, t) : 0) - Math.cos(th) * slant * 0.5 * t : undefined });
   for (const [pu, pv, pc] of o.patches ?? []) {
     const y = lerp(topY, botY, pv), t = pv;
     const half = lerp(1.25, 1.05, t), th = -FRONT + pu * half;
@@ -1374,7 +1477,6 @@ OUTFIT.cloak = (k, o) => {
       s.ball([0, D.shoulderY - 0.02 * D.u, D.chestZ * 1.05 + 0.012], [0.022 * D.u, 0.022 * D.u, 0.01], { color: o.clasp ?? C.trim, mat: 'gold', w: 'chest', seg: 8, rows: 4 });
     }
   }
-  k.flags.cloak = true;
 };
 
 /** Hood. o.up: raised over the head (dark inner shadow) or resting on the shoulders. */
@@ -1448,15 +1550,18 @@ OUTFIT.pauldrons = (k, o) => {
     const p = J['upperArm' + S];
     const w = { ['shoulder' + S]: 0.55, ['upperArm' + S]: 0.45 };
     const r = D.uaR * 1.55 * size;
-    s.ball([p[0] + sd * D.uaR * 0.2, p[1] + D.uaR * 0.3, 0], [r * 1.08, r * 0.82, r * 1.18], { color: col, mat, w, seg: 8, rows: 6, rot: [0, 0, -sd * 0.35],
-      colorFn: (x, y) => shade(col, 0.8 + 0.5 * clamp01((y - p[1]) / r)) });
+    // overlapping lames: a cap on the shoulder and (layered / spike) two narrower plates sliding over the upper arm
+    const lame = (x, y, k0, wt, f) => s.tube({ seg: 8, mat, w: wt, cap: ['round', 'none'], axes: [[0, 0, 1], [sd * 0.5, 0.86, 0]], color: col,
+      rings: [{ p: [p[0] + sd * (x - r * 0.5), p[1] + y + r * 0.62 * k0, 0], rx: r * 0.72 * k0, rz: r * 0.5 * k0, c: shade(col, 1.18 * f) },
+        { p: [p[0] + sd * (x + r * 0.02), p[1] + y + r * 0.42 * k0, 0], rx: r * 1.08 * k0, rz: r * 0.78 * k0, c: shade(col, 1.02 * f) },
+        { p: [p[0] + sd * (x + r * 0.34), p[1] + y - r * 0.02, 0], rx: r * 1.2 * k0, rz: r * 0.86 * k0, c: shade(col, 0.8 * f) },
+        { p: [p[0] + sd * (x + r * 0.37), p[1] + y - r * 0.09, 0], rx: r * 1.22 * k0, rz: r * 0.88 * k0, c: o.trim ?? shade(col, 0.6 * f), m: o.trim != null ? 'gold' : undefined }] });
     if (o.style === 'layered' || o.style === 'spike') {
-      s.ball([p[0] + sd * D.uaR * 0.5, p[1] - D.uaR * 0.9, 0], [r * 0.92, r * 0.62, r * 1.02], { color: shade(col, 0.88), mat, w: 'upperArm' + S, seg: 8, rows: 5, rot: [0, 0, -sd * 0.2] });
+      lame(D.uaR * 0.28, -r * 1.02, 0.72, 'upperArm' + S, 0.8);
+      lame(D.uaR * 0.26, -r * 0.5, 0.86, 'upperArm' + S, 0.9);
     }
+    lame(D.uaR * 0.22, 0, 1, w, 1);
     if (o.style === 'spike') s.rod([p[0] + sd * D.uaR * 0.5, p[1] + r * 0.6, 0], [p[0] + sd * D.uaR * 1.5, p[1] + r * 1.7, 0], r * 0.3, 0.004, { color: shade(col, 1.1), mat, w, seg: 5 });
-    if (o.trim != null) {
-      s.ball([p[0] + sd * D.uaR * 0.25, p[1] + D.uaR * 0.12, 0], [r * 1.14, r * 0.16, r * 1.24], { color: o.trim, mat: 'gold', w, seg: 8, rows: 4, rot: [0, 0, -sd * 0.35] });
-    }
     if (o.rune != null) s.ball([p[0] + sd * r * 0.72, p[1] + r * 0.38, 0], [r * 0.12, r * 0.3, r * 0.3], { color: o.rune, mat: 'glow', w, seg: 6, rows: 4, rot: [0, 0, -sd * 0.6], noise: 0 });
   }
 };
@@ -1634,22 +1739,32 @@ OUTFIT.helmet = (k, o) => {
   if (o.spike) s.rod([0, hy + h * 1.04, zc - d * 0.1], [0, hy + h * 1.3, zc - d * 0.12], w * 0.14, 0.004, { color: shade(col, 1.1), mat, w: 'head', seg: 5 });
 };
 
-/** Glowing rune inlays on one hand/forearm (Kael's rune glove) – small emissive bars on the back of the hand. */
+/** Heavy rune-etched gauntlet on one hand with light in its joints (Kael). o: { side, color (runes), metal, dark } */
 OUTFIT.runeGlove = (k, o) => {
   const { s, D, C, J } = k;
   const S = o.side ?? 'L', sd = S === 'L' ? 1 : -1;
-  const ax = J['upperArm' + S][0], wy = J['hand' + S][1], col = o.color ?? C.glow, hs = D.hs;
-  s.tube({ seg: D.seg - 2, mat: 'leather', color: o.leather ?? 0x1c1a20, cap: ['flat', 'flat'], w: 'foreArm' + S,
-    rings: [{ p: [ax, wy + D.faLen * 0.42, 0], r: D.foR * 1.3 }, { p: [ax, wy + 0.012, 0], r: D.wrR * 1.42 }] });
-  const x = ax + sd * 0.034 * hs;
-  for (const dz of [1, -1]) {
-    s.slab([x, wy - 0.078 * hs, 0.004], [x, wy - 0.03 * hs, 0.004 + dz * 0.026 * hs], 0.006, 0.007 * hs, { color: col, mat: 'glow', w: 'hand' + S, axes: 'xz', noise: 0 });
-  }
-  s.ball([x, wy - 0.03 * hs, 0.004], [0.006, 0.009 * hs, 0.009 * hs], { color: col, mat: 'glow', w: 'hand' + S, seg: 6, rows: 4, noise: 0 });
-  const fx = ax + sd * D.foR * 1.28;
-  s.slab([fx, wy + D.faLen * 0.1, 0], [fx, wy + D.faLen * 0.36, 0], 0.005, 0.008 * hs, { color: col, mat: 'glow', w: 'foreArm' + S, noise: 0 });
-  s.ball([fx + sd * 0.002, wy + D.faLen * 0.23, 0], [0.006, 0.02 * hs, 0.02 * hs], { color: col, mat: 'glow', w: 'foreArm' + S, seg: 6, rows: 4, noise: 0 });
+  const ax = J['upperArm' + S][0], ey = J['foreArm' + S][1], wy = J['hand' + S][1], col = o.color ?? C.glow, hs = D.hs, u = D.u;
+  const metal = o.metal ?? 0x6d6f7a, dark = o.dark ?? 0x2a2a33, FA = 'foreArm' + S, HD = 'hand' + S;
+  // flared cuff, segmented vambrace with glowing gaps, knuckle plate
+  s.tube({ seg: 8, mat: 'metal', color: metal, cap: ['none', 'none'], w: FA, sq: 2.6,
+    rings: [{ p: [ax, ey - D.faLen * 0.02, 0], r: D.foR * 2.05, c: shade(metal, 1.25) }, { p: [ax, ey - D.faLen * 0.2, 0], r: D.foR * 1.62 }, { p: [ax, ey - D.faLen * 0.42, 0], r: D.foR * 1.5, c: shade(metal, 0.8) }] });
+  s.tube({ seg: 8, mat: 'glow', color: col, cap: ['none', 'none'], w: FA, noise: 0.1, rings: [{ p: [ax, ey - D.faLen * 0.41, 0], r: D.foR * 1.36 }, { p: [ax, ey - D.faLen * 0.52, 0], r: D.foR * 1.36 }] });
+  s.tube({ seg: 8, mat: 'metal', color: metal, cap: ['none', 'none'], w: FA, sq: 2.6,
+    rings: [{ p: [ax, ey - D.faLen * 0.51, 0], r: D.foR * 1.58, c: shade(metal, 1.15) }, { p: [ax, wy + 0.02 * u, 0], r: D.wrR * 1.75, c: shade(metal, 0.85) }] });
+  s.tube({ seg: 8, mat: 'glow', color: col, cap: ['none', 'none'], w: { [FA]: 0.5, [HD]: 0.5 }, noise: 0.1, rings: [{ p: [ax, wy + 0.024 * u, 0], r: D.wrR * 1.5 }, { p: [ax, wy - 0.012 * hs, 0], r: D.wrR * 1.5 }] });
+  s.slab([ax + sd * 0.016 * hs, wy - 0.012 * hs, 0.004], [ax + sd * 0.016 * hs, wy - 0.095 * hs, 0.006], 0.028 * hs, 0.05 * hs, { color: dark, mat: 'metal', w: HD, sq: 4 });
+  runeDiamondSide(s, [ax + sd * 0.047 * hs, wy - 0.053 * hs, 0.006], 0.026 * hs, 0.034 * hs, 0.006 * hs, col, HD);
+  runeDiamondSide(s, [ax + sd * D.foR * 1.56, ey - D.faLen * 0.23, 0], 0.022 * u, 0.03 * u, 0.006 * u, col, FA);
 };
+
+/** Rune glyph lying in the ZY plane (outer side of an arm): half depth hd, half height hh, stroke t. */
+function runeDiamondSide(s, c, hd, hh, t, color, w) {
+  const pts = [[0, hh], [hd, 0], [0, -hh], [-hd, 0]];
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i], b = pts[(i + 1) % 4];
+    s.slab([c[0], c[1] + a[1], c[2] + a[0]], [c[0], c[1] + b[1], c[2] + b[0]], t * 0.7, t, { color, mat: 'glow', w, noise: 0, seg: 4, axes: 'xy', cap: ['flat', 'flat'] });
+  }
+}
 
 /** Waistcoat / vest over the torso (open at the front). */
 OUTFIT.vest = (k, o) => {

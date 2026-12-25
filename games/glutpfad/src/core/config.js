@@ -36,11 +36,14 @@ export const CLOUD_WAIT = 2500;                  // ms the title screen waits fo
 export const HOT_WAIT = 1500;                    // ms the boot waits for the reload snapshot
 
 export const QUALITY_MODES = ['auto', 'low', 'medium', 'high'];
-export const PROFILE_VERSION = 1;
+/** 2: `completed`, `parked`, checkpoint `id` and `granted`. Older saves are migrated by sanitizeProfile(). */
+export const PROFILE_VERSION = 2;
+const CHAPTER_LIMIT = 40, LEVEL_LIMIT = 20, SKILL_RANK_LIMIT = 9;
 
 /** @returns {object} factory-fresh settings (contract §4) */
 export function defaultSettings() {
-  return { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true };
+  return { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true,
+    seenControls: false };
 }
 
 /** @returns {object} factory-fresh profile (contract §4); `classId` stays null until a game was started */
@@ -48,13 +51,35 @@ export function defaultProfile() {
   return {
     version: PROFILE_VERSION, saveId: null, classId: null, difficulty: 'normal', level: 1, xp: 0, skillPoints: 0, skills: {},
     equipment: { weapon: null, armor: null, trinket: null }, inventory: [], potions: START_POTIONS, gold: 0,
-    chapterIndex: 0, checkpoint: null, flags: {},
+    chapterIndex: 0, checkpoint: null, completed: [], parked: null, flags: {},
     stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 },
   };
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+const whole = (v, fallback, min = 0, max = 1e9) => Math.min(max, Math.max(min, Math.round(num(v, fallback))));
+const strings = (list) => (Array.isArray(list) ? list.filter((v) => typeof v === 'string') : []);
+
+/** A stored checkpoint in the current shape, or null when it cannot be resumed. */
+function sanitizeCheckpoint(cp) {
+  if (!isObject(cp) || !Number.isInteger(cp.beat) || cp.beat < 0) return null;
+  return { id: typeof cp.id === 'string' ? cp.id : null, beat: cp.beat, flags: isObject(cp.flags) ? cp.flags : {},
+    potions: whole(cp.potions, 0), found: strings(cp.found), granted: strings(cp.granted) };
+}
+
+/** Skill ranks as positive integers; anything else is dropped. */
+function sanitizeSkills(raw) {
+  const out = {};
+  if (isObject(raw)) for (const [id, rank] of Object.entries(raw)) if (rank >= 1 && Number.isFinite(rank)) out[id] = whole(rank, 1, 1, SKILL_RANK_LIMIT);
+  return out;
+}
+
+/** Story indices of the finished chapters. Saves from before version 2 only know the current chapter. */
+function sanitizeCompleted(raw, chapterIndex, finished) {
+  if (!Array.isArray(raw.completed)) return Array.from({ length: chapterIndex + (finished ? 1 : 0) }, (_, i) => i);
+  return [...new Set(raw.completed.filter((i) => Number.isInteger(i) && i >= 0 && i < CHAPTER_LIMIT))].sort((a, b) => a - b);
+}
 
 /**
  * Bring stored settings into the current shape (unknown keys dropped, bad values replaced by defaults).
@@ -71,6 +96,7 @@ export function sanitizeSettings(raw) {
     camSens: Math.min(3, Math.max(0.2, num(raw.camSens, d.camSens))),
     invertY: !!raw.invertY, lefty: !!raw.lefty,
     damageNumbers: raw.damageNumbers !== false, vibration: raw.vibration !== false,
+    seenControls: raw.seenControls === true,
   };
 }
 
@@ -81,28 +107,31 @@ export function sanitizeSettings(raw) {
  */
 export function sanitizeProfile(raw) {
   if (!isObject(raw) || typeof raw.classId !== 'string' || !['elf', 'dwarf', 'human'].includes(raw.classId)) return null;
-  const d = defaultProfile();
-  const cp = isObject(raw.checkpoint) && Number.isInteger(raw.checkpoint.beat)
-    ? { beat: raw.checkpoint.beat, flags: isObject(raw.checkpoint.flags) ? raw.checkpoint.flags : {}, potions: num(raw.checkpoint.potions, 0),
-      found: Array.isArray(raw.checkpoint.found) ? raw.checkpoint.found.filter((id) => typeof id === 'string') : [] }
-    : null;
+  const d = defaultProfile(), flags = isObject(raw.flags) ? raw.flags : {};
+  const chapterIndex = whole(raw.chapterIndex, 0, 0, CHAPTER_LIMIT);
+  const inventory = [...new Set(strings(raw.inventory))];
+  const equipment = { ...d.equipment }, stats = { ...d.stats };
+  for (const slot of Object.keys(equipment)) if (inventory.includes(raw.equipment?.[slot])) equipment[slot] = raw.equipment[slot];
+  for (const key of Object.keys(stats)) stats[key] = Math.max(0, num(raw.stats?.[key], 0));
+  if (Number.isFinite(raw.stats?.startedAt)) stats.startedAt = raw.stats.startedAt;
+  const parked = isObject(raw.parked) && Number.isInteger(raw.parked.chapterIndex) && raw.parked.chapterIndex >= 0
+    ? { chapterIndex: Math.min(CHAPTER_LIMIT, raw.parked.chapterIndex), checkpoint: sanitizeCheckpoint(raw.parked.checkpoint) } : null;
   return {
     version: PROFILE_VERSION,
     saveId: typeof raw.saveId === 'string' ? raw.saveId : null,
     classId: raw.classId,
     difficulty: ['story', 'normal', 'hard'].includes(raw.difficulty) ? raw.difficulty : d.difficulty,
-    level: Math.min(20, Math.max(1, Math.round(num(raw.level, 1)))),
+    level: whole(raw.level, 1, 1, LEVEL_LIMIT),
     xp: Math.max(0, num(raw.xp, 0)),
-    skillPoints: Math.max(0, Math.round(num(raw.skillPoints, 0))),
-    skills: isObject(raw.skills) ? raw.skills : {},
-    equipment: { ...d.equipment, ...(isObject(raw.equipment) ? raw.equipment : {}) },
-    inventory: Array.isArray(raw.inventory) ? raw.inventory.filter((id) => typeof id === 'string') : [],
-    potions: Math.max(0, Math.round(num(raw.potions, d.potions))),
-    gold: Math.max(0, Math.round(num(raw.gold, 0))),
-    chapterIndex: Math.max(0, Math.round(num(raw.chapterIndex, 0))),
-    checkpoint: cp,
-    flags: isObject(raw.flags) ? raw.flags : {},
-    stats: { ...d.stats, ...(isObject(raw.stats) ? raw.stats : {}) },
+    skillPoints: whole(raw.skillPoints, 0, 0, LEVEL_LIMIT),
+    skills: sanitizeSkills(raw.skills),
+    equipment, inventory,
+    potions: whole(raw.potions, d.potions),
+    gold: whole(raw.gold, 0),
+    chapterIndex,
+    checkpoint: sanitizeCheckpoint(raw.checkpoint),
+    completed: sanitizeCompleted(raw, chapterIndex, flags.finished === true),
+    parked, flags, stats,
   };
 }
 

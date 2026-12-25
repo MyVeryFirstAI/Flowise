@@ -42,6 +42,7 @@ function freePort() {
 export async function startServer() {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'serve.mjs'), String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  process.once('exit', () => child.kill());      // also when the tool dies of an uncaught error
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('server did not start')), 8000);
     child.stdout.on('data', () => { clearTimeout(timer); resolve(); });

@@ -12,27 +12,35 @@ export const MAX_WADE_DEPTH = 0.9;
 const MAX_GRID = 400;        // max cells per axis (cell size is raised for larger maps)
 const BOUND_MARGIN = 10;     // metres from the level bounds where the terrain is forced into a wall
 const CHUNK_CELLS = 32;
+/** Metres beyond the walkable ground from which smooth terrain is drawn with larger triangles. */
+const COARSE_FROM = 5;
+/** Metres beyond the walkable ground up to which open country is drawn. */
+const DRAWN_BEYOND = 110;
 const SEG_STRIDE = 8;        // ax, az, vx, vz, invLen2, alt0, alt1, kind
 
-const SNOW = 0xd9e3ee;
+const SNOW = 0xc3cfdd;
 /**
  * Per-biome shaping and surface style.
- * relief: multiplier on terrain.relief · sheer: vertical walls · wallK: wall height multiplier · crag: ridged detail
+ * relief: multiplier on terrain.relief · sheer: vertical rock or masonry walls · wallK: wall height multiplier
+ * cliffs: share of the rim that is a rock face (the rest are overgrown hillsides) · crag: ridged detail
  * terrace: stepped hillsides 0..1 · drop: default share of the rim that falls away instead of rising
- * rise: default altitude gain per metre of path · tint: secondary ground colour (moss/snow), tintMax its strength.
+ * blocks: wall heights change in square bastions · rise: default altitude gain per metre of path
+ * tint: secondary ground colour (moss/snow), tintMax its strength.
  */
 const BIOME_STYLE = {
-  meadow:   { relief: 1,    sheer: false, wallK: 1,    crag: 0.5,  terrace: 0,    drop: 0,   rise: 0,    surface: 'grass', pathSurface: 'grass', pathHalf: 1.7, tint: 0x2a3819, tintMax: 0.55, snow: false },
-  forest:   { relief: 1,    sheer: false, wallK: 1.1,  crag: 0.6,  terrace: 0,    drop: 0,   rise: 0,    surface: 'grass', pathSurface: 'grass', pathHalf: 1.5, tint: 0x1c2812, tintMax: 0.7,  snow: false },
-  marsh:    { relief: 0.3,  sheer: false, wallK: 0.8,  crag: 0.3,  terrace: 0,    drop: 0,   rise: 0,    surface: 'mud',   pathSurface: 'mud',   pathHalf: 1.6, tint: 0x1b1f12, tintMax: 0.7,  snow: false, marsh: true },
-  highland: { relief: 1.1,  sheer: false, wallK: 1.15, crag: 0.8,  terrace: 0.75, drop: 0,   rise: 0.04, surface: 'grass', pathSurface: 'stone', pathHalf: 1.6, tint: 0x3d2f3a, tintMax: 0.55, snow: false },
-  mine:     { relief: 0.25, sheer: true,  wallK: 1,    crag: 0.8,  terrace: 0,    drop: 0,   rise: 0,    surface: 'stone', pathSurface: 'stone', pathHalf: 2.1, tint: 0x15130f, tintMax: 0.5,  snow: false, ceiling: true },
-  mountain: { relief: 1,    sheer: false, wallK: 1.45, crag: 1,    terrace: 0,    drop: 0.3, rise: 0.14, surface: 'stone', pathSurface: 'stone', pathHalf: 1.5, tint: SNOW,     tintMax: 0.95, snow: true },
-  ruins:    { relief: 0.7,  sheer: false, wallK: 1,    crag: 0.7,  terrace: 0.3,  drop: 0,   rise: 0,    surface: 'grass', pathSurface: 'stone', pathHalf: 2.2, tint: 0x27301a, tintMax: 0.6,  snow: false },
-  grove:    { relief: 0.9,  sheer: false, wallK: 1.05, crag: 0.5,  terrace: 0,    drop: 0,   rise: 0,    surface: 'grass', pathSurface: 'grass', pathHalf: 1.6, tint: 0x1d3a2a, tintMax: 0.6,  snow: false },
-  waste:    { relief: 0.8,  sheer: false, wallK: 1.1,  crag: 1,    terrace: 0,    drop: 0,   rise: 0,    surface: 'snow',  pathSurface: 'snow',  pathHalf: 1.8, tint: SNOW,     tintMax: 1,    snow: true, dunes: true },
-  citadel:  { relief: 0.15, sheer: true,  wallK: 1.2,  crag: 0.5,  terrace: 0,    drop: 0,   rise: 0,    surface: 'stone', pathSurface: 'stone', pathHalf: 2.4, tint: 0x191617, tintMax: 0.45, snow: false },
+  meadow:   { relief: 1,    sheer: false, wallK: 0.95, cliffs: 0.25, crag: 0.5,  terrace: 0,    drop: 0,    rise: 0,    surface: 'grass', pathSurface: 'grass', pathHalf: 1.7, tint: 0x2f3f1a, tintMax: 0.55, snow: false },
+  forest:   { relief: 1,    sheer: false, wallK: 1,    cliffs: 0.3,  crag: 0.6,  terrace: 0,    drop: 0,    rise: 0,    surface: 'grass', pathSurface: 'grass', pathHalf: 1.5, tint: 0x1f3018, tintMax: 0.7,  snow: false },
+  marsh:    { relief: 0.3,  sheer: false, wallK: 0.6,  cliffs: 0.12, crag: 0.3,  terrace: 0,    drop: 0,    rise: 0,    surface: 'mud',   pathSurface: 'mud',   pathHalf: 1.6, tint: 0x232a16, tintMax: 0.7,  snow: false, marsh: true },
+  highland: { relief: 1.1,  sheer: false, wallK: 1.15, cliffs: 0.55, crag: 0.8,  terrace: 0.75, drop: 0.12, rise: 0.04, surface: 'grass', pathSurface: 'stone', pathHalf: 1.6, tint: 0x463148, tintMax: 0.6,  snow: false },
+  mine:     { relief: 0.25, sheer: true,  wallK: 1,    cliffs: 1,    crag: 0.8,  terrace: 0,    drop: 0,    rise: 0,    surface: 'stone', pathSurface: 'stone', pathHalf: 2.1, tint: 0x1b1712, tintMax: 0.5,  snow: false, ceiling: true },
+  mountain: { relief: 1,    sheer: false, wallK: 1.5,  cliffs: 0.8,  crag: 1,    terrace: 0,    drop: 0.45, rise: 0.14, surface: 'stone', pathSurface: 'stone', pathHalf: 1.5, tint: SNOW,     tintMax: 0.9,  snow: true },
+  ruins:    { relief: 0.7,  sheer: false, wallK: 0.9,  cliffs: 0.45, crag: 0.7,  terrace: 0.3,  drop: 0,    rise: 0,    surface: 'grass', pathSurface: 'stone', pathHalf: 2.2, tint: 0x2c3322, tintMax: 0.6,  snow: false },
+  grove:    { relief: 0.9,  sheer: false, wallK: 1,    cliffs: 0.25, crag: 0.5,  terrace: 0,    drop: 0,    rise: 0,    surface: 'grass', pathSurface: 'grass', pathHalf: 1.6, tint: 0x24483e, tintMax: 0.6,  snow: false },
+  waste:    { relief: 0.8,  sheer: false, wallK: 1.05, cliffs: 0.6,  crag: 1,    terrace: 0,    drop: 0.1,  rise: 0,    surface: 'snow',  pathSurface: 'snow',  pathHalf: 1.8, tint: SNOW,     tintMax: 0.8,  snow: true, dunes: true },
+  citadel:  { relief: 0.15, sheer: true,  wallK: 1.35, cliffs: 1,    crag: 0.3,  terrace: 0,    drop: 0,    rise: 0,    surface: 'stone', pathSurface: 'stone', pathHalf: 2.4, tint: 0x1c1922, tintMax: 0.45, snow: false, blocks: true },
 };
+/** Sheer biomes: the wall starts this far beyond the corridor rim, so the authored width is fully walkable. */
+const SHEER_START = 1.4;
 
 /** Ground colours used when materials.js supplies none (base, path, cliff). */
 const FALLBACK_COLORS = {
@@ -155,17 +163,12 @@ export function normalizeTerrain(chapterDef) {
 /** Tileable greyscale grain used when materials.js has no ground textures (values centred on 0.5). */
 function makeGrainTexture(seed) {
   const N = 128, P = 16;
-  const hash = (ix, iz, s) => {
-    let h = (ix * 374761393 + iz * 668265263 + s * 1442695041) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  };
   const periodic = (x, z, period, s) => {
     const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
     const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
     const x0 = ((ix % period) + period) % period, x1 = (x0 + 1) % period;
     const z0 = ((iz % period) + period) % period, z1 = (z0 + 1) % period;
-    return lerp(lerp(hash(x0, z0, s), hash(x1, z0, s), ux), lerp(hash(x0, z1, s), hash(x1, z1, s), ux), uz);
+    return lerp(lerp(hash2(x0, z0, s), hash2(x1, z0, s), ux), lerp(hash2(x0, z1, s), hash2(x1, z1, s), ux), uz);
   };
   const data = new Uint8Array(N * N * 4);
   for (let j = 0; j < N; j++) {
@@ -173,7 +176,7 @@ function makeGrainTexture(seed) {
       const u = (i / N) * P, v = (j / N) * P;
       let g = 0.5 * periodic(u * 0.5, v * 0.5, P / 2, seed) + 0.28 * periodic(u, v, P, seed + 1)
         + 0.14 * periodic(u * 2, v * 2, P * 2, seed + 2) + 0.08 * periodic(u * 4, v * 4, P * 4, seed + 3);
-      g = 0.5 + (g - 0.5) * 1.1 + (hash(i, j, seed + 9) - 0.5) * 0.1;
+      g = 0.5 + (g - 0.5) * 1.1 + (hash2(i, j, seed + 9) - 0.5) * 0.1;
       const b = Math.round(clamp01(g) * 255), o = (j * N + i) * 4;
       data[o] = b; data[o + 1] = b; data[o + 2] = b; data[o + 3] = 255;
     }
@@ -185,6 +188,13 @@ function makeGrainTexture(seed) {
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** Hash of a lattice cell in 0..1. */
+function hash2(ix, iz, seed) {
+  let h = (ix * 374761393 + iz * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 const TERRAIN_PARS_VERT = /* glsl */`
@@ -205,6 +215,7 @@ uniform vec2 uInvSize;
 uniform vec2 uCliffRange;
 uniform float uTintMax;
 uniform float uGrainNorm;
+uniform float uCliffNorm;
 #ifdef TERRAIN_DETAIL
 uniform sampler2D tDetailN;
 uniform float uDetail;
@@ -212,35 +223,55 @@ uniform float uDetail;
 varying vec3 vTerrPos;
 varying vec3 vTerrN;
 `;
-// Replaces <map_fragment>: control texture = (path, wetness, tint mask, macro variation).
+// Replaces <map_fragment>: control texture = (path, wetness, tint mask, macro shade). Path and cliff are sampled only
+// where they show (explicit gradients, so the branches are safe): plain ground costs three texture reads.
 const TERRAIN_MAP_FRAG = /* glsl */`
 vec3 tN = normalize(vTerrN);
 vec2 tUv = vTerrPos.xz;
 vec4 tCtl = texture2D(tControl, tUv * uInvSize);
 float tSlope = 1.0 - tN.y;
+vec3 tDx = dFdx(vTerrPos), tDy = dFdy(vTerrPos);
+#ifdef TERRAIN_FACET
+vec3 tFace = normalize(cross(tDx, tDy));      // hewn walls: judge the slope per face, so no floor texture creeps up at the foot
+float tFacet = smoothstep(0.25, 0.4, 1.0 - abs(tFace.y));
+tN = normalize(mix(tN, tFace, tFacet));
+tSlope = max(tSlope * (1.0 - tFacet), 1.0 - abs(tFace.y));
+#endif
 vec3 tBaseCol = texture2D(tBase, tUv * uScale.x).rgb;
 float tGrain = clamp(tBaseCol.g * uGrainNorm, 0.0, 1.0);
+float tFar = smoothstep(8.0, 70.0, length(vViewPosition));
 #ifndef TERRAIN_LOW
-float tFar = smoothstep(8.0, 70.0, length(vViewPosition)) * 0.7 + 0.2;
-tBaseCol = mix(tBaseCol, texture2D(tBase, tUv * uScale.y).rgb, tFar);
+tBaseCol = mix(tBaseCol, texture2D(tBase, tUv.yx * uScale.y).rgb, tFar * 0.7 + 0.2);
 #endif
 tBaseCol *= uColBase;
 float tTint = tCtl.b * uTintMax * smoothstep(0.5, 0.2, tSlope + (tGrain - 0.5) * 0.25);
 vec3 tCol = mix(tBaseCol, uColTint * (0.72 + 0.56 * tGrain), tTint);
-float tPathW = smoothstep(0.28, 0.58, tCtl.r + (tGrain - 0.5) * 0.3);
-tCol = mix(tCol, texture2D(tPath, tUv * uScale.z).rgb * uColPath, tPathW);
-float tCliffW = smoothstep(uCliffRange.x, uCliffRange.y, tSlope + (tGrain - 0.5) * 0.08);
-float tWx = tN.x * tN.x, tWz = tN.z * tN.z;
-vec3 tCliffCol = (texture2D(tCliff, vTerrPos.zy * uScale.w).rgb * tWx + texture2D(tCliff, vTerrPos.xy * uScale.w).rgb * tWz)
-  / max(tWx + tWz, 1e-4);
-tCol = mix(tCol, tCliffCol * uColCliff, tCliffW);
-tCol *= (0.74 + 0.52 * tCtl.a) * (1.0 - 0.5 * tCtl.g);
+float tPathW = smoothstep(0.26, 0.62, tCtl.r + (tGrain - 0.5) * 0.36);
+if (tPathW > 0.004) tCol = mix(tCol, textureGrad(tPath, tUv * uScale.z, tDx.xz * uScale.z, tDy.xz * uScale.z).rgb * uColPath, tPathW * 0.94);
+float tCliffW = smoothstep(uCliffRange.x, uCliffRange.y, tSlope + (tGrain - 0.5) * 0.14 + (tCtl.a - 0.5) * 0.1);
+if (tCliffW > 0.004) {
+  float tWx = tN.x * tN.x, tWz = tN.z * tN.z;
+  tWx = smoothstep(0.3, 0.7, tWx / max(tWx + tWz, 1e-4));
+  vec3 tCliffCol = vec3(0.0);
+  if (tWx > 0.004) tCliffCol += tWx * textureGrad(tCliff, vTerrPos.zy * uScale.w, tDx.zy * uScale.w, tDy.zy * uScale.w).rgb;
+  if (tWx < 0.996) tCliffCol += (1.0 - tWx) * textureGrad(tCliff, vTerrPos.xy * uScale.w, tDx.xy * uScale.w, tDy.xy * uScale.w).rgb;
+  // a second, much larger and skewed reading of the same rock breaks up the tiling and draws ledges and stains
+  vec2 tBig = vec2(vTerrPos.x + vTerrPos.z + vTerrPos.y * 0.35, vTerrPos.y * 1.7 + (vTerrPos.x - vTerrPos.z) * 0.12) * uScale.w * 0.19;
+  vec2 tBx = vec2(tDx.x + tDx.z, tDx.y) * uScale.w * 0.19, tBy = vec2(tDy.x + tDy.z, tDy.y) * uScale.w * 0.19;
+  float tMass = clamp(textureGrad(tCliff, tBig, tBx, tBy).g * uCliffNorm, 0.0, 1.0);
+  tCliffCol = mix(tCliffCol, vec3(tMass) / max(uCliffNorm, 1e-3), tFar * 0.55) * (0.5 + tMass);
+  tCol = mix(tCol, tCliffCol * uColCliff, tCliffW);
+}
+tCol *= (0.5 + tCtl.a) * (1.0 - 0.5 * tCtl.g);
 diffuseColor.rgb *= tCol;
 `;
 const TERRAIN_ROUGH_FRAG = /* glsl */`
 roughnessFactor = mix(roughnessFactor, 0.32, tCtl.g * 0.85);
 `;
 const TERRAIN_NORMAL_FRAG = /* glsl */`
+#ifdef TERRAIN_FACET
+normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), tFacet * 0.5));
+#endif
 #ifdef TERRAIN_DETAIL
 vec3 tDn = texture2D(tDetailN, tUv * uScale.x).xyz * 2.0 - 1.0;
 float tDnW = uDetail * (1.0 - tPathW) * (1.0 - tCliffW) * (1.0 - smoothstep(14.0, 45.0, length(vViewPosition)));
@@ -282,7 +313,7 @@ export class Terrain {
     this.hasWater = false;
     /** global water level of the chapter (null when there is none) */
     this.waterLevel = spec.waterLevel;
-    this.edgeLimit = spec.style.sheer ? -1.1 : 2;
+    this.edgeLimit = spec.style.sheer ? 0.5 : 2;
     this.minHeight = 0;
     this.maxHeight = 0;
     this.group = null;
@@ -370,31 +401,39 @@ export class Terrain {
 
   /** Height added outside the corridor (s = signed distance beyond the rim). */
   _wall(s, x, z) {
+    if (s <= 0) return 0;
     const { wall: H, roughness: rough, style, seed } = this.spec;
     const sign = this._dropSign(x, z);
-    const dir = sign >= 0 ? sign : sign * 1.15;
+    const dir = sign >= 0 ? sign : sign * 1.3;
     if (style.sheer) {
-      const p = smoothstep(-0.15, 0.15, s);
+      const p = smoothstep(SHEER_START, SHEER_START + 1.8, s);
       if (p <= 0) return 0;
+      if (style.blocks) {                        // bastions: square blocks of different height, stepping back
+        const amp = 0.7 + 0.55 * hash2(Math.floor(x / 14), Math.floor(z / 14), seed + 11);
+        return (H * p * amp * (0.62 + 0.38 * smoothstep(5, 7, s)) + clamp(s - 7, 0, 60) * 0.1) * dir;
+      }
       const amp = 0.85 + 0.3 * fbm2(x / 40, z / 40, seed + 11, 2);
       const crag = (ridged2(x / 11, z / 11, seed + 13, 2) - 0.3) * 0.22 * rough * style.crag;
       return (H * p * (amp + crag) + clamp(s, 0, 60) * 0.08) * dir;
     }
-    if (s <= 0) return 0;
-    const bankW = 3, ramp = clamp(H * 0.55, 6, 16);
-    const bank = 0.05 * smoothstep(0, bankW, s);
-    const steep = smoothstep(bankW * 0.4, bankW + ramp, s);
-    const amp = 0.7 + 0.6 * ridged2(x / 60, z / 60, seed + 11, 3);
-    const crag = rough * style.crag * 0.5 * (ridged2(x / 17, z / 17, seed + 13, 3) - 0.35) * steep;
-    const far = clamp(s - bankW - ramp, 0, 90) * 0.12 * (0.5 + amp * 0.5);
-    let h = H * (bank + steep * amp + crag) + far;
+    // spurs and gullies: the foot of the hills runs in and out instead of following the path like a kerb
+    const spur = (fbm2(x / 21, z / 21, seed + 17, 2) - 0.5) * 9 * smoothstep(1.5, 9, s);
+    const d = Math.max(0, s + spur);
+    const face = style.cliffs >= 1 ? 1 : smoothstep(0.62 - 0.3 * style.cliffs, 0.7 - 0.3 * style.cliffs, fbm2(x / 46, z / 46, seed + 19, 2) + style.cliffs * 0.12);
+    const amp = 0.5 + 0.9 * fbm2(x / 95, z / 95, seed + 11, 2);
+    const ridge = ridged2(x / 34, z / 34, seed + 12, 3);
+    const bank = Math.min(2.4, H * 0.16) * smoothstep(0, 3.6, s);          // a visible step where the walkable ground ends
+    const hill = smoothstep(1, clamp(H * 1.9, 20, 56), d) * (0.75 + 0.5 * ridge);
+    const cliff = smoothstep(1.5, clamp(H * 0.42, 6, 13), d) * (0.72 + 0.4 * ridge) + smoothstep(12, 48, d) * 0.3;
+    const crag = rough * style.crag * 0.5 * (ridged2(x / 17, z / 17, seed + 13, 3) - 0.35) * smoothstep(3, 14, d) * (0.35 + 0.65 * face);
+    let h = bank + H * (amp * lerp(hill, cliff, face) + crag) + clamp(d - 40, 0, 90) * 0.12;
     if (style.terrace > 0) {
       const step = clamp(H * 0.2, 2.5, 5);
       const q = Math.floor(h / step);
       const f = h / step - q;
-      h = lerp(h, (q + smoothstep(0.6, 1, f)) * step, style.terrace * steep);
+      h = lerp(h, (q + smoothstep(0.6, 1, f)) * step, style.terrace * smoothstep(1.5, 12, d));
     }
-    if (style.snow) h += rough * 2.2 * (ridged2(x / 6.5, z / 6.5, seed + 15, 2) - 0.3) * steep;
+    if (style.snow) h += rough * 2.2 * (ridged2(x / 6.5, z / 6.5, seed + 15, 2) - 0.3) * smoothstep(3, 12, d);
     return h * dir;
   }
 
@@ -443,7 +482,7 @@ export class Terrain {
           const c = clearings[k];
           const dc = Math.hypot(x - c.x, z - c.z);
           if (dc - c.r < s) s = dc - c.r;
-          const f = smoothstep(c.r * 1.3, c.r * 0.6, dc);
+          const f = smoothstep(c.r * 1.5 + 2, c.r * 0.85, dc);
           if (f > 0) { flatH += f * c.h; flatW += f; if (f > flat) flat = f; }
         }
         for (let k = 0; k < pools.length; k++) {
@@ -467,7 +506,8 @@ export class Terrain {
           h = lerp(h, Math.max(h, marshLevel + 0.18), smoothstep(4.5, 1.5, dPath));      // paths run on a low causeway
           if (s < 3) { h = Math.max(h, marshLevel - 0.55); WY[i] = marshLevel; WM[i] = 1; }
         }
-        h += this._wall(s, x, z);
+        // open country: the hills sink toward the map border and the end of the drawn area instead of ending in a cut
+        h += this._wall(s, x, z) * (style.sheer ? 1 : smoothstep(-6, 24, db) * smoothstep(DRAWN_BEYOND, DRAWN_BEYOND * 0.5, s));
 
         // authored pools: basin, bank and a shallow ford where a path crosses
         for (let k = 0; k < pools.length; k++) {
@@ -488,8 +528,8 @@ export class Terrain {
         if (this.ceiling) {
           const arch = 1 - 0.5 * smoothstep(-W * 0.9, 2, s);
           let cy = base + spec.ceilingHeight * arch - 3.2 * ridged2(x / 13, z / 13, seed + 31, 3) - 1.5 * noise2(x / 4.3, z / 4.3, seed + 33);
-          if (s > 3) cy -= (s - 3) * 1.6;
-          this.ceiling[i] = s < -1 ? Math.max(cy, h + 5) : cy;
+          if (s > 5) cy -= (s - 5) * 1.6;
+          this.ceiling[i] = s < 1 ? Math.max(cy, h + 5) : cy;
         }
       }
     }
@@ -750,7 +790,9 @@ export class Terrain {
         const wd = this.hasWater ? this._bilinear(this.waterDepth, x, z, -1) : -1;
         const wet = smoothstep(-0.55, 0.15, wd);
         const tint = this._tintAt(x, z, s, clamp01((this.heightAt(x, z) - altMin) / altSpan)) * (1 - 0.6 * pw);
-        const macro = clamp01((fbm2(x / 37, z / 37, seed + 77, 2) - 0.5) * 2.1 + 0.5);
+        // hollows and the feet of walls are darker, crests lighter: the shape of the land reads even in flat light
+        const e = this.cell * 2, hollow = (this.heightAt(x + e, z) + this.heightAt(x - e, z) + this.heightAt(x, z + e) + this.heightAt(x, z - e)) / 4 - this.heightAt(x, z);
+        const macro = clamp01((fbm2(x / 37, z / 37, seed + 77, 2) - 0.5) * 1.1 + 0.5 - clamp(hollow * 0.22, -0.2, 0.3));
         const i = (tz * w + tx) * 4;
         data[i] = pw * 255; data[i + 1] = wet * 255; data[i + 2] = clamp01(tint) * 255; data[i + 3] = macro * 255;
       }
@@ -795,11 +837,12 @@ export class Terrain {
       tControl: { value: this._buildControl() },
       uColBase: { value: base.color }, uColPath: { value: path.color }, uColCliff: { value: cliff.color },
       uColTint: { value: tintColor },
-      uScale: { value: new THREE.Vector4(1 / tile, 1 / (tile * 5.3), 1 / (tile * 0.85), 1 / (tile * 1.9)) },
+      uScale: { value: new THREE.Vector4(1 / tile, 1 / (tile * 5.3), 1 / (tile * 0.85), 1 / (tile * 1.3)) },
       uInvSize: { value: new THREE.Vector2(1 / this.size[0], 1 / this.size[1]) },
       uCliffRange: { value: new THREE.Vector2(0.2, 0.37) },
       uTintMax: { value: this.style.tintMax * (gt?.base?.isTexture ? 0.75 : 1) },
       uGrainNorm: { value: gt?.base?.isTexture && gt.colors?.base?.isColor ? 0.5 / Math.max(0.02, gt.colors.base.g) : 1 },
+      uCliffNorm: { value: cliff.tex === grain ? 1 : 0.5 / Math.max(0.02, gt.colors?.cliff?.g ?? 0.5) },
       tDetailN: { value: detail },
       uDetail: { value: 0.3 },
     };
@@ -823,7 +866,7 @@ export class Terrain {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${TERRAIN_ROUGH_FRAG}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${TERRAIN_NORMAL_FRAG}`);
     };
-    mat.customProgramCacheKey = () => `glut-terrain-${mat.defines.TERRAIN_LOW ? 'low' : 'hq'}-${mat.defines.TERRAIN_DETAIL ? 'd' : 'n'}`;
+    mat.customProgramCacheKey = () => `glut-terrain-${mat.defines.TERRAIN_LOW ? 'low' : 'hq'}-${mat.defines.TERRAIN_FACET ? 'f' : 's'}-${mat.defines.TERRAIN_DETAIL ? 'd' : 'n'}`;
     this._material = mat;
     this.setQuality(tier);
     return mat;
@@ -834,12 +877,35 @@ export class Terrain {
     const mat = this._material;
     if (!mat) return;
     const defines = { ...mat.defines };
+    if (this.style.sheer) defines.TERRAIN_FACET = 1;
     delete defines.TERRAIN_LOW;
     delete defines.TERRAIN_DETAIL;
     if (tier === 'low') defines.TERRAIN_LOW = 1;
     else if (mat.userData.hasDetail) defines.TERRAIN_DETAIL = 1;
     mat.defines = defines;
     mat.needsUpdate = true;
+  }
+
+  /**
+   * Blocks of 2x2 cells beyond the walkable area that are smooth enough to be drawn as one big cell.
+   * @returns {(i:number, j:number) => boolean} lookup by the (even) grid index of the block's first vertex
+   */
+  _coarseBlocks(cullDist) {
+    const { nx, nz, heights: H, edge: E } = this;
+    const bw = nx >> 1, bh = nz >> 1, flags = new Uint8Array(bw * bh);
+    for (let bj = 0; bj < bh; bj++) {
+      for (let bi = 0; bi < bw; bi++) {
+        const i = bi * 2, j = bj * 2, g = j * nx + i;
+        if (i + 2 >= nx || j + 2 >= nz) continue;
+        const near = Math.min(E[g], E[g + 2], E[g + 2 * nx], E[g + 2 * nx + 2]), far = Math.max(E[g], E[g + 2], E[g + 2 * nx], E[g + 2 * nx + 2]);
+        if (near < COARSE_FROM || far > cullDist) continue;
+        const a = H[g], b = H[g + 2], c = H[g + 2 * nx], d = H[g + 2 * nx + 2], tol = 0.08 + near * 0.006;
+        const off = Math.max(Math.abs(H[g + 1] - (a + b) / 2), Math.abs(H[g + nx] - (a + c) / 2), Math.abs(H[g + nx + 1] - (a + d) / 2),
+          Math.abs(H[g + nx + 2] - (b + d) / 2), Math.abs(H[g + 2 * nx + 1] - (c + d) / 2));
+        if (off < tol) flags[bj * bw + bi] = 1;
+      }
+    }
+    return (i, j) => i >= 0 && j >= 0 && i >> 1 < bw && j >> 1 < bh && flags[(j >> 1) * bw + (i >> 1)] === 1;
   }
 
   /**
@@ -852,19 +918,38 @@ export class Terrain {
     const group = new THREE.Group();
     group.name = 'terrain';
     const material = this._createMaterial(tier);
-    const cullDist = this.ceiling ? 18 : this.style.sheer ? 45 : 110;
+    const cullDist = this.ceiling ? 18 : this.style.sheer ? 45 : DRAWN_BEYOND;
+    const coarse = this._coarseBlocks(cullDist);
     let tris = 0;
     for (let cz = 0; cz < nz - 1; cz += CHUNK_CELLS) {
       for (let cx = 0; cx < nx - 1; cx += CHUNK_CELLS) {
         const w = Math.min(CHUNK_CELLS, nx - 1 - cx), d = Math.min(CHUNK_CELLS, nz - 1 - cz);
         const vw = w + 1, count = vw * (d + 1);
         const index = [];
-        for (let j = 0; j < d; j++) {
-          for (let i = 0; i < w; i++) {
-            const g = (cz + j) * nx + cx + i;
-            if (E[g] > cullDist && E[g + 1] > cullDist && E[g + nx] > cullDist && E[g + nx + 1] > cullDist) continue;
-            const a = j * vw + i, b = a + vw;
-            index.push(a, b, b + 1, a, b + 1, a + 1);
+        const cellAt = (i, j) => {
+          const g = (cz + j) * nx + cx + i;
+          if (E[g] > cullDist && E[g + 1] > cullDist && E[g + nx] > cullDist && E[g + nx + 1] > cullDist) return;
+          const a = j * vw + i, b = a + vw;
+          index.push(a, b, b + 1, a, b + 1, a + 1);
+        };
+        for (let j = 0; j < d; j += 2) {
+          for (let i = 0; i < w; i += 2) {
+            const gi = cx + i, gj = cz + j;
+            if (!coarse(gi, gj)) {
+              cellAt(i, j);
+              if (i + 1 < w) cellAt(i + 1, j);
+              if (j + 1 < d) cellAt(i, j + 1);
+              if (i + 1 < w && j + 1 < d) cellAt(i + 1, j + 1);
+              continue;
+            }
+            const a = j * vw + i, b = a + 2 * vw;
+            const west = coarse(gi - 2, gj), south = coarse(gi, gj + 2), east = coarse(gi + 2, gj), north = coarse(gi, gj - 2);
+            if (west && south && east && north) { index.push(a, b, b + 2, a, b + 2, a + 2); continue; }
+            const mid = a + vw + 1;                  // fan that meets finer neighbours at their edge vertices
+            if (west) index.push(mid, a, b); else index.push(mid, a, a + vw, mid, a + vw, b);
+            if (south) index.push(mid, b, b + 2); else index.push(mid, b, b + 1, mid, b + 1, b + 2);
+            if (east) index.push(mid, b + 2, a + 2); else index.push(mid, b + 2, a + vw + 2, mid, a + vw + 2, a + 2);
+            if (north) index.push(mid, a + 2, a); else index.push(mid, a + 2, a + 1, mid, a + 1, a);
           }
         }
         if (!index.length) continue;

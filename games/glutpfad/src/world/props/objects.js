@@ -305,7 +305,7 @@ function beacon(ctx, def) {
   const halo = fire.add({ kind: 'glow', x: o.x, y: top + 2.2 * s, z: o.z, w: 17 * s, color: [1.0, 0.5, 0.16], amp: 0 });
   const aura = fire.add({ kind: 'glow', x: o.x, y: top + 5 * s, z: o.z, w: 46 * s, color: [1.0, 0.56, 0.24], amp: 0 });
   const pillar = fire.add({ kind: 'pillar', x: o.x, y: top + 1.5 * s, z: o.z, w: 8.5 * s, h: 1, color: [1.0, 0.66, 0.32], amp: 0 });
-  const light = fire.addLight({ x: o.x, y: top + 1.6 * s, z: o.z, color: 0xffa648, intensity: 300, dist: 60, flicker: 0.1, priority: 3.2, on: 0 });
+  const light = fire.addLight({ x: o.x, y: top + 1.6 * s, z: o.z, color: 0xffa648, intensity: 230, dist: 60, flicker: 0.1, priority: 3.2, on: 0 });
   const lit = o.channel(0, 1 / 3.2, (v) => {
     const k = easeOutCubic(v), rise = easeInOut(clamp01((v - 0.15) / 0.85));
     fire.setAmp(main, v > 0.01 ? 0.35 + 0.65 * k : 0);
@@ -348,8 +348,8 @@ function beacon(ctx, def) {
 
 const INSTANT = Object.freeze({ instant: true });
 const SPARK_OPTS = Object.freeze({ count: 3, scale: 1.5, plain: true });
-const IGNITE_FIRE = Object.freeze({ count: 46, scale: 3.2 });
-const IGNITE_SPARKS = Object.freeze({ count: 60, scale: 2.6, plain: true });
+const IGNITE_FIRE = Object.freeze({ count: 20, scale: 2.4 });
+const IGNITE_SPARKS = Object.freeze({ count: 44, scale: 2, plain: true });
 const IGNITE_RING = Object.freeze({ r0: 2, r1: 34, dur: 1.8, color: 0xffb060 });
 const DUST = Object.freeze({ count: 12, scale: 1.3 });
 
@@ -813,41 +813,48 @@ function shrine(ctx, def) {
 function lorestone(ctx, def) {
   const o = new InteractiveObject(ctx, def, { read: false });
   const seed = hash(o.id), variant = seed % 3;
-  const lines = 4;
+  const tilt = [0.05, -0.07, 0.03][variant];
   /** carve the same strokes twice: dark grooves in the stone, glowing fill on top */
   const carve = (g, color, z) => {
     const rr = makeRng(seed);
-    for (let row = 0; row < lines; row++) {
-      const y = 1.95 - row * 0.42, n = 3 + (row % 2);
-      for (let k = 0; k < n; k++) rune(g, rr, (k - (n - 1) / 2) * 0.27, y, z, 0.26, color);
+    for (let row = 0; row < 3; row++) {
+      const y = 1.12 - row * 0.32, n = 3 + (row % 2);
+      for (let k = 0; k < n; k++) rune(g, rr, (k - (n - 1) / 2) * 0.23, y, z, 0.2, color);
     }
-    for (let k = 0; k < 16; k++) {           // ring around the old flame sign at the top
+    for (let k = 0; k < 16; k++) {           // ring around the old flame sign in the arch
       const a0 = (k / 16) * TAU, a1 = ((k + 0.72) / 16) * TAU;
-      g.beam([Math.cos(a0) * 0.19, 2.56 + Math.sin(a0) * 0.19, z], [Math.cos(a1) * 0.19, 2.56 + Math.sin(a1) * 0.19, z], 0.035, 0.01);
+      g.beam([Math.cos(a0) * 0.2, 1.62 + Math.sin(a0) * 0.2, z], [Math.cos(a1) * 0.2, 1.62 + Math.sin(a1) * 0.2, z], 0.035, 0.01);
     }
-    g.beam([0, 2.46, z], [0, 2.68, z], 0.05, 0.01);
+    g.beam([0, 1.52, z], [0, 1.75, z], 0.05, 0.01);
   };
   o.model(`lorestone:${seed}`, (P) => {
-    const rk = P.m('rock'), look = ctx.look;
-    rk.uvS = 0.35;
-    const stone = mixColor(look.rock, 0x7c7a78, 0.4), tilt = [0.05, -0.07, 0.03][variant];
-    rk.at(0, 0, 0, 0, -0.06, tilt);
-    rk.color(dk(stone, 0.6), stone);
-    rk.prismoid(1.45, 0.46, 1.25, 0.46, 2.1 + 0.9, 0, -0.9, 0);
-    rk.prismoid(1.25, 0.46, variant === 1 ? 0.3 : 0.7, 0.46, 0.8, 0, 2.1, 0, { ox: variant === 2 ? 0.2 : 0 });
-    carve(rk, [0.012, 0.012, 0.014], 0.232);
-    rk.end();
-    rk.color(dk(stone, 0.6), stone).blob(1.1, 0.3, 0.75, 1, { y: 0.02, amp: 0.3, flat: true, seed: variant });
-    rk.cap(0, look.cap, { min: 0.5, max: 0.92, strength: look.capK, noise: 0.9, seed: 14 + variant });
-    P.rect(1.4, 0.6, 0, 0, 2.8);
+    const st = P.m('rock'), look = ctx.look;
+    const stone = mixColor(look.rock, 0xb8b2a4, 0.5), edge = mixColor(stone, 0xffffff, 0.12);
+    st.uvS = 0.4;
+    st.color(dk(stone, 0.3), dk(stone, 0.12));
+    st.prismoid(1.75, 0.95, 1.6, 0.8, 0.5, 0, -0.32, 0);           // plinth
+    st.at(0, 0, 0, 0, -0.06, tilt);
+    st.color(dk(stone, 0.25), stone).prismoid(1.12, 0.36, 1.04, 0.32, 1.42, 0, 0.1, 0);
+    st.color(stone).at(0, 1.5, 0, 0, Math.PI / 2).cyl(0.52, 0.52, 0.32, 14, { y: -0.16, base: true }).end();
+    st.color(dk(stone, 0.2), edge);          // raised rim: two posts and an arch
+    for (const sx of [-1, 1]) st.prismoid(0.13, 0.46, 0.12, 0.42, 1.36, sx * 0.56, 0.14, 0);
+    st.color(edge);
+    for (let k = 0; k < 9; k++) {
+      const a0 = (k / 9) * Math.PI, a1 = ((k + 1) / 9) * Math.PI;
+      st.beam([Math.cos(a0) * 0.56, 1.5 + Math.sin(a0) * 0.56, 0], [Math.cos(a1) * 0.56, 1.5 + Math.sin(a1) * 0.56, 0], 0.12, 0.42);
+    }
+    carve(st, dk(stone, 0.7), 0.185);
+    st.end();
+    st.cap(0, look.cap, { min: 0.5, max: 0.92, strength: look.capK, noise: 0.9, seed: 14 + variant });
+    P.rect(1.5, 0.7, 0, 0, 2.1);
   });
   const g = new Geo(15);
-  g.at(0, 0, 0, 0, -0.06, [0.05, -0.07, 0.03][variant]);
-  carve(g, dk(C.rune, 0.1), 0.24);
+  g.at(0, 0, 0, 0, -0.06, tilt);
+  carve(g, dk(C.rune, 0.1), 0.195);
   g.end();
   const glow = o.glowPart(g);
   const fire = ctx.fire;
-  const halo = fire.add({ kind: 'glow', x: o.wx(0, 0.3), y: o.y + 1.6 * o.scale, z: o.wz(0, 0.3), w: 4.2 * o.scale, color: C.rune, amp: 0 });
+  const halo = fire.add({ kind: 'glow', x: o.wx(0, 0.3), y: o.y + 1.2 * o.scale, z: o.wz(0, 0.3), w: 3.4 * o.scale, color: C.rune, amp: 0 });
   const light = fire.addLight({ x: o.wx(0, 0.8), y: o.y + 1.5, z: o.wz(0, 0.8), color: C.rune, intensity: 14, dist: 9, flicker: 0.05, on: 0 });
   const read = o.channel(0, 1 / 1.4, (v) => { setGlow(glow, 0.12 + 0.88 * v); fire.setAmp(halo, 0.3 * v); light.on = v; });
   /** German inscription */
@@ -855,16 +862,18 @@ function lorestone(ctx, def) {
   o._apply = (key, value, instant) => {
     if (key !== 'read') return;
     o.drive(read, value ? 1 : 0, instant);
+    if (o.onInteract === recite) o.prompt = value ? 'Erneut lesen' : 'Inschrift lesen';
     if (value && !instant) o.fx('magic_rune', 0, 1.5, 0.4, DUST);
   };
-  o.prompt = 'Inschrift lesen';
-  o.onInteract = () => {
+  const recite = () => {
     if (!o.state.read) o.sfx('spell_rune', 0.7);
     o.setState({ read: true });
     if (!o.text) return;
     if (G.ui?.bark) G.ui.bark({ who: 'narrator', text: o.text, dur: Math.max(4, o.text.length * 0.07) });
     else G.ui?.toast?.(o.text, { dur: 6 });
   };
+  o.prompt = 'Inschrift lesen';
+  o.onInteract = recite;
   if (def.read) o.setState({ read: true }, INSTANT);
   return o;
 }

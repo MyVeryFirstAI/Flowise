@@ -2,6 +2,7 @@
 // (with a direction arrow) while the target is off-screen. Also exports the shared world→screen projection.
 import { Vector3 } from '../three.js';
 import { G } from '../core/ctx.js';
+import { clamp } from '../core/util.js';
 import { el, icon, setText, setFlag } from './kit.js';
 
 const _v = new Vector3();
@@ -67,7 +68,8 @@ export function createMarkers(layer) {
 
     /**
      * Reposition the marker; `visible` is false while the HUD is hidden.
-     * @param {{w:number,h:number,padL?:number,padR?:number}} view overlay size and optional side insets (touch controls)
+     * @param {{w:number,h:number,padL?:number,padR?:number,barks?:number}} view overlay size, optional side insets (touch
+     *   controls) and height of the subtitles at the bottom
      */
     update(view, visible) {
       const show = api.active && visible && !!G.camera;
@@ -80,15 +82,18 @@ export function createMarkers(layer) {
 
       // clamp to an inset rectangle (keeps clear of the objective text on top and the controls at the sides/below)
       const padL = view.padL ?? Math.min(64, view.w * 0.08), padR = view.padR ?? padL;
-      const padTop = Math.min(96, view.h * 0.24), padBottom = Math.min(86, view.h * 0.2);
+      const padTop = Math.min(96, view.h * 0.24), padBottom = Math.min(86, view.h * 0.2) + (view.barks ? Math.max(0, view.barks - 24) : 0);
       const cx = (padL + view.w - padR) * 0.5, cy = (padTop + view.h - padBottom) * 0.5;
       const hx = (view.w - padL - padR) * 0.5, hy = (view.h - padTop - padBottom) * 0.5;
       let dx = _s.x - cx, dy = _s.y - cy;
       if (_s.behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
       const scale = Math.min(hx / Math.max(Math.abs(dx), 1e-3), hy / Math.max(Math.abs(dy), 1e-3));
-      const off = _s.behind || scale < 1;
+      // Seen by the camera: stay in its column and row as far as the frame allows. Outside: where the way there leaves it.
+      const inView = !_s.behind && _s.x >= 0 && _s.x <= view.w && _s.y >= 0 && _s.y <= view.h;
+      const off = !inView && (_s.behind || scale < 1);
       let x = _s.x, y = _s.y;
       if (off) { x = cx + dx * scale; y = cy + dy * scale; }
+      else { x = clamp(x, cx - hx, cx + hx); y = clamp(y, cy - hy, cy + hy); }
 
       if (Math.abs(x - lastX) > 0.4 || Math.abs(y - lastY) > 0.4) {
         lastX = x; lastY = y;

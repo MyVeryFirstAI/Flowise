@@ -9,6 +9,7 @@ import { createMusic } from './music.js';
 const LOOKAHEAD = 0.25;      // seconds scheduled ahead of the audio clock
 const TICK_MS = 60;          // look-ahead timer period
 const MAX_HEAR_DIST = 75;    // positional sounds beyond this are dropped
+const CALM_STATES = new Set(['title', 'menu', 'chapterEnd']);      // no combat layer here, however the fight ended
 
 const AMBIENCE_BY_BIOME = { meadow: 'wind', forest: 'forest_night', marsh: 'marsh', highland: 'wind', mine: 'cave',
   mountain: 'storm', ruins: 'ruins', grove: 'grove', waste: 'blizzard', citadel: 'ruins' };
@@ -89,9 +90,9 @@ const AMBIENCES = {
     }, 0.4);
   },
   storm(a) {
-    a.bed('pink', { ft: 'bandpass', f: 500, q: 0.6, vol: 0.7, sweep: [0.09, 260], am: [0.13, 0.45] });
-    a.bed('white', { ft: 'highpass', f: 2500, vol: 0.09 });
-    a.bed('white', { ft: 'bandpass', f: 7000, q: 0.8, vol: 0.06, am: [0.2, 0.3] });
+    a.bed('pink', { ft: 'bandpass', f: 500, q: 0.6, vol: 0.5, sweep: [0.09, 260], am: [0.13, 0.45] });
+    a.bed('white', { ft: 'highpass', f: 2500, vol: 0.065 });
+    a.bed('white', { ft: 'bandpass', f: 7000, q: 0.8, vol: 0.045, am: [0.2, 0.3] });
     a.bed('brown', { ft: 'lowpass', f: 180, vol: 0.6, am: [0.07, 0.3] });
     a.every(11, 26, (t, out) => {           // distant thunder
       a.K.noise(out, t, { kind: 'brown', ft: 'lowpass', f: 380, f1: 80, dur: 3.2, a: 0.08, vol: 0.9 });
@@ -127,9 +128,9 @@ const AMBIENCES = {
     }, 0.5);
   },
   blizzard(a) {
-    a.bed('pink', { ft: 'bandpass', f: 650, q: 0.8, vol: 0.8, sweep: [0.11, 350], am: [0.17, 0.45] });
-    a.bed('white', { ft: 'highpass', f: 3200, vol: 0.07, am: [0.23, 0.5] });
-    a.bed('white', { ft: 'bandpass', f: 1500, q: 10, vol: 0.07, sweep: [0.08, 500], am: [0.13, 0.8] });
+    a.bed('pink', { ft: 'bandpass', f: 650, q: 0.8, vol: 0.6, sweep: [0.11, 350], am: [0.17, 0.45] });
+    a.bed('white', { ft: 'highpass', f: 3200, vol: 0.055, am: [0.23, 0.5] });
+    a.bed('white', { ft: 'bandpass', f: 1500, q: 10, vol: 0.06, sweep: [0.08, 500], am: [0.13, 0.8] });
     a.bed('brown', { ft: 'lowpass', f: 150, vol: 0.6, am: [0.06, 0.3] });
     a.every(4, 9, (t, out) => a.gust(out, t, 0.8));
   },
@@ -559,6 +560,7 @@ export function createAudio() {
     stinger(name) {
       if (!running()) return false;
       try {
+        if (cuePlayedRecently('stinger:' + name, 1000)) return false;
         const twin = STINGER_SFX[name];
         if (twin && cuePlayedRecently('sfx:' + twin, name === 'beacon' ? 3000 : 1500)) return false;
         const ok = eng.music.stinger(name);
@@ -585,7 +587,7 @@ export function createAudio() {
       readSettings();
       if (!eng) return;
       if (autoIntensity) {
-        const target = G.combat?.inCombat ? 1 : 0;
+        const target = G.combat?.inCombat && !CALM_STATES.has(G.state) ? 1 : 0;
         if (target !== want.intensity) { want.intensity = target; eng.music.setIntensity(target); }
       }
       if (nowMs() - lastTick > TICK_MS * 2.5) tick();

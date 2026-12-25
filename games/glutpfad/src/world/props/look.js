@@ -14,7 +14,7 @@ export const BIOME_LOOK = {
               flowers: [0xd8d0a0, 0xb8c070, 0xe0e0d0], shroom: 0xa8ff6a, crystal: 0x8affc0, tree: 'willow', snowy: false },
   highland: { leaf: [0x343218, 0x7a6e2e], grass: [0x2c2e1c, 0x5e603a], cap: 0x7a7a52, capK: 0.4, rock: 0x98948c, stone: 0x9c978e, wood: 0x80684c,
               flowers: [0x9a5fae, 0xc084c8, 0xe8d8a0], shroom: 0xffa050, crystal: 0xffc070, tree: 'pine', snowy: false },
-  mine:     { leaf: [0x1c2420, 0x3a4a3c], grass: [0x1c201c, 0x3c443a], cap: 0x2a2826, capK: 0.2, rock: 0x5a5856, stone: 0x6c6862, wood: 0x6a543c,
+  mine:     { leaf: [0x1c2420, 0x3a4a3c], grass: [0x1c201c, 0x3c443a], cap: 0x2a2826, capK: 0.2, rock: 0x7c746c, stone: 0x857c72, wood: 0x7c6248,
               flowers: [0x8adcf0, 0x70b8e0, 0xb0f0e8], shroom: 0x58e4ff, crystal: 0x4fd8ff, tree: 'dead', snowy: false },
   mountain: { leaf: [0x18302c, 0x3a5a4c], grass: [0x3a403a, 0x70766c], cap: 0xe6edf5, capK: 1, rock: 0x8a8e94, stone: 0x92969c, wood: 0x6c5c4c,
               flowers: [0xdfe8f5, 0xb8c8e8, 0xf0f0f0], shroom: 0x9ad8ff, crystal: 0x9ad0ff, tree: 'frostpine', snowy: true },
@@ -24,7 +24,7 @@ export const BIOME_LOOK = {
               flowers: [0xbfe6ff, 0xe8f4ff, 0xd0c0ff], shroom: 0x9ad8ff, crystal: 0xa8e0ff, tree: 'silverleaf', snowy: false },
   waste:    { leaf: [0x1c2c30, 0x4a6468], grass: [0x66707a, 0xa8b4c0], cap: 0xe8eff7, capK: 1, rock: 0x6c7480, stone: 0x7c8490, wood: 0x5c5450,
               flowers: [0xdfefff, 0xb0d8f0, 0xffffff], shroom: 0x8ac8ff, crystal: 0x8fd4ff, tree: 'frostpine', snowy: true },
-  citadel:  { leaf: [0x1a1a1c, 0x3a3436], grass: [0x1c1a1c, 0x40383a], cap: 0x1c1a1e, capK: 0.3, rock: 0x4a484e, stone: 0x5a5860, wood: 0x4a3c34,
+  citadel:  { leaf: [0x1a1a1c, 0x3a3436], grass: [0x1c1a1c, 0x40383a], cap: 0x1c1a1e, capK: 0.3, rock: 0x68656e, stone: 0x747079, wood: 0x5c4b41,
               flowers: [0xb04060, 0x804070, 0xd09090], shroom: 0xff5a3a, crystal: 0xc050ff, tree: 'dead', snowy: false },
 };
 

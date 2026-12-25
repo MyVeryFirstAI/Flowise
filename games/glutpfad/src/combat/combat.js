@@ -98,14 +98,17 @@ export function createCombat() {
 
     const dealt = target.takeDamage(info);
     if (!info.evaded && !info.perfect && target.alive) {
-      if (o.status) applyStatus(target, o.status, source);
-      if (info.addStatus) applyStatus(target, info.addStatus, source);
+      if (o.status && passesGuard(info, o.status)) applyStatus(target, o.status, source);
+      if (info.addStatus && passesGuard(info, info.addStatus)) applyStatus(target, info.addStatus, source);
     }
     if (dealt > 0 && !info.dot && source?.alive && source.lifesteal > 0) source.heal(dealt * source.lifesteal);
     if (dealt > 0) source?.onDealtDamage?.(info, target, dealt);
     depth--;
     return dealt;
   }
+
+  /** A raised guard keeps wounds, fire and frost off; only the jolt of a shield bash gets through. */
+  const passesGuard = (info, spec) => !info.blocked || (spec.id ?? spec) === 'stun';
 
   /**
    * Apply a status spec to an actor.

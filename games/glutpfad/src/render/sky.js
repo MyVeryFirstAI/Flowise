@@ -12,99 +12,100 @@ import { getNoiseTexture } from './materials.js';
 /**
  * Complete environment records for every id in ENV_PRESETS (schema.js). Beyond the contract fields a record has:
  * `lift` (shadow lift 0..0.1), `bloom` (0..1.5), `clouds` (coverage 0..1), `cloudColor`, `horizonFocus`
- * (0 = uniform horizon, 1 = horizon glow only around the sun), `sunDisc` (visibility of the disc 0..1) and
- * `lightning` (0..1 strike rate). Grade values are stored flat: tint, contrast, saturation, vignette.
+ * (0 = uniform horizon, 1 = horizon glow only around the sun), `sunDisc` (visibility of the disc 0..1), `lightning`
+ * (0..1 strike rate), `eclipse` (0..1: a black disc in a burning ring instead of the sun), `ridges` (height of the
+ * distant mountain silhouettes, 0 = none) and `ridgeColor` (their colour). Grade values are stored flat: tint, contrast, saturation, vignette.
  */
 export const ENV_PRESET_DATA = {
   dusk: {
-    skyTop: 0x2a3850, skyHorizon: 0xd2632a, fogColor: 0x403d4a, fogDensity: 0.0105,
-    sunDir: [-0.5, 0.11, -0.86], sunColor: 0xffa060, sunIntensity: 2.0, sunDisc: 1,
-    ambientSky: 0x62749c, ambientGround: 0x3a2c24, ambientIntensity: 1.0, stars: 0.12, moon: 0,
-    exposure: 1.0, tint: [1.04, 0.99, 0.94], contrast: 1.1, saturation: 0.96, vignette: 0.42, lift: 0.012, bloom: 0.55,
-    clouds: 0.58, cloudColor: 0x363d4d, horizonFocus: 0.8, wind: 0.3, lightning: 0,
+    skyTop: 0x3c4a72, skyHorizon: 0xffa04a, fogColor: 0x86685c, fogDensity: 0.0095,
+    sunDir: [-0.74, 0.17, 0.64], sunColor: 0xffb478, sunIntensity: 2.6, sunDisc: 1,
+    ambientSky: 0x7288b4, ambientGround: 0x7a5840, ambientIntensity: 1.25, stars: 0.12, moon: 0, eclipse: 0,
+    exposure: 1.26, tint: [1.05, 1.0, 0.92], contrast: 1.08, saturation: 0.94, vignette: 0.4, lift: 0.012, bloom: 0.5,
+    clouds: 0.55, cloudColor: 0x4a4a5c, horizonFocus: 0.75, wind: 0.3, lightning: 0, ridges: 0.6, ridgeColor: 0x705955,
   },
   night: {
-    skyTop: 0x030712, skyHorizon: 0x11213c, fogColor: 0x0b1627, fogDensity: 0.021,
-    sunDir: [0.4, 0.62, 0.45], sunColor: 0x86a2e0, sunIntensity: 0.85, sunDisc: 0,
-    ambientSky: 0x2c4484, ambientGround: 0x0e141e, ambientIntensity: 1.15, stars: 0.95, moon: 0,
-    exposure: 1.35, tint: [0.9, 0.98, 1.12], contrast: 1.12, saturation: 0.8, vignette: 0.56, lift: 0.01, bloom: 0.7,
-    clouds: 0.32, cloudColor: 0x060a14, horizonFocus: 0, wind: 0.2, lightning: 0,
+    skyTop: 0x0a1630, skyHorizon: 0x2a4a72, fogColor: 0x17304a, fogDensity: 0.0165,
+    sunDir: [0.4, 0.62, 0.45], sunColor: 0xa4c0f4, sunIntensity: 1.45, sunDisc: 0,
+    ambientSky: 0x3f61a0, ambientGround: 0x2e4058, ambientIntensity: 1.45, stars: 0.95, moon: 0, eclipse: 0,
+    exposure: 1.62, tint: [0.93, 1.0, 1.08], contrast: 1.06, saturation: 0.82, vignette: 0.46, lift: 0.014, bloom: 0.65,
+    clouds: 0.32, cloudColor: 0x12203a, horizonFocus: 0, wind: 0.2, lightning: 0, ridges: 0.7, ridgeColor: 0x142941,
   },
   moonlit: {
-    skyTop: 0x081226, skyHorizon: 0x2c466c, fogColor: 0x1a2b42, fogDensity: 0.012,
-    sunDir: [-0.38, 0.52, 0.5], sunColor: 0xb9cfff, sunIntensity: 1.25, sunDisc: 1,
-    ambientSky: 0x38538a, ambientGround: 0x121820, ambientIntensity: 0.62, stars: 0.7, moon: 1,
-    exposure: 1.15, tint: [0.92, 1.0, 1.1], contrast: 1.08, saturation: 0.85, vignette: 0.46, lift: 0.012, bloom: 0.65,
-    clouds: 0.3, cloudColor: 0x18233a, horizonFocus: 0.35, wind: 0.2, lightning: 0,
+    skyTop: 0x141c2e, skyHorizon: 0x56667e, fogColor: 0x404c5e, fogDensity: 0.0115,
+    sunDir: [-0.38, 0.52, 0.5], sunColor: 0xd8e0f0, sunIntensity: 2.0, sunDisc: 1,
+    ambientSky: 0x7484a2, ambientGround: 0x565c6a, ambientIntensity: 1.05, stars: 0.6, moon: 1, eclipse: 0,
+    exposure: 1.3, tint: [0.95, 1.0, 1.08], contrast: 1.08, saturation: 0.62, vignette: 0.42, lift: 0.012, bloom: 0.6,
+    clouds: 0.4, cloudColor: 0x333d4c, horizonFocus: 0.35, wind: 0.2, lightning: 0, ridges: 0.55, ridgeColor: 0x374252,
   },
   fogday: {
-    skyTop: 0x959ea2, skyHorizon: 0xb6bcb6, fogColor: 0xa6aca6, fogDensity: 0.03,
-    sunDir: [0.3, 0.7, 0.4], sunColor: 0xe8e4d8, sunIntensity: 0.85, sunDisc: 0.12,
-    ambientSky: 0xb4bcc0, ambientGround: 0x5a5a50, ambientIntensity: 0.95, stars: 0, moon: 0,
-    exposure: 0.84, tint: [0.98, 1.0, 0.99], contrast: 0.97, saturation: 0.6, vignette: 0.32, lift: 0.02, bloom: 0.35,
-    clouds: 1, cloudColor: 0x9aa2a4, horizonFocus: 0, wind: 0.15, lightning: 0,
+    skyTop: 0x929e98, skyHorizon: 0xb2bcae, fogColor: 0x9fab9e, fogDensity: 0.024,
+    sunDir: [0.3, 0.7, 0.4], sunColor: 0xeeeedc, sunIntensity: 1.0, sunDisc: 0.12,
+    ambientSky: 0xacb8b2, ambientGround: 0x6e7262, ambientIntensity: 0.92, stars: 0, moon: 0, eclipse: 0,
+    exposure: 0.86, tint: [0.98, 1.01, 0.97], contrast: 1.0, saturation: 0.72, vignette: 0.32, lift: 0.016, bloom: 0.35,
+    clouds: 1, cloudColor: 0x97a29c, horizonFocus: 0, wind: 0.15, lightning: 0, ridges: 0.25, ridgeColor: 0x99a699,
   },
   overcast: {
-    skyTop: 0x454d58, skyHorizon: 0x7b8288, fogColor: 0x687076, fogDensity: 0.0125,
-    sunDir: [0.2, 0.8, 0.3], sunColor: 0xc8ccd4, sunIntensity: 1.05, sunDisc: 0.1,
-    ambientSky: 0x8a94a4, ambientGround: 0x3c3a34, ambientIntensity: 0.9, stars: 0, moon: 0,
-    exposure: 1.0, tint: [0.97, 1.0, 1.03], contrast: 1.06, saturation: 0.74, vignette: 0.38, lift: 0.012, bloom: 0.4,
-    clouds: 0.95, cloudColor: 0x3a4049, horizonFocus: 0, wind: 0.45, lightning: 0,
+    skyTop: 0x5d6072, skyHorizon: 0xa8a4b0, fogColor: 0x82808e, fogDensity: 0.0108,
+    sunDir: [0.35, 0.62, 0.3], sunColor: 0xe0dae0, sunIntensity: 1.35, sunDisc: 0.1,
+    ambientSky: 0x9498b2, ambientGround: 0x66605e, ambientIntensity: 0.82, stars: 0, moon: 0, eclipse: 0,
+    exposure: 1.12, tint: [1.0, 0.99, 1.03], contrast: 1.06, saturation: 0.82, vignette: 0.36, lift: 0.012, bloom: 0.4,
+    clouds: 0.82, cloudColor: 0x64667a, horizonFocus: 0, wind: 0.55, lightning: 0, ridges: 0.8, ridgeColor: 0x767483,
   },
   cave: {
-    skyTop: 0x020203, skyHorizon: 0x020203, fogColor: 0x030304, fogDensity: 0.03,
+    skyTop: 0x1a100a, skyHorizon: 0x1a100a, fogColor: 0x38241a, fogDensity: 0.02,
     sunDir: [0.2, 0.9, 0.2], sunColor: 0x000000, sunIntensity: 0, sunDisc: 0,
-    ambientSky: 0x232738, ambientGround: 0x18120c, ambientIntensity: 0.42, stars: 0, moon: 0,
-    exposure: 1.3, tint: [1.06, 0.98, 0.88], contrast: 1.15, saturation: 0.92, vignette: 0.6, lift: 0.004, bloom: 0.85,
-    clouds: 0, cloudColor: 0x020203, horizonFocus: 0, wind: 0, lightning: 0,
+    ambientSky: 0x8a7e80, ambientGround: 0x8a5c38, ambientIntensity: 1.6, stars: 0, moon: 0, eclipse: 0,
+    exposure: 1.5, tint: [1.05, 0.98, 0.9], contrast: 1.06, saturation: 0.95, vignette: 0.52, lift: 0.008, bloom: 0.75,
+    clouds: 0, cloudColor: 0x0c0806, horizonFocus: 0, wind: 0, lightning: 0, ridges: 0, ridgeColor: 0x2b1c14,
   },
   storm: {
-    skyTop: 0x10161e, skyHorizon: 0x444e58, fogColor: 0x2e3741, fogDensity: 0.019,
-    sunDir: [-0.3, 0.6, -0.5], sunColor: 0x8ea0b8, sunIntensity: 1.0, sunDisc: 0,
-    ambientSky: 0x5c6c84, ambientGround: 0x22252a, ambientIntensity: 1.2, stars: 0, moon: 0,
-    exposure: 1.1, tint: [0.93, 1.0, 1.06], contrast: 1.15, saturation: 0.7, vignette: 0.5, lift: 0.008, bloom: 0.55,
-    clouds: 1, cloudColor: 0x2b333e, horizonFocus: 0, wind: 0.9, lightning: 1,
+    skyTop: 0x2c3c54, skyHorizon: 0x738aa2, fogColor: 0x55687d, fogDensity: 0.0145,
+    sunDir: [-0.3, 0.6, -0.5], sunColor: 0xc4d4ea, sunIntensity: 1.1, sunDisc: 0,
+    ambientSky: 0x8298b8, ambientGround: 0x566070, ambientIntensity: 0.88, stars: 0, moon: 0, eclipse: 0,
+    exposure: 0.92, tint: [0.95, 1.0, 1.05], contrast: 1.12, saturation: 0.76, vignette: 0.42, lift: 0.008, bloom: 0.45,
+    clouds: 1, cloudColor: 0x55667a, horizonFocus: 0, wind: 0.9, lightning: 1, ridges: 1.15, ridgeColor: 0x596c82,
   },
   twilight: {
-    skyTop: 0x1b1446, skyHorizon: 0x2b9690, fogColor: 0x243a5a, fogDensity: 0.0115,
-    sunDir: [0.6, 0.07, -0.78], sunColor: 0xa690ff, sunIntensity: 1.15, sunDisc: 0.25,
-    ambientSky: 0x5c52a8, ambientGround: 0x143232, ambientIntensity: 1.05, stars: 0.6, moon: 0,
-    exposure: 1.22, tint: [0.98, 0.98, 1.08], contrast: 1.08, saturation: 1.06, vignette: 0.45, lift: 0.014, bloom: 0.7,
-    clouds: 0.4, cloudColor: 0x251b4c, horizonFocus: 0.45, wind: 0.25, lightning: 0,
+    skyTop: 0x221c50, skyHorizon: 0x46b0a4, fogColor: 0x355468, fogDensity: 0.0105,
+    sunDir: [0.6, 0.2, -0.78], sunColor: 0xd6cdf2, sunIntensity: 1.25, sunDisc: 0.25,
+    ambientSky: 0x8088b8, ambientGround: 0x466a68, ambientIntensity: 0.88, stars: 0.6, moon: 0, eclipse: 0,
+    exposure: 1.16, tint: [0.99, 1.0, 1.04], contrast: 1.06, saturation: 0.94, vignette: 0.4, lift: 0.014, bloom: 0.6,
+    clouds: 0.4, cloudColor: 0x3a3566, horizonFocus: 0.4, wind: 0.25, lightning: 0, ridges: 0.65, ridgeColor: 0x314e63,
   },
   blizzard: {
-    skyTop: 0xb2bcc6, skyHorizon: 0xd2d8dd, fogColor: 0xc4ccd4, fogDensity: 0.052,
-    sunDir: [0.2, 0.6, 0.3], sunColor: 0xe0e8f4, sunIntensity: 0.55, sunDisc: 0,
-    ambientSky: 0xd0dcec, ambientGround: 0x8a94a4, ambientIntensity: 1.0, stars: 0, moon: 0,
-    exposure: 0.8, tint: [0.95, 1.0, 1.06], contrast: 0.93, saturation: 0.55, vignette: 0.36, lift: 0.03, bloom: 0.3,
-    clouds: 1, cloudColor: 0xaeb8c2, horizonFocus: 0, wind: 1, lightning: 0,
+    skyTop: 0x7f8b9a, skyHorizon: 0x9aa5b2, fogColor: 0x8d98a6, fogDensity: 0.033,
+    sunDir: [0.2, 0.6, 0.3], sunColor: 0xdce6f4, sunIntensity: 0.8, sunDisc: 0,
+    ambientSky: 0xa8b8ce, ambientGround: 0x66707e, ambientIntensity: 0.8, stars: 0, moon: 0, eclipse: 0,
+    exposure: 0.92, tint: [0.96, 1.0, 1.05], contrast: 1.04, saturation: 0.74, vignette: 0.36, lift: 0.016, bloom: 0.3,
+    clouds: 1, cloudColor: 0x838f9d, horizonFocus: 0, wind: 1, lightning: 0, ridges: 0.4, ridgeColor: 0x9aa5b3,
   },
   gloom: {
-    skyTop: 0x0c100a, skyHorizon: 0x55622a, fogColor: 0x232b18, fogDensity: 0.019,
-    sunDir: [0.5, 0.22, 0.6], sunColor: 0xaab868, sunIntensity: 1.15, sunDisc: 0.2,
-    ambientSky: 0x566a40, ambientGround: 0x221a10, ambientIntensity: 1.0, stars: 0, moon: 0,
-    exposure: 1.15, tint: [0.98, 1.04, 0.88], contrast: 1.18, saturation: 0.76, vignette: 0.6, lift: 0.006, bloom: 0.6,
-    clouds: 0.8, cloudColor: 0x11150d, horizonFocus: 0.3, wind: 0.35, lightning: 0,
+    skyTop: 0x100a1c, skyHorizon: 0x6a3a86, fogColor: 0x3a3346, fogDensity: 0.0135,
+    sunDir: [0.12, 0.36, 0.8], sunColor: 0xcdbcec, sunIntensity: 1.5, sunDisc: 1,
+    ambientSky: 0x8a849c, ambientGround: 0x5c4a5c, ambientIntensity: 1.5, stars: 0, moon: 0, eclipse: 1,
+    exposure: 1.36, tint: [1.02, 0.98, 1.05], contrast: 1.1, saturation: 0.72, vignette: 0.48, lift: 0.01, bloom: 0.6,
+    clouds: 0.62, cloudColor: 0x261b38, horizonFocus: 0.35, wind: 0.35, lightning: 0, ridges: 0.9, ridgeColor: 0x30283c,
   },
   dawn: {
-    skyTop: 0x293a5e, skyHorizon: 0xe29f90, fogColor: 0x6d6c84, fogDensity: 0.0115,
-    sunDir: [0.7, 0.09, 0.6], sunColor: 0xffb696, sunIntensity: 1.9, sunDisc: 0.8,
-    ambientSky: 0x7888b0, ambientGround: 0x40343a, ambientIntensity: 0.82, stars: 0.22, moon: 0,
-    exposure: 1.0, tint: [1.02, 0.99, 1.02], contrast: 1.04, saturation: 0.96, vignette: 0.38, lift: 0.014, bloom: 0.55,
-    clouds: 0.45, cloudColor: 0x4b4a68, horizonFocus: 0.6, wind: 0.2, lightning: 0,
+    skyTop: 0x38507c, skyHorizon: 0xf0ab98, fogColor: 0x7d7a92, fogDensity: 0.0105,
+    sunDir: [0.7, 0.13, 0.6], sunColor: 0xffc0a0, sunIntensity: 1.9, sunDisc: 0.8,
+    ambientSky: 0x8494bc, ambientGround: 0x4a3e42, ambientIntensity: 0.82, stars: 0.22, moon: 0, eclipse: 0,
+    exposure: 1.0, tint: [1.02, 0.99, 1.02], contrast: 1.04, saturation: 0.96, vignette: 0.36, lift: 0.014, bloom: 0.5,
+    clouds: 0.45, cloudColor: 0x5c5a78, horizonFocus: 0.6, wind: 0.2, lightning: 0, ridges: 0.6, ridgeColor: 0x6f6c85,
   },
   sunrise: {
-    skyTop: 0x4676b6, skyHorizon: 0xffbe5c, fogColor: 0xd6a66a, fogDensity: 0.0075,
-    sunDir: [0.55, 0.19, 0.75], sunColor: 0xffd08a, sunIntensity: 3.5, sunDisc: 1,
-    ambientSky: 0x9ab4e0, ambientGround: 0x6a5030, ambientIntensity: 0.95, stars: 0, moon: 0,
-    exposure: 1.05, tint: [1.06, 1.0, 0.92], contrast: 1.04, saturation: 1.1, vignette: 0.3, lift: 0.01, bloom: 0.85,
-    clouds: 0.36, cloudColor: 0xb98c70, horizonFocus: 0.7, wind: 0.2, lightning: 0,
+    skyTop: 0x4676b6, skyHorizon: 0xffbe5c, fogColor: 0xc89a66, fogDensity: 0.0072,
+    sunDir: [0.55, 0.19, 0.75], sunColor: 0xffd08a, sunIntensity: 3.0, sunDisc: 1,
+    ambientSky: 0x9ab4e0, ambientGround: 0x6a5030, ambientIntensity: 0.95, stars: 0, moon: 0, eclipse: 0,
+    exposure: 1.0, tint: [1.06, 1.0, 0.92], contrast: 1.05, saturation: 1.05, vignette: 0.3, lift: 0.01, bloom: 0.7,
+    clouds: 0.36, cloudColor: 0xb98c70, horizonFocus: 0.7, wind: 0.2, lightning: 0, ridges: 0.8, ridgeColor: 0xb58c63,
   },
 };
 
-const COLOR_KEYS = ['skyTop', 'skyHorizon', 'fogColor', 'sunColor', 'ambientSky', 'ambientGround', 'cloudColor'];
+const COLOR_KEYS = ['skyTop', 'skyHorizon', 'fogColor', 'sunColor', 'ambientSky', 'ambientGround', 'cloudColor', 'ridgeColor'];
 const NUMBER_KEYS = ['fogDensity', 'sunIntensity', 'sunDisc', 'ambientIntensity', 'stars', 'moon', 'exposure', 'contrast',
-  'saturation', 'vignette', 'lift', 'bloom', 'clouds', 'horizonFocus', 'wind', 'lightning'];
+  'saturation', 'vignette', 'lift', 'bloom', 'clouds', 'horizonFocus', 'wind', 'lightning', 'eclipse', 'ridges'];
 const GRADE_KEYS = ['tint', 'contrast', 'saturation', 'vignette', 'lift'];
 const DEFAULT_PRESET = 'dusk';
 let warnedPreset = false;
@@ -250,8 +251,8 @@ void main() {
 const SKY_FRAG = /* glsl */`
 precision highp float;
 varying vec3 vDir;
-uniform vec3 uTop, uHorizon, uFog, uSunDir, uSunColor, uCloudColor;
-uniform float uSunDisc, uSunGlow, uMoon, uStars, uClouds, uHorizonFocus, uFogBand, uTime, uFlash;
+uniform vec3 uTop, uHorizon, uFog, uSunDir, uSunColor, uCloudColor, uRidgeColor;
+uniform float uSunDisc, uSunGlow, uMoon, uStars, uClouds, uHorizonFocus, uFogBand, uTime, uFlash, uEclipse, uRidges;
 uniform vec2 uWind;
 uniform sampler2D uNoise;
 
@@ -271,6 +272,12 @@ float stars(vec3 d) {
   float mag = fract(rnd * 97.0);
   float tw = 0.62 + 0.38 * sin(uTime * (0.8 + mag * 3.5) + rnd * 300.0);
   return present * (1.0 - smoothstep(0.0, 0.24, length(fp - off))) * (0.3 + mag * mag * 1.9) * tw;
+}
+
+/** Height (sine of the elevation) of a distant mountain chain; u runs once around the horizon. */
+float ridgeLine(float u, float row, float freq) {
+  return texture2D(uNoise, vec2(u * freq, row)).r * 0.75 + texture2D(uNoise, vec2(u * freq * 4.0, row + 0.31)).g * 0.2
+    + texture2D(uNoise, vec2(u * freq * 13.0, row + 0.57)).g * 0.05;
 }
 
 void main() {
@@ -315,7 +322,7 @@ void main() {
   float vis = 1.0 - cover * 0.92;
   col += uSunColor * glow * uSunGlow * mix(1.0, 0.45, uMoon) * (1.0 - cover * 0.6);
   if (uSunDisc > 0.001) {
-    float size = mix(0.026, 0.04, uMoon);
+    float size = mix(mix(0.026, 0.04, uMoon), 0.085, uEclipse);
     float disc = smoothstep(cos(size), cos(size * 0.82), dot(d, uSunDir));
     if (disc > 0.0) {
       vec3 right = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)));
@@ -325,12 +332,27 @@ void main() {
       float maria = texture2D(uNoise, q * 0.16 + 0.3).r;
       vec3 moonCol = uSunColor * (0.55 + 0.75 * limb) * (0.55 + 0.6 * maria) * smoothstep(-0.9, 0.35, q.x * 0.8 + q.y * 0.3) * 2.6;
       vec3 sunCol = uSunColor * 14.0;
-      col += mix(sunCol, moonCol, uMoon) * disc * uSunDisc * vis;
+      col += mix(sunCol, moonCol, uMoon) * disc * uSunDisc * vis * (1.0 - uEclipse);
+    }
+    if (uEclipse > 0.001) {
+      float ang = acos(clamp(dot(d, uSunDir), -1.0, 1.0)) / size;
+      float ray = 0.75 + 0.5 * texture2D(uNoise, vec2(atan(d.x - uSunDir.x, d.y - uSunDir.y) * 0.32, uTime * 0.004)).g;
+      col = mix(col, vec3(0.0), (1.0 - smoothstep(0.96, 1.0, ang)) * uEclipse);
+      col += uSunColor * smoothstep(0.95, 1.0, ang) * (exp((1.0 - ang) * 9.0) * 4.0 + exp((1.0 - ang) * 1.5) * 0.4 * ray) * uEclipse;
     }
   }
 
   // lowest band melts into the fog colour so distant terrain has no visible edge
   col = mix(col, uFog, 1.0 - smoothstep(-0.015, uFogBand, h));
+
+  // two chains of distant mountains: darker crests that sink into the haze at their feet
+  if (uRidges > 0.01 && h < 0.34) {
+    float u = atan(d.x, d.z) * 0.15915494 + 0.5;
+    float far = (ridgeLine(u, 0.13, 2.0) * 0.3 - 0.02) * uRidges, near = (ridgeLine(u, 0.71, 3.0) * 0.24 - 0.045) * uRidges;
+    vec3 farCol = mix(col, uRidgeColor, 0.5);
+    col = mix(col, mix(uFog, farCol, smoothstep(-0.02, max(far, 0.01), h)), smoothstep(0.003, -0.003, h - far));
+    col = mix(col, mix(uFog, uRidgeColor, smoothstep(-0.06, max(near, 0.01), h) * 0.85), smoothstep(0.003, -0.003, h - near));
+  }
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -377,6 +399,7 @@ export function createSky() {
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color() }, uCloudColor: { value: new THREE.Color() },
     uSunDisc: { value: 1 }, uSunGlow: { value: 1 }, uMoon: { value: 0 }, uStars: { value: 0 }, uClouds: { value: 0 },
     uHorizonFocus: { value: 0 }, uFogBand: { value: 0.08 }, uTime: { value: 0 }, uFlash: { value: 0 },
+    uEclipse: { value: 0 }, uRidges: { value: 0 }, uRidgeColor: { value: new THREE.Color() },
     uWind: { value: new THREE.Vector2() }, uNoise: { value: getNoiseTexture() },
   };
   const dome = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20), new THREE.ShaderMaterial({
@@ -432,6 +455,7 @@ export function createSky() {
     uniforms.uSunDisc.value = s.sunDisc; uniforms.uSunGlow.value = clamp(s.sunIntensity * 0.42, 0, 1.4) * Math.max(s.sunDisc, 0.18);
     uniforms.uMoon.value = s.moon; uniforms.uStars.value = s.stars; uniforms.uClouds.value = s.clouds;
     uniforms.uHorizonFocus.value = s.horizonFocus;
+    uniforms.uEclipse.value = s.eclipse; uniforms.uRidges.value = s.ridges; uniforms.uRidgeColor.value.copy(s.ridgeColor);
     sun.color.copy(s.sunColor);
     sun.intensity = s.sunIntensity * LIGHT_UNIT;
     const wantShadow = s.sunIntensity > 0.04 || blend.to.sunIntensity > 0.04;

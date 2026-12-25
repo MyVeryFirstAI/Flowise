@@ -28,6 +28,7 @@ export function createUI(rootEl) {
   let cinematic = false;
   let portraitQuery = null;
   let layers = [];
+  let safe = null;              // spans the width between the side safe areas (notch)
   const offs = [];
 
   function measure() {
@@ -37,8 +38,8 @@ export function createUI(rootEl) {
     if (isTouchDevice()) {
       const u = clamp(Math.min(view.w / TOUCH_REF_W, view.h / TOUCH_REF_H), TOUCH_SCALE_MIN, TOUCH_SCALE_MAX);
       const stick = TOUCH_STICK_SPAN * u, cluster = TOUCH_CLUSTER_SPAN * u;
-      view.padL = G.settings?.lefty ? cluster : stick;
-      view.padR = G.settings?.lefty ? stick : cluster;
+      view.padL = safe.offsetLeft + (G.settings?.lefty ? cluster : stick);
+      view.padR = view.w - safe.offsetLeft - safe.offsetWidth + (G.settings?.lefty ? stick : cluster);
     } else {
       view.padL = view.padR = Math.min(64, view.w * 0.08);
     }
@@ -52,6 +53,7 @@ export function createUI(rootEl) {
     }
     dialogue.update(dt);
     hud.update(dt, view);
+    view.barks = dialogue.barkHeight;
     markers.update(view, G.state === 'playing' && !cinematic);
   }
 
@@ -81,10 +83,12 @@ export function createUI(rootEl) {
     measure();
   }
 
+  /** A phone held upright freezes the game behind the rotate hint; turning it back continues where it stopped. */
   function onPortraitChange() {
     const on = portraitQuery.matches;
     menus.showRotateHint(on);
-    if (on && G.state === 'playing') G.game?.pause?.();
+    if (on) G.game?.pause?.({ portrait: true });
+    else if (G.game?.portrait) G.game.resume();
   }
 
   function bindEvents() {
@@ -104,7 +108,10 @@ export function createUI(rootEl) {
     on('settings:changed', applySettings);
     on('input:device', applySettings);
     on('chapter:loaded', () => { hud.reset(); markers.set(null); dialogue.clearBarks(); ui.setObjective(''); });
-    on('state:changed', (p) => { if (p?.to === 'playing') menus.hidePause(); });
+    on('state:changed', (p) => {
+      if (p?.from === 'paused' || p?.to === 'playing') menus.hidePause();
+      if (p?.to === 'playing' && portraitQuery.matches) queueMicrotask(onPortraitChange);     // loaded while held upright
+    });
   }
 
   const ui = {
@@ -122,7 +129,8 @@ export function createUI(rootEl) {
       }
       root.classList.add('gp-ui');
       ui.root = root;
-      const hudLayer = el('div', 'gp-layer gp-layer--hud');
+      safe = el('i', 'gp-safe');
+      const hudLayer = el('div', 'gp-layer gp-layer--hud', safe);
       const storyLayer = el('div', 'gp-layer gp-layer--story');
       const menuLayer = el('div', 'gp-layer gp-layer--menu');
       layers = [hudLayer, storyLayer, menuLayer];
@@ -205,7 +213,11 @@ export function createUI(rootEl) {
     /** Last objective passed to setObjective: {text, detail, progress}. */
     objective,
     bossBar: (actor, name, title) => hud.bossBar(actor, name, title),
-    progressBar: (label, value01) => hud.progressBar(label, value01),
+    progressBar: (label, value01, opts) => hud.progressBar(label, value01, opts),
+    /** Control hint card {touch, keys, action?, dur?}; null removes it. */
+    hint: (spec) => hud.hint(spec),
+    /** End the running hint: with a check mark when the player followed it, at once otherwise. */
+    hintDone: (followed) => hud.hintDone(followed),
     get interactPrompt() { return hud?.interactPrompt ?? null; },
     set interactPrompt(text) { hud?.setInteractPrompt(text); },
     damageNumber: (worldPos, amount, opts) => hud.damageNumber(worldPos, amount, opts),

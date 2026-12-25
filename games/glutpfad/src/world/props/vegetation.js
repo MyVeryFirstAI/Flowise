@@ -3,19 +3,25 @@
 import { TAU, clamp, lerp, makeRng } from '../../core/util.js';
 import { Geo, mixColor } from './geo.js';
 import { C } from './look.js';
+import { LEAF_SHIFT } from './mats.js';
 
 /** Texture repeats per metre on foliage: small enough that the leaf pattern reads as leaves, not as scales. */
-const LEAF_UV = 1.9;
+const LEAF_UV = 0.85;
 const BARK_UV = { uRep: 3, vScale: 0.09 };
 const LIMB_UV = { uRep: 2, vScale: 0.09, cap: false };
 
+/** `g.low` of a tree seen from far away in the haze: only the outline counts. (true / 1 = ordinary low detail) */
+const FAR = 2;
+
 /** Tube through a centre line; low-detail geometry keeps only foot, middle and top. */
 function trunk(g, pts, seg) {
+  if (g.low === FAR) { g.tube([pts[0], pts[pts.length - 1]], 5, BARK_UV); return; }
   g.tube(g.low ? [pts[0], pts[1], pts[pts.length >> 1], pts[pts.length - 1]] : pts, seg, BARK_UV);
 }
 
 /** A limb from a centre line; low-detail geometry draws it as one straight piece. */
 function limb(g, pts, seg, uv = LIMB_UV) {
+  if (g.low === FAR) return;
   g.tube(g.low ? [pts[0], pts[pts.length - 1]] : pts, seg, uv);
 }
 
@@ -38,6 +44,11 @@ function windByHeight(g, from, y0, y1, max = 1) {
   g.each(from, (v) => { v.w = Math.pow(clamp((v.y - y0) / (y1 - y0), 0, 1), 1.4) * max; });
 }
 
+/** Mark everything built since `from` as foliage (see LEAF_SHIFT in mats.js). */
+function foliage(g, from) {
+  for (let k = from; k < g.count; k++) g.t[k * 2] += LEAF_SHIFT;
+}
+
 /** Shade crown vertices: darker low and inside, lighter toward the top. */
 function shadeCrown(g, from, y0, y1, lo = 0.62, hi = 1.12) {
   g.each(from, (v) => {
@@ -55,7 +66,7 @@ function oak(g, rng, look) {
   const limbs = rng.int(4, 5), ends = [], a0 = rng() * TAU;
   for (let k = 0; k < limbs; k++) {
     const a = a0 + (k / limbs) * TAU + rng.range(-0.35, 0.35);
-    const len = rng.range(2.0, 3.1), rise = rng.range(1.0, 2.4), dx = Math.cos(a), dz = Math.sin(a);
+    const len = rng.range(2.0, 3.1), rise = rng.range(0.7, 2.6), dx = Math.cos(a), dz = Math.sin(a);
     const end = [top[0] + dx * len, top[1] + rise, top[2] + dz * len, 0.07];
     limb(g, [[top[0], top[1] - 0.35, top[2], 0.3],
       [top[0] + dx * len * 0.45 + rng.range(-0.3, 0.3), top[1] + rise * 0.25 + rng.range(-0.1, 0.4), top[2] + dz * len * 0.45 + rng.range(-0.3, 0.3), 0.19], end], 5);
@@ -65,28 +76,32 @@ function oak(g, rng, look) {
   const crown = g.count;
   g.uvS = LEAF_UV;
   g.vary(0.16);
-  for (const e of ends) {
-    const r = rng.range(1.5, 2.1);
-    g.color(dark, light).blob(r, r * rng.range(0.62, 0.8), r, 1, { x: e[0], y: e[1] + 0.35, z: e[2], amp: 0.3, freq: 1.7, seed: rng() * 90 });
+  for (const [k, e] of ends.entries()) {
+    const r = rng.range(1.5, 2.1) * farScale(g), flat = rng.range(0.8, 1.0), seed = rng() * 90;
+    if (g.low !== FAR || k % 2 === 0) g.color(dark, light).blob(r, r * flat, r, 1, { x: e[0], y: e[1] + 0.2, z: e[2], amp: 0.3, freq: 1.7, seed });
   }
   const r = rng.range(2.1, 2.6);
-  g.blob(r, r * 0.7, r, 1, { x: top[0] + rng.range(-0.5, 0.5), y: top[1] + 2.5, z: top[2] + rng.range(-0.5, 0.5), amp: 0.3, freq: 1.5, seed: rng() * 90 });
+  g.blob(r, r * 0.95, r, 1, { x: top[0] + rng.range(-0.5, 0.5), y: top[1] + 2.3, z: top[2] + rng.range(-0.5, 0.5), amp: 0.3, freq: 1.5, seed: rng() * 90 });
   for (let k = 0; k < (g.low ? 0 : 4); k++) {      // small tufts break up the silhouette
     const a = rng() * TAU, d = rng.range(2.4, 3.6), tr = rng.range(0.55, 0.95);
     g.blob(tr, tr * 0.75, tr, 0, { x: top[0] + Math.cos(a) * d, y: top[1] + rng.range(0.6, 2.9), z: top[2] + Math.sin(a) * d, amp: 0.35, freq: 2, seed: rng() * 90 });
   }
-  shadeCrown(g, crown, top[1], top[1] + 4.2);
+  foliage(g, crown);
+  shadeCrown(g, crown, top[1] - 0.6, top[1] + 4.4);
   windByHeight(g, 0, 1.2, top[1] + 4.4);
 }
+
+/** Far trees have half the crown parts, each a little bigger, so that the outline stays. */
+const farScale = (g) => (g.low === FAR ? 1.25 : 1);
 
 function pineTiers(g, rng, h, spread, tiers, rim, inner, droop) {
   const y0 = h * 0.26;
   for (let k = 0; k < tiers; k++) {
     const t = k / (tiers - 1);
     const y = lerp(y0, h * 0.9, t), r = lerp(spread, spread * 0.2, Math.pow(t, 0.9)) * rng.range(0.9, 1.1);
-    const th = lerp(h * 0.24, h * 0.17, t);
+    const th = lerp(h * 0.24, h * 0.17, t) * (g.low === FAR ? 1.5 : 1);
     g.at(0, y, 0, rng() * TAU);
-    g.color(rim, inner).cyl(r, 0.1, th, 9, { cap: false, jag: 0.22, drop: droop * r });
+    if (g.low !== FAR || k % 2 === 0) g.color(rim, inner).cyl(r, 0.1, th, 9, { cap: false, jag: 0.22, drop: droop * r });
     g.end();
   }
   g.color(rim, inner).cyl(spread * 0.16, 0, h * 0.14, 6, { cap: false, y: h * 0.9 });
@@ -145,9 +160,10 @@ function birch(g, rng, look) {
     const a = k * 2.4 + rng.range(-0.5, 0.5), d = rng.range(0.5, 1.3) * (1.2 - t * 0.7), y = lerp(h * 0.5, h * 1.02, (k + rng()) / n);
     const ex = p[0] + Math.cos(a) * d, ez = p[2] + Math.sin(a) * d;
     if (!g.low) g.color(C.barkLight, 0xcfcabb).tube([[p[0], y - 0.9, p[2], 0.06], [ex, y, ez, 0.02]], 4, LIMB_UV);
-    const r = rng.range(1.25, 1.7) * (1.1 - t * 0.35);
-    g.color(leafA, leafB).blob(r, r * rng.range(0.8, 1.0), r, 1, { x: ex, y: y + 0.3, z: ez, amp: 0.36, freq: 1.8, seed: rng() * 90 });
+    const r = rng.range(1.25, 1.7) * (1.1 - t * 0.35) * farScale(g), flat = rng.range(0.8, 1.0), seed = rng() * 90;
+    if (g.low !== FAR || k % 2 === 0) g.color(leafA, leafB).blob(r, r * flat, r, 1, { x: ex, y: y + 0.3, z: ez, amp: 0.36, freq: 1.8, seed });
   }
+  foliage(g, crown);
   shadeCrown(g, crown, h * 0.4, h * 1.1, 0.7, 1.1);
   windByHeight(g, 0, 1.5, h * 1.1, 1.15);
 }
@@ -156,7 +172,7 @@ function deadBranch(g, rng, p, dir, len, r, depth) {
   const bend = [rng.range(-0.35, 0.35), rng.range(-0.1, 0.35), rng.range(-0.35, 0.35)];
   const mid = [p[0] + (dir[0] + bend[0]) * len * 0.5, p[1] + (dir[1] + bend[1]) * len * 0.5, p[2] + (dir[2] + bend[2]) * len * 0.5, r * 0.78];
   const end = [mid[0] + (dir[0] - bend[0] * 0.6) * len * 0.5, mid[1] + (dir[1] + 0.1) * len * 0.5, mid[2] + (dir[2] - bend[2] * 0.6) * len * 0.5, r * 0.5];
-  g.tube([[p[0], p[1], p[2], r], mid, end], depth > 1 ? 5 : 4, { uRep: 2, vScale: 0.09, cap: depth === 0 });
+  if (g.low !== FAR || depth > 0) g.tube(g.low ? [[p[0], p[1], p[2], r], end] : [[p[0], p[1], p[2], r], mid, end], depth > 1 ? 5 : 4, { uRep: 2, vScale: 0.09, cap: depth === 0 && !g.low });
   if (depth === 0) return;
   const kids = depth > 1 ? rng.int(2, 3) : 2;
   const base = rng() * TAU;
@@ -199,23 +215,26 @@ function willow(g, rng, look) {
     const p2 = [top[0] + dx * len * 0.75, top[1] + rise, top[2] + dz * len * 0.75, 0.11];
     const p3 = [top[0] + dx * len, top[1] + rise * 0.82, top[2] + dz * len, 0.04];
     g.color(0x3a3020, 0x5a4c34);
-    g.tube(g.low ? [[top[0], top[1] - 0.3, top[2], 0.34], p2, p3] : [[top[0], top[1] - 0.3, top[2], 0.34], p1, p2, p3], 5, LIMB_UV);
+    if (g.low !== FAR) g.tube(g.low ? [[top[0], top[1] - 0.3, top[2], 0.34], p2, p3] : [[top[0], top[1] - 0.3, top[2], 0.34], p1, p2, p3], 5, LIMB_UV);
     for (const [q, f] of [[p1, 0.7], [p2, 1], [p3, 0.9], [[(p2[0] + p3[0]) / 2, (p2[1] + p3[1]) / 2, (p2[2] + p3[2]) / 2], 1]]) hang.push([q, a, f]);
   }
+  const crown = g.count;
   g.uvS = LEAF_UV;
   g.vary(0.14);
   for (let k = 0; k < 4; k++) {
     const a = rng() * TAU, d = k === 0 ? 0 : rng.range(1.2, 2.4), r = rng.range(1.5, 2.1);
     g.color(leafTop, mixColor(leafTop, leafTip, 0.5)).blob(r, r * 0.55, r, 1, { x: top[0] + Math.cos(a) * d, y: top[1] + 3.2 + rng.range(-0.3, 0.4), z: top[2] + Math.sin(a) * d, amp: 0.3, freq: 1.6, seed: rng() * 90 });
   }
+  foliage(g, crown);
   windByHeight(g, 0, 1.2, top[1] + 4, 0.7);
   g.uvS = 0.7;
+  let n = 0;
   for (const [q, a, f] of hang) {      // hanging curtains: wide strips whose tips sway freely
     for (let k = 0; k < 2; k++) {
       const len = rng.range(2.6, 4.6) * f, yaw = -a + Math.PI / 2 + (k === 0 ? rng.range(-0.5, 0.5) : Math.PI / 2 + rng.range(-0.4, 0.4));
       g.at(q[0] + rng.range(-0.3, 0.3), q[1] + 0.15, q[2] + rng.range(-0.3, 0.3), yaw, Math.PI);
       const w = rng.range(1.0, 1.5), bend = rng.range(-0.5, 0.5);
-      if (!g.low || k === 0) g.color(leafTop, leafTip).wind(0.45, 1.5).strip(g.low ? w * 1.5 : w, Math.min(len, q[1] - 0.6), { segs: g.low ? 1 : 3, taper: 0.45, bend });
+      if (!g.low || (k === 0 && (g.low !== FAR || n++ % 2 === 0))) g.color(leafTop, leafTip).wind(0.45, 1.5).strip(g.low ? w * 1.5 : w, Math.min(len, q[1] - 0.6), { segs: g.low ? 1 : 3, taper: 0.45, bend });
       g.wind(0).end();
     }
   }
@@ -225,7 +244,7 @@ function silverleaf(g, rng, look) {
   const h = rng.range(5.5, 7);
   g.color(0xa8b0b4, 0xe4eaee).vary(0.04);
   const pts = trunkLine(rng, h, 0.42, 0.24, 0.7, rng.range(0.4, 1.4), 5);
-  g.tube(g.low ? [pts[0], pts[1], pts[3], pts[pts.length - 1]] : pts, 7, { uRep: 1, vScale: 0.05 });
+  g.tube(g.low === FAR ? [pts[0], pts[pts.length - 1]] : g.low ? [pts[0], pts[1], pts[3], pts[pts.length - 1]] : pts, 7, { uRep: 1, vScale: 0.05 });
   const top = pts[pts.length - 1];
   const limbs = rng.int(4, 5), a0 = rng() * TAU, ends = [];
   for (let k = 0; k < limbs; k++) {      // limbs sweep outward, then up, like a chalice
@@ -233,7 +252,7 @@ function silverleaf(g, rng, look) {
     const dx = Math.cos(a), dz = Math.sin(a);
     const end = [top[0] + dx * len, top[1] + rise, top[2] + dz * len, 0.05];
     const mid = [top[0] + dx * len * 0.75, top[1] + rise * 0.3, top[2] + dz * len * 0.75, 0.14];
-    g.tube(g.low ? [[top[0], top[1] - 0.3, top[2], 0.22], mid, end]
+    if (g.low !== FAR) g.tube(g.low ? [[top[0], top[1] - 0.3, top[2], 0.22], mid, end]
       : [[top[0], top[1] - 0.3, top[2], 0.22], mid, [top[0] + dx * len * 1.05, top[1] + rise * 0.7, top[2] + dz * len * 1.05, 0.09], end], 5, { uRep: 1, vScale: 0.05, cap: false });
     ends.push(end);
   }
@@ -242,9 +261,9 @@ function silverleaf(g, rng, look) {
   g.uvS = LEAF_UV;
   g.vary(0.12);
   g.glow = 0.34;
-  for (const e of ends) {
-    const r = rng.range(1.3, 1.8);
-    g.color(leafA, leafB).blob(r, r * rng.range(1.0, 1.3), r, 1, { x: e[0], y: e[1] + 0.2, z: e[2], amp: 0.3, freq: 1.8, seed: rng() * 90 });
+  for (const [k, e] of ends.entries()) {
+    const r = rng.range(1.3, 1.8) * farScale(g), tall = rng.range(1.0, 1.3), seed = rng() * 90;
+    if (g.low !== FAR || k % 2 === 0) g.color(leafA, leafB).blob(r, r * tall, r, 1, { x: e[0], y: e[1] + 0.2, z: e[2], amp: 0.3, freq: 1.8, seed });
   }
   const r = rng.range(1.8, 2.2);
   g.blob(r, r * 1.15, r, 1, { x: top[0], y: top[1] + 4.6, z: top[2], amp: 0.3, freq: 1.6, seed: rng() * 90 });
@@ -253,6 +272,7 @@ function silverleaf(g, rng, look) {
     g.blob(tr, tr * 1.2, tr, 0, { x: top[0] + Math.cos(a) * d, y: top[1] + rng.range(2.2, 4.8), z: top[2] + Math.sin(a) * d, amp: 0.3, seed: rng() * 90 });
   }
   g.glow = 0;
+  foliage(g, crown);
   shadeCrown(g, crown, top[1] + 1.5, top[1] + 6.5, 0.7, 1.1);
   windByHeight(g, 0, 2, top[1] + 6.5, 0.9);
 }
@@ -271,7 +291,7 @@ export const TREES = {
 /**
  * Geometry of one tree variant (material 'veg').
  * @param {string} species @param {number} variant @param {object} look biome palette
- * @param {boolean} [low] low-detail version of the same tree (for the distance)
+ * @param {boolean|number} [low] low-detail version of the same tree: true for the middle distance, 2 for far away
  */
 export function buildTree(species, variant, look, low = false) {
   const def = TREES[species] ?? TREES.oak;
@@ -285,7 +305,7 @@ export function buildTree(species, variant, look, low = false) {
 /** Low bush (material 'veg'). */
 export function buildBush(variant, look) {
   const rng = makeRng(300 + variant * 31), g = new Geo(310 + variant);
-  g.uvS = LEAF_UV;
+  g.uvS = LEAF_UV * 2;
   g.vary(0.15);
   const [dark, light] = look.leaf;
   const n = 3 + (variant % 2);
@@ -293,6 +313,7 @@ export function buildBush(variant, look) {
     const a = rng() * TAU, d = k === 0 ? 0 : rng.range(0.4, 0.8), r = k === 0 ? rng.range(0.7, 0.95) : rng.range(0.45, 0.7);
     g.color(mixColor(dark, 0x101810, 0.3), light).blob(r, r * rng.range(0.7, 0.95), r, k < 1 ? 1 : 0, { x: Math.cos(a) * d, y: r * 0.55, z: Math.sin(a) * d, amp: 0.36, freq: 2.2, seed: rng() * 70 });
   }
+  foliage(g, 0);
   if (variant === 2) {       // a few bare twigs
     g.color(C.barkDark, C.bark);
     for (let k = 0; k < 4; k++) { const a = rng() * TAU; g.tube([[0, 0.2, 0, 0.03], [Math.cos(a) * 0.8, rng.range(1.1, 1.6), Math.sin(a) * 0.8, 0.01]], 3, LIMB_UV); }
@@ -316,12 +337,12 @@ const BLADE_LOW = [0, 0, 0.55, 0.55], BLADE_TIP = [0.55, 0.55, 1];
 export function buildGrass(variant, look) {
   const rng = makeRng(400 + variant * 53), g = new Geo(410 + variant);
   const tip = look.grass[1], root = mixColor(look.grass[0], tip, 0.3);
-  const blades = variant === 2 ? 9 : 10, tall = variant === 1 ? 1.3 : 1;
+  const blades = variant === 2 ? 13 : 15, tall = variant === 1 ? 1.25 : 1;
   for (let k = 0; k < blades; k++) {
-    const a = rng() * TAU, d = Math.sqrt(rng()) * 1.0, h = rng.range(0.3, 0.62) * tall;
+    const a = rng() * TAU, d = Math.sqrt(rng()) * 1.1, h = rng.range(0.2, 0.46) * tall;
     g.at(Math.cos(a) * d, -0.03, Math.sin(a) * d, rng() * TAU);
     g.color(root, mixColor(tip, 0x8a8a48, rng() * 0.3)).wind(0, 1);
-    blade(g, rng.range(0.1, 0.18), h, rng.range(0.08, 0.3), rng.range(-0.12, 0.12));
+    blade(g, rng.range(0.035, 0.065), h, rng.range(0.08, 0.26), rng.range(-0.12, 0.12));
     g.end();
   }
   if (variant === 2) {       // a seed head on a thin stalk
@@ -342,14 +363,14 @@ export function buildReeds(variant, look) {
     const a = rng() * TAU, d = Math.sqrt(rng()) * 0.4, h = rng.range(1.1, 2.0);
     g.at(Math.cos(a) * d, -0.1, Math.sin(a) * d, rng() * TAU);
     g.color(root, tip).wind(0, 1);
-    blade(g, rng.range(0.06, 0.1), h, rng.range(-0.45, 0.45), rng.range(-0.2, 0.2));
+    blade(g, rng.range(0.035, 0.06), h, rng.range(-0.45, 0.45), rng.range(-0.2, 0.2));
     g.end();
   }
   for (let k = 0; k < 2 + variant; k++) {
     const a = rng() * TAU, d = rng() * 0.3, h = rng.range(1.5, 2.1);
     g.at(Math.cos(a) * d, -0.1, Math.sin(a) * d, rng() * TAU);
     g.color(root, tip).wind(0, 0.8).strip(0.035, h, { bend: 0.12 });
-    g.color(0x3a2618, 0x5a3c24).wind(0.8, 0.9).cyl(0.045, 0.04, 0.26, 4, { y: h - 0.05, z: 0.12 });
+    g.color(0x3a2618, 0x5a3c24).wind(0.8, 0.9).cyl(0.027, 0.024, 0.2, 4, { y: h - 0.05, z: 0.12 });
     g.end();
   }
   return g.data();
@@ -360,14 +381,14 @@ export function buildFlowers(variant, look) {
   const rng = makeRng(600 + variant * 29), g = new Geo(610 + variant);
   const col = look.flowers[variant % look.flowers.length];
   const stem = look.grass[0], stemTip = mixColor(look.grass[1], 0x4a7a30, 0.4);
-  for (let k = 0; k < 7; k++) {
-    const a = rng() * TAU, d = Math.sqrt(rng()) * 0.55, h = rng.range(0.25, 0.5);
+  for (let k = 0; k < 9; k++) {
+    const a = rng() * TAU, d = Math.sqrt(rng()) * 0.7, h = rng.range(0.18, 0.4);
     g.at(Math.cos(a) * d, 0, Math.sin(a) * d, rng() * TAU);
-    g.color(stem, stemTip).wind(0, 0.8).strip(0.03, h, { bend: 0.06 });
+    g.color(stem, stemTip).wind(0, 0.8).strip(0.018, h, { bend: 0.06 });
     g.wind(0.8, 0.9);
     for (let p = 0; p < 2; p++) {
       g.at(0, h, 0.06, p * Math.PI / 2, -1.1);
-      g.color(mixColor(col, 0x000000, 0.25), col).strip(0.15, 0.15, { x: 0, y: -0.075, taper: 1 });
+      g.color(mixColor(col, 0x000000, 0.25), col).strip(0.07, 0.075, { x: 0, y: -0.037, taper: 0.45 });
       g.end();
     }
     g.end();
@@ -375,7 +396,7 @@ export function buildFlowers(variant, look) {
   for (let k = 0; k < 4; k++) {       // leaves at the base
     const a = rng() * TAU, d = rng() * 0.5;
     g.at(Math.cos(a) * d, 0, Math.sin(a) * d, rng() * TAU);
-    g.color(stem, stemTip).wind(0, 0.6).strip(0.12, 0.22, { taper: 0.2, bend: 0.14 });
+    g.color(stem, stemTip).wind(0, 0.6).strip(0.06, 0.18, { taper: 0.2, bend: 0.12 });
     g.end();
   }
   return g.data();
@@ -390,10 +411,10 @@ export function buildMushrooms(variant, look) {
     const a = rng() * TAU, d = k === 0 ? 0 : rng.range(0.14, 0.42), h = rng.range(0.12, 0.34) * (k === 0 ? 1.4 : 1), r = h * rng.range(0.45, 0.7);
     const x = Math.cos(a) * d, z = Math.sin(a) * d;
     g.glow = 0.12;
-    g.color(0x8a8672, 0xd8d4c0).cyl(r * 0.3, r * 0.22, h, 5, { x, z, cap: false });
+    g.color(0x8a8672, 0xd8d4c0).cyl(r * 0.3, r * 0.22, h, 4, { x, z, cap: false });
     g.glow = 1;
     g.color(mixColor(look.shroom, 0x000000, 0.45), look.shroom)
-      .lathe([[r * 0.25, h - r * 0.12], [r, h - r * 0.05], [r * 0.92, h + r * 0.14], [r * 0.55, h + r * 0.42], [0, h + r * 0.52]], 7, x, 0, z);
+      .lathe([[r * 0.25, h - r * 0.12], [r, h - r * 0.03], [r * 0.7, h + r * 0.34], [0, h + r * 0.52]], k === 0 ? 7 : 5, x, 0, z);
   }
   g.glow = 0;
   return g.data();

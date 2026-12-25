@@ -80,9 +80,9 @@ try {
   if (only.includes('boss')) {
     const rows = [];
     const list = opt('boss', ids.bosses.join(',')).split(',');
-    console.log(`\n=== boss fights (${cls}, hero at the boss's level, refilled when low) ===`);
+    console.log(`\n=== boss fights (${cls} at the level and with the gear of the chapter, no skills, refilled when low) ===`);
     for (const id of list) {
-      const [res, ms] = await timed(() => page.evaluate(([b, c, s]) => window.__ai.boss(b, { cls: c, story: s }), [id, cls, args.includes('--story')]));
+      const [res, ms] = await timed(() => page.evaluate(([b, c, s, l]) => window.__ai.boss(b, { cls: c, story: s, level: l, maxTime: 900 }), [id, cls, args.includes('--story'), undefined]));
       report(`boss ${id}  (${ms} ms)`, res);
       console.log(`        patterns: ${Object.entries(res.patterns).map(([k, v]) => `${k}×${v}`).join(' ')}`);
       if (res.barks.length) console.log(`        lines: ${res.barks.slice(0, 6).join(' | ')}`);

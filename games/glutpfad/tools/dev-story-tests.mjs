@@ -57,6 +57,9 @@ const EXTRA_SCRIPT = [
   { do: 'npc', id: 'scout', remove: true },
   { do: 'checkpoint', id: 'x1', at: 'gate' },
   { do: 'env', set: { fogDensity: 0.05 }, dur: 1 },
+  { do: 'hint', text: { touch: 'Tippe', keys: 'Drücke' }, action: 'dodge', dur: 1 },
+  { do: 'ember', value: 60 },
+  { do: 'milo', light: 1.2 },
   { do: 'give', item: 'ring_test' },
 ];
 
@@ -137,7 +140,7 @@ export const TESTS = [
       const bars = mock.all('ui:bossBar');
       assert(bars.length === 2 && bars[0].id && bars[1].id === null, 'boss bar shown and cleared');
       const music = mock.all('music').map((m) => m.track);
-      equal(music, ['village', 'boss', 'village'], 'music switches');
+      equal(music, ['village', 'hope', 'boss', 'hope'], 'music switches (a lit beacon brings the hope theme)');
       assert(mock.last('ui:progressBar').label === null, 'progress bar must be cleared');
       assert(mock.all('ui:progressBar').some((p) => p.label === 'Milo entfacht das Feuer' && p.value > 0.5), 'defend progress bar');
       assert(mock.all('ui:progressBar').some((p) => /^Zeit · \d:\d\d$/.test(p.label ?? '')), 'flee timer bar');
@@ -248,6 +251,34 @@ export const TESTS = [
         assert(await m.step(200, resumed.done) && m.completed === 1, 'resumed extras run completes');
       } finally { resumed.untrace(); }
     } finally { untrace(); }
+  }],
+
+  ['Steuerungshinweis wartet auf die Eingabe oder 20 s; Glut und Laternenlicht stehen nach dem Wiedereinstieg', async () => {
+    const wait = { do: 'hint', text: { touch: 'Tippe', keys: 'Drücke' }, action: 'dodge', wait: true };
+    const chapter = variant('hints', [{ do: 'ember', value: 70 }, { do: 'milo', light: 0.4 }, wait, wait,
+      { do: 'checkpoint', id: 'h1', at: 'gate' }, { do: 'wait', t: 1 }]);
+    const { mock, untrace, done, script } = begin(chapter);
+    try {
+      await mock.step(20);
+      equal([mock.milo.ember, mock.milo.lightLevel, script.beatIndex], [70, 0.4, 2], 'ember and light set, waiting at the hint');
+      equal(mock.last('ui:hint').touch, 'Tippe', 'touch text');
+      let press = true;
+      G.input.pressed = (action) => action === 'dodge' && press;
+      await mock.step(1);
+      press = false;
+      await mock.step(1);
+      equal([script.beatIndex, mock.last('ui:hintDone').followed], [3, true], 'performing the action completes the hint');
+      await mock.step(380);
+      equal(script.beatIndex, 3, 'the second hint still waits after 19 s');
+      await mock.step(30);
+      equal([script.beatIndex > 3, mock.last('ui:hintDone').followed], [true, false], 'after 20 s the story goes on');
+      assert(await mock.step(200, done), 'chapter completes');
+    } finally { untrace(); }
+    const again = begin(chapter, { checkpoint: { beat: 4, flags: {} } }, { fromCheckpoint: true });
+    try {
+      await again.mock.step(2);
+      equal([again.mock.milo.ember, again.mock.milo.lightLevel, again.mock.count('ui:hint')], [70, 0.4, 0], 'replay sets ember and light, shows no hint');
+    } finally { again.untrace(); }
   }],
 
   ['Robust: unbekannte Beats und kaputte Verweise werden protokolliert und übersprungen', async () => {

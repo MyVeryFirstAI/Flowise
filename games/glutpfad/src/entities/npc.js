@@ -17,10 +17,12 @@ const ARCHER_RANGE = [7, 13];
 const ALLY_ROLES = { elf_guard: 'archer', dwarf_guard: 'soldier', ranger: 'archer' };
 const DEFAULT_ALLIES = { elf_guard: true, dwarf_guard: true };
 
+const CATCH_UP_SPEED = 7, LOST_RANGE = 45;   // followers sprint after the party, and step to it when it got out of reach
+
 /** Ally combat values at level 1 (they help, the hero decides the fight). */
 const ROLE = {
-  soldier: { hp: 150, atk: 8, def: 10, speed: 4.2, reach: 1.9, windup: 0.45, recover: 0.8, rest: 1.5, damage: 1, clips: ['attack1', 'attack2'] },
-  archer: { hp: 110, atk: 7, def: 5, speed: 4.4, reach: 15, windup: 0.9, recover: 0.6, rest: 2.2, damage: 1 },
+  soldier: { hp: 150, atk: 20, def: 10, speed: 4.2, reach: 1.9, windup: 0.45, recover: 0.8, rest: 1.5, damage: 1, clips: ['attack1', 'attack2'] },
+  archer: { hp: 110, atk: 18, def: 5, speed: 4.4, reach: 15, windup: 0.9, recover: 0.6, rest: 2.2, damage: 1 },
 };
 
 const tmpFrom = new THREE.Vector3(), tmpLook = new THREE.Vector3();
@@ -177,9 +179,15 @@ export class Npc extends Actor {
     const hero = G.player, anchor = this._anchor();
     const dHome = Math.hypot(anchor.x - this.pos.x, anchor.z - this.pos.z);
     const keep = this.order === 'hold' ? 0.7 : 3.2;
+    if (this.order !== 'hold' && dHome > LOST_RANGE) {             // left far behind by the party
+      const spot = G.level?.randomPointNear?.(anchor.x, anchor.z, 4) ?? anchor;
+      this.teleport(spot.x, spot.z);
+      this.nav.reset();
+      return;
+    }
     if (dHome > keep + (this._returning ? 0 : 0.8)) {
       this._returning = true;
-      const sp = dHome > 7 ? this.stats.speed : 1.6;
+      const sp = dHome > 12 ? Math.max(this.stats.speed, CATCH_UP_SPEED) : dHome > 7 ? this.stats.speed : 1.6;
       this.nav.steer(anchor.x, anchor.z, dt);
       this.wx = this.nav.dx * sp; this.wz = this.nav.dz * sp;
       this._look(null);
@@ -249,9 +257,10 @@ export class Npc extends Actor {
     const s = this.spec, d = this.distanceTo(t), gap = d - t.radius - this.radius;
     this.faceTowards(t.pos.x, t.pos.z, dt, 8);
     if (this.role === 'archer') {
-      if (gap < ARCHER_RANGE[0] - 2) { this._steer(this.pos.x * 2 - t.pos.x, this.pos.z * 2 - t.pos.z, s.speed * 0.8, dt); }
-      else if (gap > ARCHER_RANGE[1]) this._steer(t.pos.x, t.pos.z, s.speed, dt);
+      // Shoot whenever ready, even with an enemy close by; gain distance only between two shots.
+      if (gap > ARCHER_RANGE[1]) this._steer(t.pos.x, t.pos.z, s.speed, dt);
       else if (this._restT <= 0 && (!G.level?.hasLineOfSight || G.level.hasLineOfSight(this.pos, t.pos))) this._startSwing(t);
+      else if (gap < ARCHER_RANGE[0] - 2) this._steer(this.pos.x * 2 - t.pos.x, this.pos.z * 2 - t.pos.z, s.speed * 0.8, dt);
     } else if (gap > s.reach * 0.75) this._steer(t.pos.x, t.pos.z, s.speed, dt);
     else if (this._restT <= 0) this._startSwing(t);
     return true;

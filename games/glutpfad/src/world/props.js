@@ -5,9 +5,9 @@ import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
 import { TAU, clamp, makeRng } from '../core/util.js';
 import { OBJECT_TYPES, SCATTER_TYPES, SINGLE_PROPS, LINE_PROPS } from '../story/schema.js';
-import { Batcher, placement } from './props/batch.js';
+import { Batcher, placement, followSlope } from './props/batch.js';
 import { FireSystem } from './props/fire.js';
-import { propMaterial, propUniforms, FADE_END } from './props/mats.js';
+import { propMaterial, propUniforms, NEAR_FADE_START, NEAR_FADE_END } from './props/mats.js';
 import { toGeometry } from './props/geo.js';
 import { Parts } from './props/model.js';
 import { biomeLook } from './props/look.js';
@@ -22,10 +22,24 @@ const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const GRASS_DENSITY = { low: 0.35, medium: 0.7, high: 1 };
 const CULL_INTERVAL = 0.25;
+/** The drawn sector is this much wider than the picture on either side (radians) … */
+const VIEW_MARGIN = 0.45;
+/** … and follows the camera once it has turned (radians) or moved (metres) this far since the last time. */
+const VIEW_TURN = 0.2, VIEW_MOVE = 2;
 /** Distance beyond which the moving parts of interactive objects are not drawn (their static parts still are). */
 const OBJECT_DISTANCE = 130;
-/** Distance at which trees switch to their low-detail geometry. */
-const LOD_DISTANCE = 28;
+/** Distance at which trees switch to their low-detail geometry (and stop casting shadows), by quality tier. */
+const LOD_DISTANCE = { low: 8, medium: 15, high: 26 };
+/** Distance at which trees are reduced to their outline, by quality tier. */
+const FAR_DISTANCE = { low: 30, medium: 42, high: 70 };
+/** Distance at which small things (bushes, mushrooms, logs, stones) have faded out, by quality tier. */
+const MID_DISTANCE = { low: 50, medium: 68, high: 68 };
+/**
+ * Dense chapters would blow the triangle budget: while a frame has more triangles than this (by quality tier), the
+ * distances above shrink step by step down to RELIEF_MIN, and grow back once there is room again.
+ */
+const TRIANGLE_GOAL = { low: 230000, medium: 310000, high: 600000 };
+const RELIEF_MIN = 0.45, RELIEF_DOWN = 0.05, RELIEF_UP = 0.02, RELIEF_BAND = 0.82;
 /** Radius kept free of scatter around single props and objects, by type (default 2.5 m). */
 const KEEP_OUT = { house: 6, barn: 7.5, hut: 4, windmill: 5, watchtower: 3.5, tower: 4.5, ruin_tower: 5, elven_tree: 7, elven_platform: 5.5,
   beacon: 4.5, gate: 6, bridge: 7, moonwell: 3.5, tent: 3.5, market_stall: 3.5, forge: 3.5, statue: 3, dock: 5, boat: 3, ruin_arch: 4, ruin_wall: 4,
@@ -68,7 +82,12 @@ class PropContext {
     this._objectId = 0;
     this._pickupId = 0;
     this._cull = 0;
-    this._dist = { view: 400, mid: FADE_END.mid + 4, near: FADE_END.near + 4, lod: LOD_DISTANCE };
+    /** camera position and drawn sector of the last culling pass, see prepareView() */
+    this._view = { x: 0, z: 1, half: 7, px: 1e9, pz: 1e9 };
+    this._dist = { view: 400, mid: MID_DISTANCE.medium + 4, near: NEAR_FADE_END + 4, lod: LOD_DISTANCE.medium, far: FAR_DISTANCE.medium };
+    /** ranges at full reach (by quality tier) and the share of them in use, see relieve() */
+    this._reach = { mid: MID_DISTANCE.medium, lod: LOD_DISTANCE.medium, far: FAR_DISTANCE.medium };
+    this._relief = 1;
     this._off = null;
     this.disposed = false;
   }
@@ -176,6 +195,7 @@ class PropContext {
     const key = `tree:${name}:${variant}`;
     this.batch.model(key, () => buildTree(name, variant, this.look, false), {
       mat: 'veg', shadow: true, lod: { key: `${key}:low`, build: () => buildTree(name, variant, this.look, true) },
+      far: { key: `${key}:far`, build: () => buildTree(name, variant, this.look, 2) },
     });
     const k = 0.84 + rng() * 0.3;
     _s[0] = _s[2] = scale * (0.92 + rng() * 0.16); _s[1] = scale * (0.9 + rng() * 0.2);      // same model, different build
@@ -193,7 +213,9 @@ class PropContext {
     this.batch.model(key, () => buildMineral(kind, variant, this.look), small ? { mat: `${def.mat}Mid`, tier: 'mid' } : { mat: def.mat, shadow: def.shadow });
     const k = 0.85 + rng() * 0.3;
     const y = this.ground(x, z);
-    this.batch.addInstance(key, placement(x, y, z, yaw, scale, _m), kind === 'crystals' ? null : [k, k, k]);
+    placement(x, y, z, yaw, scale, _m);
+    if (def.flat) followSlope(_m, (this.ground(x + 1, z) - this.ground(x - 1, z)) / 2, (this.ground(x, z + 1) - this.ground(x, z - 1)) / 2);
+    this.batch.addInstance(key, _m, kind === 'crystals' ? null : [k, k, k]);
     if (def.collide > 0 && def.collide * scale > 0.3 && this.level.edgeDistance(x, z) < 2) this.collide({ x, z, r: def.collide * scale, h: 2 * scale });
     if (kind === 'crystals') {
       this.fire.add({ kind: 'glow', x, y: y + 0.9 * scale, z, w: 3.6 * scale, color: this.look.crystal, amp: 0.3 });
@@ -216,21 +238,55 @@ class PropContext {
     propUniforms.uTime.value = this.time;
     const cam = G.camera?.position ?? G.player?.pos ?? null;
     this._cull -= dt;
-    if (this._cull <= 0 && cam) {
-      this._cull = CULL_INTERVAL;
-      const fog = G.scene?.fog;
-      this._dist.view = clamp(fog ? (fog.isFogExp2 ? 1.9 / Math.max(fog.density, 1e-4) : (fog.far ?? 400)) : 400, 60, 420);
-      this.batch.cull(cam, this._dist);
-      const reach = Math.min(this._dist.view, OBJECT_DISTANCE);
-      for (const id in this.objects) {
-        const o = this.objects[id], dx = o.x - cam.x, dz = o.z - cam.z;
-        o.group.visible = dx * dx + dz * dz < reach * reach;
-      }
-    }
     this.fire.update(dt, G.player?.pos ?? cam);
     const ups = this.updaters;
     for (let k = 0; k < ups.length; k++) ups[k].update(dt);
     if (this.animating.size) for (const obj of this.animating) if (!obj.animate(dt)) this.animating.delete(obj);
+  }
+
+  /**
+   * Choose what is drawn for a camera: by distance and by view sector. Call right before rendering; costs next to
+   * nothing while the camera has barely moved.
+   * @param {THREE.PerspectiveCamera} camera
+   */
+  prepareView(camera) {
+    if (this.disposed || !camera) return;
+    const last = this._view, pos = camera.position;
+    const half = sectorOf(camera, _sector);
+    const turned = half !== last.half && (half >= Math.PI || last.half >= Math.PI) || Math.abs(half - last.half) > 0.1
+      || _sector.x * last.x + _sector.z * last.z < Math.cos(VIEW_TURN);
+    if (this._cull > 0 && !turned && Math.hypot(pos.x - last.px, pos.z - last.pz) < VIEW_MOVE) return;
+    if (this._cull <= 0) this.relieve();
+    this._cull = CULL_INTERVAL;
+    last.x = _sector.x; last.z = _sector.z; last.half = half; last.px = pos.x; last.pz = pos.z;
+    const fog = G.scene?.fog;
+    this._dist.view = clamp(fog ? (fog.isFogExp2 ? 1.9 / Math.max(fog.density, 1e-4) : (fog.far ?? 400)) : 400, 60, 420);
+    this.batch.cull(pos, this._dist, half >= Math.PI ? null : last);
+    const reach = Math.min(this._dist.view, OBJECT_DISTANCE);
+    for (const id in this.objects) {
+      const o = this.objects[id], dx = o.x - pos.x, dz = o.z - pos.z;
+      o.group.visible = dx * dx + dz * dz < reach * reach;
+    }
+  }
+
+  /** Adapt the draw distances to the triangle count of the last frame (four times a second at most). */
+  relieve() {
+    const tris = G.renderer?.stats?.triangles ?? 0, goal = TRIANGLE_GOAL[G.renderer?.quality] ?? TRIANGLE_GOAL.medium;
+    const k = this._relief;
+    if (tris > goal) this._relief = Math.max(RELIEF_MIN, k - (tris > goal * 1.15 ? 2 : 1) * RELIEF_DOWN);
+    else if (tris < goal * RELIEF_BAND) this._relief = Math.min(1, k + RELIEF_UP);
+    if (this._relief !== k) this.applyReach();
+  }
+
+  /** Set the draw distances in use from the reach of the quality tier and the current relief. */
+  applyReach() {
+    const { mid, lod, far } = this._reach, k = this._relief, end = mid * k;
+    this._dist.lod = lod * k;
+    this._dist.far = far * k;
+    this._dist.mid = end + 4;
+    this._dist.near = NEAR_FADE_END * (0.4 + 0.6 * k) + 4;
+    propUniforms.uFadeMid.value.set(end - 16 * k, end, 8);
+    propUniforms.uFadeNear.value.set(NEAR_FADE_START * (0.4 + 0.6 * k), NEAR_FADE_END * (0.4 + 0.6 * k), 8);
   }
 
   /** Free everything. */
@@ -247,6 +303,28 @@ class PropContext {
     this.animating.clear();
     this.models.clear();
   }
+}
+
+const _sector = { x: 0, z: 1 };
+const _corner = new THREE.Vector3();
+
+/**
+ * Horizontal view sector of a camera including a margin: writes the middle direction into `out` and returns half the
+ * opening angle, or π when the camera looks so steeply up or down that every direction may be visible.
+ */
+function sectorOf(camera, out) {
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements, fx = -e[8], fy = -e[9], fz = -e[10], flat = Math.hypot(fx, fz);
+  const tv = Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1), th = tv * camera.aspect;
+  if (flat < 1e-3 || Math.asin(Math.min(1, Math.abs(fy))) + Math.atan(tv) > Math.PI / 2 - 0.1) return Math.PI;
+  out.x = fx / flat; out.z = fz / flat;
+  let half = 0;
+  for (let k = 0; k < 4; k++) {
+    _corner.set(k & 1 ? th : -th, k & 2 ? tv : -tv, -1).transformDirection(camera.matrixWorld);
+    const l = Math.hypot(_corner.x, _corner.z);
+    half = Math.max(half, l < 1e-3 ? Math.PI : Math.acos(clamp((_corner.x * out.x + _corner.z * out.z) / l, -1, 1)));
+  }
+  return Math.min(Math.PI, half + VIEW_MARGIN);
 }
 
 function hashString(s) {
@@ -281,7 +359,7 @@ const SCATTER = {
   deadwood: { area: 60, path: 4, clearing: 1.5, slope: 0.6, water: 'no', spacing: 4, max: 200 },
   snowdrifts: { area: 34, path: 2.6, clearing: null, slope: 0.6, water: 'no', spacing: 3, max: 300 },
   icespikes: { area: 26, path: 3.4, clearing: 1.5, slope: 1.0, water: 'ok', spacing: 2.6, max: 300 },
-  rubble: { area: 18, path: 2.6, clearing: 0.5, slope: 0.8, water: 'no', spacing: 2.2, max: 400 },
+  rubble: { area: 18, path: 2.6, clearing: 0.5, slope: 0.5, water: 'no', spacing: 2.2, max: 400 },
   graves: { area: 7, path: 2.4, clearing: null, slope: 0.5, water: 'no', spacing: 0, max: 300 },
   stumps: { area: 40, path: 2.8, clearing: 1, slope: 0.8, water: 'no', spacing: 2.4, max: 250 },
 };
@@ -359,7 +437,7 @@ const SCATTER_BUILDERS = {
     });
   },
   grassfield(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('grass', buildGrass, 3, x, z, 0.85 + rng() * 0.7, rng, { mat: 'grass', tier: 'near', density: true })); },
-  flowers(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('flowers', buildFlowers, 2, x, z, 0.9 + rng() * 0.5, rng, { mat: 'grass', tier: 'near' })); },
+  flowers(ctx, def) { scatter(ctx, def, (x, z, rng) => ctx.plant('flowers', buildFlowers, 2, x, z, 0.9 + rng() * 0.5, rng, { mat: 'grass', tier: 'near', density: true })); },
   mushrooms(ctx, def) {
     let n = 0;
     scatter(ctx, def, (x, z, rng) => {
@@ -494,10 +572,16 @@ export async function buildProps(level, chapterDef) {
   await run(defs.filter((d) => !SCATTER_TYPES.includes(d.type)));
   await run(defs.filter((d) => SCATTER_TYPES.includes(d.type)));
   ctx.batch.finalize();
-  ctx.batch.setDensity(G.renderer?.tier?.grassDensity ?? GRASS_DENSITY[G.renderer?.quality] ?? 0.7);
-  ctx._off = G.events?.on?.('quality:changed', () => {
+  const applyQuality = () => {
     ctx.batch.setDensity(G.renderer?.tier?.grassDensity ?? GRASS_DENSITY[G.renderer?.quality] ?? 0.7);
-  }) ?? null;
+    const tier = G.renderer?.quality in LOD_DISTANCE ? G.renderer.quality : 'medium';
+    ctx._reach = { mid: MID_DISTANCE[tier], lod: LOD_DISTANCE[tier], far: FAR_DISTANCE[tier] };
+    ctx._relief = 1;
+    ctx._cull = 0;
+    ctx.applyReach();
+  };
+  applyQuality();
+  ctx._off = G.events?.on?.('quality:changed', applyQuality) ?? null;
 
   const stats = { ...ctx.batch.stats, buildMs: performance.now() - t0, colliders: ctx.colliders.length, objects: Object.keys(ctx.objects).length,
     sprites: ctx.fire.count, lightSources: ctx.fire.sources.length };
@@ -508,6 +592,7 @@ export async function buildProps(level, chapterDef) {
     surfaces: ctx.surfaces,
     stats,
     update: (dt) => ctx.update(dt),
+    prepareView: (camera) => ctx.prepareView(camera),
     dispose: () => ctx.dispose(),
     addPickup: (kind, x, z) => spawnPickup(ctx, kind, x, z),
   };

@@ -36,6 +36,12 @@ const VERT = /* glsl */`
     vec3 wp = iPos + right * (q.x * iParam.x) + up * (q.y * iParam.y * flick);
     vec4 mv = viewMatrix * vec4(wp, 1.0);
     gl_Position = projectionMatrix * mv;
+    if (kind > 0.5 && kind < 1.5) {
+      // depth-test halos a little closer to the camera: the ground must not cut them off in a hard line
+      float pull = min(min(iParam.x * 0.9, 1.6), max(0.0, -mv.z * 0.5));
+      vec4 near = projectionMatrix * vec4(mv.xy, mv.z + pull, 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }
     vUv = uv;
     vColor = iColor;
     vSeedKind = vec2(iParam.z, kind);

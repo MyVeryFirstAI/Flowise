@@ -8,7 +8,7 @@ import { C } from './look.js';
 function rock(g, rng, variant, look) {
   g.uvS = 0.45;
   const sy = [0.62, 0.8, 0.5, 0.95][variant % 4], sx = rng.range(0.85, 1.15), sz = rng.range(0.8, 1.25);
-  g.color(mixColor(look.rock, 0x000000, 0.45), look.rock);
+  g.color(mixColor(look.rock, 0x000000, 0.25), look.rock);
   g.blob(sx, sy, sz, 1, { y: sy * 0.55, amp: 0.34, freq: 1.5, seed: variant * 13.7 + 2, flat: true, floor: -sy * 0.75 });
   if (variant % 2 === 1) {
     const r = rng.range(0.35, 0.5), a = rng() * TAU;
@@ -63,12 +63,18 @@ function iceSpikes(g, rng, variant) {
   g.color(C.snow).blob(1.1, 0.25, 1.0, 0, { y: 0.02, amp: 0.3, seed: variant });
 }
 
+const DRIFT_PROFILE = [[1, -0.3], [0.82, -0.02], [0.6, 0.3], [0.36, 0.72], [0.16, 0.95], [0, 1]];
+
 /** Wind-shaped snow drift. */
 function snowdrift(g, rng, variant) {
   g.uvS = 0.25;
-  g.color(0xb9c6d8, C.snow);
-  g.blob(rng.range(1.8, 2.6), rng.range(0.45, 0.7), rng.range(1.1, 1.6), 1, { y: 0.05, amp: 0.22, freq: 1.2, seed: variant * 7.7, floor: -0.3 });
-  if (variant % 2) g.blob(1.0, 0.35, 0.9, 1, { x: rng.range(1.2, 1.8), y: 0, z: rng.range(-0.6, 0.6), amp: 0.25, seed: variant * 3.3, floor: -0.2 });
+  g.color(0xe6e9ee, 0xffffff);
+  const heap = (x, z, sx, h, sz) => {      // bell-shaped, so its rim runs out into the ground without an edge
+    g.at(x, 0, z, rng.range(-0.3, 0.3), 0, 0, [sx, h, sz]).lathe(DRIFT_PROFILE, 14).end();
+  };
+  heap(0, 0, rng.range(2.6, 3.4), rng.range(0.36, 0.5), rng.range(1.7, 2.2));
+  if (variant % 2) heap(rng.range(1.5, 2.1), rng.range(-0.8, 0.8), 1.7, 0.3, 1.3);
+  for (let k = 0; k < g.count; k++) { g.t[k * 2] = g.p[k * 3] * g.uvS; g.t[k * 2 + 1] = g.p[k * 3 + 2] * g.uvS; }      // draped from above
 }
 
 /** Pile of broken masonry. */
@@ -79,10 +85,10 @@ function rubble(g, rng, variant, look) {
   for (let k = 0; k < n; k++) {
     const a = rng() * TAU, d = Math.sqrt(rng()) * 1.1, w = rng.range(0.3, 0.75), h = rng.range(0.22, 0.45), dd = rng.range(0.3, 0.6);
     g.at(Math.cos(a) * d, k < 2 ? 0.3 : -0.05, Math.sin(a) * d, rng() * TAU, rng.range(-0.4, 0.4), rng.range(-0.4, 0.4));
-    g.color(mixColor(look.stone, 0x000000, 0.4), look.stone).box(w, h, dd, 0, 0, 0, { bottom: true });
+    g.color(mixColor(look.stone, 0x000000, 0.2), look.stone).box(w, h, dd, 0, 0, 0, { bottom: true });
     g.end();
   }
-  g.color(mixColor(look.stone, 0x000000, 0.5), mixColor(look.stone, 0x000000, 0.15)).blob(1.2, 0.3, 1.1, 0, { y: 0.02, amp: 0.4, seed: variant, flat: true });
+  g.color(mixColor(look.stone, 0x000000, 0.4), mixColor(look.stone, 0x000000, 0.1)).blob(1.2, 0.3, 1.1, 0, { y: 0.02, amp: 0.4, seed: variant, flat: true });
   g.cap(0, look.cap, { min: 0.6, max: 0.95, strength: look.capK * 0.7, noise: 0.7, seed: variant });
 }
 
@@ -111,15 +117,15 @@ function grave(g, rng, variant, look) {
 }
 
 /**
- * kind → {mat, variants, build, shadow, collide: collider radius per unit scale (0 = none), glow: halo size or 0}
+ * kind → {mat, variants, build, shadow, collide: collider radius per unit scale (0 = none), flat: follows the slope of the ground}
  */
 export const MINERALS = {
   rock: { mat: 'rock', variants: 4, build: rock, shadow: true, collide: 0.8 },
   crystals: { mat: 'crystal', variants: 3, build: crystals, shadow: false, collide: 0.6 },
   stalagmites: { mat: 'rock', variants: 3, build: stalagmites, shadow: true, collide: 0.7 },
   icespikes: { mat: 'ice', variants: 3, build: iceSpikes, shadow: true, collide: 0.7 },
-  snowdrifts: { mat: 'snow', variants: 2, build: snowdrift, shadow: false, collide: 0 },
-  rubble: { mat: 'rock', variants: 3, build: rubble, shadow: false, collide: 0 },
+  snowdrifts: { mat: 'snow', variants: 2, build: snowdrift, shadow: false, collide: 0, flat: true },
+  rubble: { mat: 'rock', variants: 3, build: rubble, shadow: false, collide: 0, flat: true },
   graves: { mat: 'rock', variants: 3, build: grave, shadow: true, collide: 0.3 },
 };
 

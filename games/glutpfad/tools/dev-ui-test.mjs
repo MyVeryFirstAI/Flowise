@@ -1,10 +1,12 @@
-// Functional checks of the UI module against dev/ui.html (server must run: node tools/serve.mjs 8107).
+// Functional checks of the UI module against dev/ui.html. Starts its own server.
 // Usage: node tools/dev-ui-test.mjs [real|fallback]   — real = the game's own class/item tables and progression system
 import { createRequire } from 'node:module';
+import { startServer } from './dev-core-lib.mjs';
 
 // playwright is installed globally (NODE_PATH); only CommonJS resolution honours NODE_PATH
 const { chromium } = createRequire(import.meta.url)('playwright');
-const base = 'http://localhost:8107/dev/ui.html';
+const server = await startServer();
+const base = `${server.base}dev/ui.html`;
 const data = process.argv[2] === 'fallback' ? '' : '&data=real';
 const browser = await chromium.launch();
 let failures = 0;
@@ -46,6 +48,9 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
   await page.keyboard.press('Enter');
   await clickText(page, 'Heldenmut');
   await clickText(page, 'aufbrechen');
+  check('class select: controls overview before the first journey', await page.locator('.gp-sheet--first').isVisible());
+  await clickText(page, 'Verstanden');
+  check('controls overview: counts as seen', await page.evaluate(() => window.__h.G.settings.seenControls === true));
   check('class select: keyboard pick + difficulty', (await log(page)).includes('class:dwarf:hard'), (await log(page)).filter((l) => l.startsWith('class')).join());
   check('class select: state menu', await page.evaluate(() => window.__h.G.state === 'menu'));
   await page.close();
@@ -332,6 +337,47 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
   await page.close();
 }
 
+// ---------------------------------------------------------------- objective marker + compass
+{
+  const page = await open('scene=hud&touch=0', { width: 844, height: 390 });
+  const read = (side) => page.evaluate(async (s) => {
+    const { G, ui } = window.__h, V = G.player.pos.constructor;
+    G.camera.updateMatrixWorld();
+    const forward = G.camera.getWorldDirection(new V()), right = forward.clone().cross(new V(0, 1, 0)).normalize();
+    ui.setMarker(G.player.pos.clone().addScaledVector(forward, 40).addScaledVector(right, s * 14));
+    await new Promise((r) => setTimeout(r, 300));
+    const middle = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left + r.width / 2; };
+    return { pip: middle('.gp-compass__pip') - middle('.gp-compass__notch'), marker: middle('.gp-marker__gem') - innerWidth / 2 };
+  }, side);
+  const right = await read(1), left = await read(-1);
+  check('objective to the right or left: marker and compass agree', right.pip > 5 && right.marker > 20 && left.pip < -5 && left.marker < -20, JSON.stringify({ right, left }));
+  await page.close();
+}
+
+// ---------------------------------------------------------------- control hints
+for (const touch of [true, false]) {
+  const page = await open(`scene=hud&touch=${touch ? 1 : 0}`, { width: 844, height: 390 }, touch ? { hasTouch: true, isMobile: true } : {});
+  const read = await page.evaluate(async (isTouch) => {
+    const { G, ui } = window.__h, frame = () => new Promise((r) => setTimeout(r, 120));
+    if (isTouch) G.touch = (await import('/src/ui/touch.js')).createTouchControls(ui.root);
+    const card = document.querySelector('.gp-hint'), seen = () => ({ on: card.classList.contains('is-on'), done: card.classList.contains('is-done'),
+      text: card.textContent, picture: !!card.querySelector('.gp-hint__icon svg'), ring: document.querySelector('.gp-touch .is-hinted')?.dataset.action ?? null });
+    ui.hint({ touch: 'Tippe', keys: 'Leertaste drücken', action: 'dodge', dur: 5 });
+    await frame();
+    const shown = seen();
+    ui.hintDone(true);
+    await frame();
+    const done = seen();
+    await new Promise((r) => setTimeout(r, 1300));
+    return { shown, done, gone: seen() };
+  }, touch);
+  const { shown, done, gone } = read;
+  check(`hint (${touch ? 'touch' : 'keys'}): text for the device, picture or key cap, ring on the button`, shown.on && (touch
+    ? shown.text === 'Tippe' && shown.picture && shown.ring === 'dodge' : shown.text === 'LeertasteLeertaste drücken' && shown.ring === null), JSON.stringify(shown));
+  check('hint: check mark when followed, then gone', done.done && done.ring === null && !gone.on, JSON.stringify({ done, gone }));
+  await page.close();
+}
+
 // ---------------------------------------------------------------- touch + portrait
 {
   const page = await open('scene=hud&touch=1', { width: 844, height: 390 }, { hasTouch: true, isMobile: true });
@@ -355,6 +401,7 @@ const log = (page) => page.evaluate(() => window.__h.log.slice());
 }
 
 await browser.close();
+server.stop();
 for (const p of problems) { failures++; console.log(`console: ${p}`); }
 console.log(failures ? `${failures} FAILURE(S)` : 'all UI checks passed');
 process.exit(failures ? 1 : 0);

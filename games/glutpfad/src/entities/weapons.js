@@ -333,6 +333,12 @@ registerWeapon('bow', {
       s.tube({ seg: 3, mat: 'cloth', color: o.string ?? 0xe6dfc8, cap: ['none', 'none'], noise: 0,
         rings: [{ p: [0, sd * half, limbZ(1) + 0.002], r: 0.003, w: bone }, { p: [0, 0, BOW_NOCK_Z], r: 0.003, w: 'string' }] });
     }
+    if (o.charm != null) {   // drop of lantern glass on a cord below the grip
+      s.rod([0.02, -0.075, 0.012], [0.026, -0.17, 0.02], 0.0035, 0.0035, { color: 0x2a2018, mat: 'cloth', seg: 3 });
+      s.tube({ seg: 6, mat: 'glass', color: o.charm, noise: 0, cap: ['flat', 'flat'],
+        rings: [{ p: [0.026, -0.165, 0.02], r: 0.006 }, { p: [0.026, -0.205, 0.02], r: 0.022 }, { p: [0.026, -0.225, 0.02], r: 0.017 }, { p: [0.026, -0.24, 0.02], r: 0.003 }] });
+      s.rod([0.026, -0.17, 0.02], [0.026, -0.158, 0.02], 0.011, 0.007, { color: BRASS, mat: 'gold', seg: 6 });
+    }
     arrowParts(s, BOW_NOCK_Z, o.arrowLength ?? 0.76, { x: 0.021, ...o.arrow }, 'arrow');
   },
   /** parts: {main, tipU, tipL, string, arrow} bones; quat: orientation of the weapon space relative to those bones. */
@@ -386,21 +392,24 @@ registerWeapon('lantern', {
   hold: 'lantern', slot: 'lantern', stow: null,
   tip: (o) => [0, -0.13 * (o.size ?? 1), 0],
   sockets: (o) => ({ lantern: { pos: [0, -0.125 * (o.size ?? 1), 0] } }),
+  /** Onion lamp of the lamp wardens: a glass bulb held by three brass sepals under a tall, bent chimney cap. */
   emit(s, o) {
     const k = o.size ?? 1, brass = o.color ?? 0xb28a3a, glass = o.glass ?? 0xffb054;
-    const ring = [];
-    for (let i = 0; i <= 10; i++) { const a = (i / 10) * TAU; ring.push({ p: [Math.cos(a) * 0.026 * k, (-0.028 + Math.sin(a) * 0.028) * k, 0], r: 0.0045 * k }); }
-    s.tube({ seg: 4, axes: 'z', mat: 'gold', color: brass, rings: ring, cap: ['none', 'none'] });
-    s.tube({ seg: 8, mat: 'gold', color: brass, cap: ['round', 'none'], noise: 0.04,
-      rings: [{ p: [0, -0.052 * k, 0], r: 0.011 * k }, { p: [0, -0.062 * k, 0], r: 0.022 * k }, { p: [0, -0.078 * k, 0], r: 0.05 * k, c: shade(brass, 0.8) }, { p: [0, -0.084 * k, 0], r: 0.053 * k }] });
-    s.tube({ seg: 8, mat: 'glass', color: glass, cap: ['none', 'none'], noise: 0,
-      rings: [{ p: [0, -0.084 * k, 0], r: 0.038 * k, c: shade(glass, 0.75) }, { p: [0, -0.125 * k, 0], r: 0.043 * k, c: 0xffd890 }, { p: [0, -0.168 * k, 0], r: 0.038 * k, c: shade(glass, 0.6) }] });
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + Math.PI / 4;
-      s.rod([Math.cos(a) * 0.046 * k, -0.082 * k, Math.sin(a) * 0.046 * k], [Math.cos(a) * 0.046 * k, -0.17 * k, Math.sin(a) * 0.046 * k], 0.0048 * k, 0.0048 * k, { color: brass, mat: 'gold', seg: 4, cap: ['none', 'none'] });
+    const bail = [];
+    for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI; bail.push({ p: [Math.cos(a) * 0.05 * k, (-0.075 + Math.sin(a) * 0.075) * k, 0], r: 0.0045 * k }); }
+    s.tube({ seg: 4, axes: 'z', mat: 'gold', color: brass, rings: bail, cap: ['round', 'round'] });
+    s.tube({ seg: 9, mat: 'gold', color: brass, cap: ['round', 'none'], noise: 0.04,
+      rings: [{ p: [0.012 * k, -0.026 * k, 0], r: 0.009 * k, c: shade(brass, 1.25) }, { p: [0.004 * k, -0.046 * k, 0], r: 0.013 * k }, { p: [0, -0.066 * k, 0], r: 0.018 * k }, { p: [0, -0.08 * k, 0], r: 0.05 * k, c: shade(brass, 0.85) },
+        { p: [0, -0.088 * k, 0], r: 0.054 * k, c: shade(brass, 1.2) }] });
+    s.tube({ seg: 9, mat: 'glass', color: glass, cap: ['none', 'none'], noise: 0,
+      rings: [{ p: [0, -0.084 * k, 0], r: 0.03 * k, c: shade(glass, 0.75) }, { p: [0, -0.115 * k, 0], r: 0.054 * k, c: 0xffd890 }, { p: [0, -0.145 * k, 0], r: 0.05 * k, c: 0xffcc78 }, { p: [0, -0.18 * k, 0], r: 0.026 * k, c: shade(glass, 0.6) }] });
+    for (let i = 0; i < 3; i++) {   // sepals curling up around the bulb
+      const a = (i / 3) * TAU + Math.PI / 2, at = (r, y) => [Math.cos(a) * r * k, y * k, Math.sin(a) * r * k];
+      s.tube({ seg: 4, mat: 'gold', color: brass, cap: ['none', 'round'], axes: [[-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), 0, Math.sin(a)]],
+        rings: [{ p: at(0.022, -0.186), rx: 0.022 * k, rz: 0.005 * k }, { p: at(0.056, -0.15), rx: 0.017 * k, rz: 0.004 * k }, { p: at(0.062, -0.112), rx: 0.008 * k, rz: 0.004 * k }, { p: at(0.05, -0.084), rx: 0.004 * k, rz: 0.004 * k }] });
     }
-    s.tube({ seg: 8, mat: 'gold', color: brass, cap: ['none', 'flat'],
-      rings: [{ p: [0, -0.166 * k, 0], r: 0.052 * k }, { p: [0, -0.176 * k, 0], r: 0.056 * k, c: shade(brass, 0.85) }, { p: [0, -0.19 * k, 0], r: 0.044 * k, c: shade(brass, 0.6) }] });
+    s.tube({ seg: 9, mat: 'gold', color: brass, cap: ['none', 'round'],
+      rings: [{ p: [0, -0.176 * k, 0], r: 0.036 * k }, { p: [0, -0.19 * k, 0], r: 0.03 * k, c: shade(brass, 0.7) }, { p: [0, -0.202 * k, 0], r: 0.012 * k }, { p: [0, -0.212 * k, 0], r: 0.014 * k }] });
   },
 });
 

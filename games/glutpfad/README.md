@@ -73,10 +73,11 @@ Alle Werkzeuge starten ihren eigenen Server und einen Headless-Browser (Playwrig
 | Befehl | Zweck |
 |---|---|
 | `node tools/smoke.mjs` | startet bis zum Titel, spielt jede Klasse 20 s im Übungsplatz, scheitert bei jedem Konsolenfehler |
-| `node tools/autoplay.mjs --chapter sandbox --class human` | der Autopilot spielt ein Kapitel durch; gibt die Zeitleiste der Beats, Tode und Hänger aus (`--god`, `--force`, `--shots`, `--verbose`) |
-| `node tools/shot.mjs --chapter sandbox --class elf --poi arena --out dev/out/x.png` | Bildschirmfoto an einem Ort (`--mobile`, `--top`, `--yaw`, `--nohud`, `--chapter title`) |
+| `node tools/autoplay.mjs --chapter sandbox --class human` | der Autopilot spielt ein Kapitel durch; gibt die Zeitleiste der Beats, Tode und Hänger aus (`--god`, `--force`, `--shots`, `--verbose`, `--choice N`, `--secrets`, `--seed N`, `--fps N`, `--json`) |
+| `node tools/shot.mjs --chapter sandbox --class elf --poi arena --out dev/out/x.png` | Bildschirmfoto an einem Ort (`--mobile`, `--top`, `--yaw`, `--nohud`, `--chapter title`), mit `--enemies wicht:3,schrat:1` oder `--boss varga` mitten im Kampf |
 | `node tools/dev-core-flow.mjs [--mobile]` | kompletter Ablauf über die echte Oberfläche: Titel, Klassenwahl, Spielen, Pause, Tod, Fortsetzen, Abspann |
 | `node tools/dev-core.mjs` | Tests des Speichersystems (lokal, Cloud-Abgleich, Neulade-Schnappschuss) |
+| `node tools/dev-gauntlet.mjs` | jeder Boss und jeder Gegnertyp gegen jede Klasse: Balance-Tabelle und Regelprüfungen |
 | `node tools/validate.mjs` | prüft die Kapiteldaten |
 | `node tools/perf.mjs` | misst Simulations- und Renderzeit, Draw-Calls, Dreiecke, Lichter und DOM-Schreibzugriffe mit 12 Gegnern (`--quality low,medium`, `--enemies`, `--frames`, `--poi`, `--desktop`) und prüft das Budget |
 

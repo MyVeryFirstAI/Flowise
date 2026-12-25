@@ -15,11 +15,14 @@ import { createEnemy } from '../entities/enemy.js';
 import { createBoss } from '../entities/bosses.js';
 import { createNpc } from '../entities/npc.js';
 import { buildCharacter } from '../entities/characters.js';
-import { CLASSES } from '../combat/classes.js';
-import { grantItem, MAX_POTIONS } from '../combat/items.js';
+import { CLASSES, getSkill } from '../combat/classes.js';
+import { ITEMS, canEquip, grantItem, MAX_POTIONS } from '../combat/items.js';
 import { CHAPTERS, getChapter } from '../story/chapters/index.js';
 
+/** Seconds between two choices of which characters cast a shadow. */
+const SHADOW_INTERVAL = 0.4;
 const SIM_STATES = { playing: true, cutscene: true };
+/** States the pause menu can be opened from; also the states whose time counts as play time. */
 const CLOCK_STATES = { playing: true, cutscene: true, dialogue: true };
 const LANTERN = { color: 0xffb060, intensity: 14, range: 14, decay: 1.6 };
 const SECRET_TYPES = { chest: 'open', lorestone: 'read' };
@@ -52,7 +55,8 @@ class Game {
     this.ending = false;            // chapter completion in progress
     this.warp = 1;                  // the shell's own time warp (slow motion), multiplied onto G.timeScale
     this.warpTo = 1; this.warpHold = 0;
-    this.resumeTo = 'playing';
+    this.resumeTo = 'playing';      // state the pause returns to
+    this.portrait = false;          // paused because the phone is held upright (no menu, ends by itself)
     this.title = null;              // {level, milo, light, angle, x, y, z} while the title diorama exists
     this.token = 0;                 // bumped by every flow change; stale async flows compare and stop
     this.raf = 0; this.lastNow = 0; this.saveT = 0;
@@ -89,7 +93,7 @@ class Game {
         if (this.run && typeof id === 'string' && !this.run.items.includes(id)) this.run.items.push(id);
       }),
     );
-    const hidden = () => { this.noteFound(); G.save?.flush?.(); if (this.autoPause) this.pause(); };
+    const hidden = () => { this.noteFound(); G.save?.flush?.(); if (this.autoPause && SIM_STATES[G.state]) this.pause(); };
     const onVisibility = () => { if (document.hidden) hidden(); else this.lastNow = performance.now(); };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', hidden);
@@ -169,9 +173,12 @@ class Game {
       const res = await G.ui.showTitle();
       if (token !== this.token) return;
       const action = typeof res === 'string' ? res : res?.action;
-      if (action === 'continue') {
+      if (action === 'continue' || action === 'chapter') {
         if (!G.profile?.classId) G.save?.adoptPending?.();
-        if (G.profile?.classId) { await this.continueGame(); return; }
+        if (G.profile?.classId) {
+          if (action === 'chapter') await this.playChapter(res.index); else await this.continueGame();
+          return;
+        }
       }
       const pick = await G.ui.showClassSelect({ allowBack: true });
       if (token !== this.token) return;
@@ -200,9 +207,58 @@ class Game {
   async continueGame() {
     const profile = G.profile;
     if (!profile?.classId) { this.runFlow(this.titleFlow()); return; }
-    let index = profile.chapterIndex ?? 0;
-    if (!getChapter(index)) index = Math.max(0, CHAPTERS.length - 1);
-    await this.loadChapter(index, { fromCheckpoint: true });
+    this.tidyProfile(profile);
+    await this.loadChapter(this.storyIndex(profile.chapterIndex), { fromCheckpoint: true });
+  }
+
+  /**
+   * Play a finished chapter once more (chapter selection). The place reached in the story is parked and offered
+   * again afterwards; choosing that chapter itself goes straight back to it.
+   * @param {number} index story index
+   */
+  async playChapter(index) {
+    const profile = G.profile, parked = profile.parked;
+    this.tidyProfile(profile);
+    if (parked?.chapterIndex === index) { await this.resumeJourney(); return; }
+    if (!parked && index === profile.chapterIndex && !profile.flags.finished) { await this.continueGame(); return; }
+    if (!parked && !profile.flags.finished) profile.parked = { chapterIndex: profile.chapterIndex, checkpoint: profile.checkpoint };
+    profile.checkpoint = null;
+    await this.loadChapter(this.storyIndex(index));
+  }
+
+  /** Return from a repeated chapter to the place reached in the story. */
+  async resumeJourney() {
+    const profile = G.profile, { chapterIndex, checkpoint } = profile.parked;
+    profile.parked = null;
+    profile.checkpoint = checkpoint;
+    profile.chapterIndex = chapterIndex;
+    await this.loadChapter(this.storyIndex(chapterIndex), { fromCheckpoint: true });
+  }
+
+  /** `index` as an existing chapter (the last one for saves from a longer story). */
+  storyIndex(index) {
+    return getChapter(index ?? 0) ? index ?? 0 : Math.max(0, CHAPTERS.length - 1);
+  }
+
+  /**
+   * Drop items and skills this version of the game does not know. Their skill points are handed back, and nobody
+   * travels without weapon and armour.
+   */
+  tidyProfile(profile) {
+    profile.inventory = profile.inventory.filter((id) => ITEMS[id]);
+    const cls = CLASSES[profile.classId], usable = (id, slot) => ITEMS[id]?.slot === slot && canEquip(id, cls.id);
+    for (const slot of Object.keys(profile.equipment)) {
+      const worn = profile.equipment[slot], owned = profile.inventory.find((id) => usable(id, slot));
+      if (usable(worn, slot)) continue;
+      profile.equipment[slot] = (worn && owned) || null;        // an empty slot may be the player's choice
+      if (cls[slot] && !owned) grantItem(cls[slot], { silent: true });
+    }
+    for (const [id, rank] of Object.entries(profile.skills)) {
+      const max = getSkill(profile.classId, id)?.maxRank ?? 0;
+      if (rank <= max) continue;
+      profile.skillPoints += rank - max;
+      if (max) profile.skills[id] = max; else delete profile.skills[id];
+    }
   }
 
   /** Leave the running chapter and return to the title screen. */
@@ -230,17 +286,23 @@ class Game {
     G.events.emit('state:changed', { from, to });
   }
 
-  /** Open the pause menu (only while the world is running). */
-  pause() {
-    if (this.loading || this.failing || this.ending || !SIM_STATES[G.state]) return;
+  /**
+   * Freeze the game: world, cutscene or dialogue. Opens the pause menu unless the phone was merely turned upright;
+   * that pause ends by itself through resume() when the phone is turned back.
+   * @param {{portrait?:boolean}} [opts]
+   */
+  pause({ portrait = false } = {}) {
+    if (this.loading || this.failing || this.ending || !CLOCK_STATES[G.state]) return;
     this.resumeTo = G.state;
+    this.portrait = portrait;
     this.setState('paused');
-    G.ui.showPause();
+    if (!portrait) G.ui.showPause();
   }
 
   /** Close the pause menu and continue. */
   resume() {
     if (G.state !== 'paused') return;
+    this.portrait = false;
     G.ui.hidePause?.();
     this.setState(this.resumeTo);
     this.lastNow = performance.now();
@@ -279,7 +341,7 @@ class Game {
     const input = G.input;
     G.debug?.beforeFrame?.(rdt);
     input.update(rdt);
-    if (input.pressed('pause')) { if (G.state === 'paused') this.resume(); else this.pause(); }
+    if (input.pressed('pause')) { if (G.state !== 'paused') this.pause(); else if (!this.portrait) this.resume(); }
 
     const sim = SIM_STATES[G.state] === true && !this.loading;
     const dt = sim ? rdt * G.timeScale * this.updateWarp(rdt) : 0;
@@ -300,6 +362,7 @@ class Game {
     G.weather.update(ambient, focus);
     if (this.title) this.updateTitleCamera(rdt);
     else if (G.player) G.cam.update(rdt);
+    this.updateShadows(rdt);
     G.ui.update(rdt);
     G.audio.update(rdt);
 
@@ -346,6 +409,27 @@ class Game {
     list.length = 0;
     G.projectiles.update(dt);
     G.combat.update(dt);
+  }
+
+  /**
+   * Skinned characters cost as much in the shadow pass as on screen. Party and bosses always cast a shadow, of the
+   * others only the nearest ones; how many depends on the quality tier.
+   */
+  updateShadows(rdt) {
+    if ((this.shadowT = (this.shadowT ?? 0) - rdt) > 0) return;
+    this.shadowT = SHADOW_INTERVAL;
+    const list = this.scratch, focus = this.focusPos();
+    list.length = 0;
+    for (const a of G.actors) {
+      if (!a.rig?.setShadow) continue;
+      if (a.isPlayer || a.isHalfling || a.isBoss) { a.rig.setShadow(true); continue; }
+      a.shadowRank = Math.hypot(a.pos.x - focus.x, a.pos.z - focus.z) - (a.shadowOn ? 1.5 : 0);
+      list.push(a);
+    }
+    list.sort((a, b) => a.shadowRank - b.shadowRank);
+    const max = G.renderer.tier?.actorShadows ?? 8;
+    for (let i = 0; i < list.length; i++) { list[i].shadowOn = i < max; list[i].rig.setShadow(i < max); }
+    list.length = 0;
   }
 
   focusPos() {
@@ -396,7 +480,7 @@ class Game {
     if (!chapter) throw new Error(`Kapitel „${ref}“ wurde nicht gefunden.`);
     const token = ++this.token;
     const profile = G.profile;
-    this.loading = true; this.failing = null; this.ending = false; this.warp = 1; this.warpHold = 0;
+    this.loading = true; this.failing = null; this.ending = false; this.portrait = false; this.warp = 1; this.warpHold = 0;
     this.setState('menu');
     await G.ui.fade(true, FADE_OUT);
     if (token !== this.token) return;
@@ -417,7 +501,7 @@ class Game {
       Object.assign(profile.flags, resume.flags);
       profile.potions = Math.max(profile.potions ?? 0, resume.potions ?? 0);
     } else {
-      profile.checkpoint = { beat: 0, flags: { ...profile.flags }, potions: profile.potions ?? 0, found: [] };
+      profile.checkpoint = { id: null, beat: 0, flags: { ...profile.flags }, potions: profile.potions ?? 0, found: [], granted: [] };
     }
     G.flags = profile.flags;
 
@@ -606,6 +690,25 @@ class Game {
     return { item, itemName: item?.name ?? null };
   }
 
+  /**
+   * Note that the reward at a script position is being handed out. Rewards stay with the hero when he retries from a
+   * checkpoint, so each position pays only once per visit of a chapter — for a choice, whichever option is taken.
+   * @param {string} path beat path (`12`, `14.o1.0`, `trigger:cave.2`)
+   * @returns {boolean} false when it was already paid
+   */
+  claimReward(path) {
+    const cp = G.profile?.checkpoint;
+    if (!cp) return true;
+    const granted = cp.granted ??= [];
+    if (granted.includes(path)) return false;
+    for (const m of path.matchAll(/\.o\d+\./g)) {
+      const choice = `${path.slice(0, m.index)}.o`, option = path.slice(0, m.index + m[0].length);
+      if (granted.some((p) => p.startsWith(choice) && !p.startsWith(option))) return false;
+    }
+    granted.push(path);
+    return true;
+  }
+
   /** Save point: heal the party, guarantee a potion, snapshot the flags, persist. Emits `checkpoint {id}`. */
   saveCheckpoint(id, beat) {
     const profile = G.profile, milo = G.halfling;
@@ -615,7 +718,8 @@ class Game {
       if (a?.alive && a.hp < a.hpMax * CHECKPOINT_HEAL) a.hp = Math.ceil(a.hpMax * CHECKPOINT_HEAL);
     }
     if ((profile.potions ?? 0) < CHECKPOINT_POTIONS) profile.potions = CHECKPOINT_POTIONS;
-    profile.checkpoint = { beat, flags: { ...G.flags }, potions: profile.potions, found: profile.checkpoint?.found ?? [] };
+    const { found = [], granted = [] } = profile.checkpoint ?? {};
+    profile.checkpoint = { id, beat, flags: { ...G.flags }, potions: profile.potions, found, granted };
     this.noteFound();
     G.save.saveProfile();
     this.saveT = 0;
@@ -712,12 +816,16 @@ class Game {
   async finishChapter() {
     const token = this.token, profile = G.profile, index = this.chapterIndex;
     const stats = this.chapterStats();
-    const next = index !== null ? getChapter(index + 1) : null;
+    const parked = profile.parked, repeated = index !== null && profile.completed.includes(index);
+    const nextIndex = index === null ? -1 : parked ? this.storyIndex(parked.chapterIndex) : profile.flags.finished ? -1 : index + 1;
+    const next = nextIndex >= 0 ? getChapter(nextIndex) : null;
     profile.stats.secrets += stats.secrets;
     profile.checkpoint = null;
     const own = [`_cp:${G.chapter.id}`, `_c:${G.chapter.id}:`, `_t:${G.chapter.id}:`];     // the script's bookkeeping for this chapter
     for (const key of Object.keys(profile.flags)) if (own.some((prefix) => key.startsWith(prefix))) delete profile.flags[key];
-    if (next) profile.chapterIndex = index + 1;
+    if (index !== null && !repeated) profile.completed.push(index);
+    if (parked) Object.assign(profile, { chapterIndex: nextIndex, checkpoint: parked.checkpoint, parked: null });
+    else if (next) profile.chapterIndex = nextIndex;
     else if (index !== null) profile.flags.finished = true;
     this.run = null;
     G.save.saveProfile();
@@ -731,11 +839,11 @@ class Game {
       await G.ui.showCamp(next);
       if (token !== this.token) return;
       G.save.saveProfile();
-      await this.loadChapter(index + 1);
+      await this.loadChapter(nextIndex, { fromCheckpoint: !!parked });
       return;
     }
-    if (index !== null) {
-      G.audio?.setMusic?.('credits', { fade: 2 });
+    if (index !== null && !repeated) {
+      G.audio?.setAmbience?.('none');
       await G.ui.showCredits({ ending: true });
       if (token !== this.token) return;
     }

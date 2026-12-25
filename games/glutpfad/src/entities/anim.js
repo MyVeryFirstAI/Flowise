@@ -48,7 +48,7 @@ export function compilePose(obj, out = new Float32Array(NCH)) {
 }
 
 const EASE = {
-  lin: (t) => t, io: easeInOut, out: easeOutCubic, in: (t) => t * t * t,
+  lin: (t) => t, io: easeInOut, out: easeOutCubic, in: (t) => t * t,
   snap: (t) => 1 - Math.pow(1 - t, 4), soft: (t) => t * t * (3 - 2 * t),
 };
 
@@ -594,8 +594,10 @@ function resolveHumanoid(ch, out, d) {
     // hip joint in model space
     _v.set(sd * d.hipW, -d.hipDrop, 0).applyQuaternion(_qh);
     const jx = _v.x + hx, jy = _v.y + d.hipsY + hy, jz = _v.z + hz;
-    // ankle target → hip-local direction
-    _v.set(sd * (d.hipW + ch[so] * U) - jx, d.ankleY + ch[so + 1] * U - jy, ch[so + 2] * U - jz);
+    // ankle target → hip-local direction; a pitched foot rides on its toes (or heel) instead of dipping into the ground
+    const pitch = ch[so + 3], sp = Math.sin(pitch);
+    const ankle = Math.max(d.ankleY + ch[so + 1] * U, d.ankleY * Math.cos(pitch) + (sp > 0 ? 0.66 : -0.24) * d.footLen * sp);
+    _v.set(sd * (d.hipW + ch[so] * U) - jx, ankle - jy, ch[so + 2] * U - jz);
     _qa.copy(_qh).invert();
     _v.applyQuaternion(_qa);
     const yaw = clamp(sd * ch[so + 4] - hipYaw, -1.2, 1.2);
@@ -612,7 +614,7 @@ function resolveHumanoid(ch, out, d) {
     _qt.setFromEuler(_e.set(xr - a1, yaw, zr));
     _qs.setFromEuler(_e.set(flex, 0, 0));
     // foot: keep the sole level in model space (pitch from the step, yaw outward)
-    _qf.setFromEuler(_e.set(ch[so + 3], sd * ch[so + 4], 0));
+    _qf.setFromEuler(_e.set(pitch, sd * ch[so + 4], 0));
     _qa.copy(_qh).multiply(_qt).multiply(_qs).invert().multiply(_qf);
     const o = jt * 4;
     if (ik >= 0.999) {
@@ -628,6 +630,40 @@ function resolveHumanoid(ch, out, d) {
   }
 }
 const _tq = new Float32Array(12);
+
+/** Radius of the body around each joint in chest depths (hips, spine, chest, neck, head, shoulders, arms, legs). */
+const BODY_R = [0.95, 0.9, 0.95, 0.3, 0, 0, 0.45, 0.4, 0.4, 0, 0.45, 0.4, 0.4, 0.6, 0.5, 0.2, 0.6, 0.5, 0.2];
+const _fq = Array.from({ length: 24 }, () => new THREE.Quaternion()), _fp = Array.from({ length: 24 }, () => new THREE.Vector3());
+
+/** Points of a rig that must stay above the ground: [{ j (joint index), off (joint space), r }]. Creatures list theirs in dims.contacts. */
+function contactPoints(rig, humanoid) {
+  const d = rig.dims, out = [];
+  if (humanoid) {
+    BODY_R.forEach((k, j) => { if (k > 0) out.push({ j, off: new THREE.Vector3(), r: k * d.chestZ }); });
+    for (const j of [JOINT.footL, JOINT.footR]) out.push({ j, off: new THREE.Vector3(0, -d.ankleY, d.footLen * 0.62), r: 0 });
+    out.push({ j: JOINT.head, off: new THREE.Vector3(0, d.headH * 0.5, 0), r: d.headH * 0.45 });
+  } else for (const c of d.contacts ?? []) out.push({ j: rig.joints.indexOf(rig.bones[c.bone]), off: new THREE.Vector3(...c.off), r: c.r });
+  return out;
+}
+
+/**
+ * Rolling, kneeling, landing and lying poses are authored for an average body: lift the root of `out` until no contact
+ * point of this rig (big heads, barrel chests, paws) sinks into the ground. Joint order guarantees parents before children.
+ */
+function keepAboveGround(out, rig, parents, contacts) {
+  const joints = rig.joints, nj = joints.length, rest = rig.restRoot;
+  let lift = 0;
+  for (let j = 0; j < nj; j++) {
+    const p = parents[j], q = _fq[j].set(out[j * 4], out[j * 4 + 1], out[j * 4 + 2], out[j * 4 + 3]), v = _fp[j];
+    if (p < 0) v.set(0, rest.y + out[nj * 4 + 1], 0);
+    else { v.copy(joints[j].position).applyQuaternion(_fq[p]).add(_fp[p]); q.premultiply(_fq[p]); }
+  }
+  for (let i = 0; i < contacts.length; i++) {
+    const c = contacts[i];
+    lift = Math.max(lift, c.r - _fp[c.j].y - _v.copy(c.off).applyQuaternion(_fq[c.j]).y);
+  }
+  out[nj * 4 + 1] += lift;
+}
 
 /** Generic resolve for non-humanoid rigs: Euler channels per joint + root offset in metres. */
 function resolveGeneric(ch, out, nj) {
@@ -680,6 +716,9 @@ export class Animator {
     /** Bow draw amount 0..1 of the current pose (humanoids). */
     this.draw = 0;
     this.dodgeStyle = opts.dodge ?? 'roll';
+
+    this._parents = rig.joints.map((b) => rig.joints.indexOf(b.parent));
+    this._contacts = contactPoints(rig, this.humanoid);
 
     this._clip = null;
     this._name = 'idle';
@@ -840,7 +879,11 @@ export class Animator {
     def.fn(ch, this.time01, this);
 
     if (this.humanoid) this._layers(ch, def, dt);
-    if (this.humanoid) { resolveHumanoid(ch, this._cur, this.dims); this.draw = ch[DRAW]; } else resolveGeneric(ch, this._cur, this.nj);
+    if (this.humanoid) {
+      resolveHumanoid(ch, this._cur, this.dims);
+      this.draw = ch[DRAW];
+    } else resolveGeneric(ch, this._cur, this.nj);
+    if (this._contacts.length && (!this.humanoid || ch[IK] < 0.999 || ch[HIP + 1] < -0.3)) keepAboveGround(this._cur, this.rig, this._parents, this._contacts);
 
     // --- crossfade ----------------------------------------------------------------------------------------------------
     const out = this._out, cur = this._cur, nj = this.nj;

@@ -15,8 +15,6 @@ const MAX_PENALTIES = 3;
 
 const PUZZLE_PROMPT = { brazier: 'Entzünden', beacon: 'Entzünden', campfire: 'Entzünden', lever: 'Hebel umlegen',
   shrine: 'Berühren', lorestone: 'Berühren' };
-const USE_SFX = { lever: 'lever', gate: 'gate', door: 'gate', bridge: 'bridge', chest: 'chest_open', beacon: 'beacon_ignite',
-  brazier: 'spell_fire', campfire: 'spell_fire', shrine: 'heal' };
 
 function isTaken(item, hero) {
   if (item.pickup) return item.pickup.taken === true || item.pickup.state?.taken === true;
@@ -45,7 +43,7 @@ function pressPuzzle(b, R, i) {
     b.step++;
     R.sfx('puzzle_ok', 1, 1 + 0.12 * b.step);
     R.setDetail(b.thread, `${b.step}/${order.length}`, b.step / order.length);
-    if (b.step >= order.length) { b.solved = true; b.t = 0.7; R.sfx('objective'); }
+    if (b.step >= order.length) { b.solved = true; b.t = 0.7; }
     return;
   }
   b.fails++;
@@ -180,7 +178,7 @@ export const objectiveBeats = {
         o.onInteract = consumed ? null : b.prevOn;
       }
       if (aborted || !b.used) return;
-      if (b.def.set) { o.setState?.(b.def.set); R.sfx(USE_SFX[o.type] ?? 'ui_confirm'); } else b.prevOn?.call(o, G.player);
+      if (b.def.set) R.useObject(o, b.def.set); else b.prevOn?.call(o, G.player);
     },
     force(b) { b.used = true; b.done = true; },
     replay(def, R, path) {

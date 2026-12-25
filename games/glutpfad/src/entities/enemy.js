@@ -8,7 +8,7 @@ import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
 import { angleDiff, clamp, clamp01, damp, dampAngle, yawOf } from '../core/util.js';
 import { Actor } from './actor.js';
-import { hasModel } from './characters.js';
+import { CREATURE_DIMENSIONS } from './creatures/dims.js';
 import { ENEMY_TYPES, ELITE, scaleStats, difficultyOf } from './enemyTypes.js';
 
 const FAR_DIST = 45;              // beyond this distance to the player an enemy only thinks at ~5 Hz
@@ -16,10 +16,14 @@ const FAR_STEP = 0.2;
 const TOKEN_HOLD = 2.5;           // s an attack slot stays reserved while its owner closes in
 const PACK_ALERT_RADIUS = 12;
 const MILO_SHARE = 0.4;           // at most this share of the hunting enemies goes for Milo
-const PATH_GAP_MS = 6;            // real milliseconds between two path searches (spreads them over frames)
+const STALL_TIME = 8;             // s a hunter may be unable to reach its target before it reappears near it
+const AMBUSH_GAP = 5;             // s between two stabs from behind on the same target
+const WALL_PROBE = 1.4;           // m an enemy looks ahead for walls while it circles or backs off
+const WALL_TURNS = [0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6];
 const VOICE_GAP_MS = 450;
 const SWING_CLIPS = ['attack1', 'attack2', 'attack3'];
 const TELE_COLOR = 0xff4a3a;
+const STAGGER_GRACE = 1.4;        // s after a stagger in which an enemy cannot be staggered again (no stun-lock)
 const UTILITY = 1, COMBAT = 2;
 
 const tmpFrom = new THREE.Vector3(), tmpDir = new THREE.Vector3(), tmpPos = new THREE.Vector3();
@@ -34,14 +38,15 @@ const aoeOpts = { x: 0, z: 0, r: 1, damage: 0, kind: 'phys', faction: 'enemy', s
 const shotOpts = { kind: 'arrow', from: null, dir: null, target: null, speed: 20, gravity: 0, damage: 0, dmgKind: undefined, faction: 'enemy',
   source: null, status: null, stagger: 0, knockback: 0, spread: 0, scale: 1, aoe: null, life: undefined, homing: 0, lead: 0 };
 
-let lastPathMs = -1e9, lastVoiceMs = -1e9;
+let lastPathAt = -1, lastVoiceMs = -1e9;
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 // ───────────────────────────────────────────── navigation ─────────────────────────────────────────────
 
 /**
- * Walks an actor toward a goal: straight while the way is clear, along G.level.findPath when the line of sight is
- * blocked or the actor got stuck. Paths are refreshed at most every 0.5 s per actor.
+ * Walks an actor toward a goal: straight while the ground in between is walkable, along G.level.findPath otherwise or
+ * when the actor got stuck. A path is kept until its goal moves or the actor gets stuck; at most one search per frame
+ * for everybody.
  */
 export class Navigator {
   /** @param {object} actor */
@@ -51,6 +56,8 @@ export class Navigator {
     this.timer = Math.random() * 0.5;
     /** Unit direction of the last steer() call. */
     this.dx = 0; this.dz = 0;
+    /** True while the last search found no way to the goal. */
+    this.blocked = false;
     /** Metres the owner tried to walk since the last check (owners add to it). */
     this.wanted = 0;
     this.lastX = actor.pos.x; this.lastZ = actor.pos.z;
@@ -59,7 +66,7 @@ export class Navigator {
 
   /** Forget the current path (after teleports). */
   reset() {
-    this.path = null; this.wanted = 0;
+    this.path = null; this.wanted = 0; this.blocked = false; this.timer = 0;
     this.lastX = this.actor.pos.x; this.lastZ = this.actor.pos.z;
   }
 
@@ -72,20 +79,20 @@ export class Navigator {
     goal.x = x; goal.z = z;
     const dist = Math.hypot(x - p.x, z - p.z);
     this.timer -= dt;
-    if (this.timer <= 0) {
+    if (this.timer <= 0 && G.time !== lastPathAt) {
       this.timer = 0.5 + Math.random() * 0.1;
       const moved = Math.hypot(p.x - this.lastX, p.z - this.lastZ);
       const stuck = this.wanted > 0.8 && moved < this.wanted * 0.25;
       this.lastX = p.x; this.lastZ = p.z; this.wanted = 0;
-      const clear = !L?.hasLineOfSight || L.hasLineOfSight(p, goal);
-      if (dist > 1.5 && (!clear || stuck) && L?.findPath) {
-        const t = nowMs();
-        if (t - lastPathMs >= PATH_GAP_MS) {
-          lastPathMs = t;
-          const path = L.findPath(p, goal);
-          if (path && path.length > 1) { this.path = path; this.index = 1; } else this.path = null;
-        }
-      } else if (clear && !stuck) this.path = null;
+      const clear = L?.walkableLine ? L.walkableLine(p, goal) : L?.hasLineOfSight?.(p, goal) !== false;
+      const end = this.path?.[this.path.length - 1];
+      const valid = !!end && !stuck && Math.hypot(end.x - x, end.z - z) < 1.5;       // the goal has hardly moved
+      if (dist > 1.5 && (!clear || stuck) && !valid && L?.findPath) {
+        lastPathAt = G.time;
+        const path = L.findPath(p, goal);
+        this.blocked = !path;
+        if (path && path.length > 1) { this.path = path; this.index = 1; } else this.path = null;
+      } else if (clear && !stuck) { this.path = null; this.blocked = false; }
     }
     let tx = x, tz = z;
     const path = this.path;
@@ -103,10 +110,12 @@ export class Navigator {
 
 const tokens = new WeakMap();    // target actor → {melee: Enemy[], ranged: Enemy[]}
 
-function tokenLimit(target, slot) {
-  if (slot === 'ranged') return 2;
+/** How many enemies may attack a target at once: two blades and one shot, two shots while nobody crosses blades with it. */
+function tokenLimit(target, slot, rec) {
+  const hard = G.profile?.difficulty === 'hard';
+  if (slot === 'ranged') return hard || rec.melee.length < 2 ? 2 : 1;
   if (target.isHalfling) return 1;
-  return G.profile?.difficulty === 'hard' ? 3 : 2;
+  return hard ? 3 : 2;
 }
 
 /** Reserve one of the limited attack slots on `target`. @returns {boolean} whether the enemy may attack */
@@ -120,7 +129,7 @@ function acquireToken(e, target, slot) {
     const h = list[i];
     if (!h.alive || h.tokenList !== list || (h.act === null && h.tokenT <= 0)) { list.splice(i, 1); if (h.tokenList === list) h.tokenList = null; }
   }
-  if (list.length >= tokenLimit(target, slot)) return false;
+  if (list.length >= tokenLimit(target, slot, rec)) return false;
   list.push(e);
   e.tokenList = list; e.tokenT = TOKEN_HOLD;
   return true;
@@ -155,7 +164,7 @@ export function noteThreat(shape, x, z, r, yaw, arc, width, length, dur) {
   t.left = dur; t.shape = shape; t.x = x; t.z = z; t.r = r; t.yaw = yaw; t.arc = arc; t.width = width; t.length = length;
 }
 
-/** Let the announced areas run out (called once per frame by Milo, their only reader). */
+/** Let the announced areas run out (called once per frame by Milo, who is in every chapter). */
 export function ageThreats(dt) {
   for (let i = 0; i < threats.length; i++) if (threats[i].left > 0) threats[i].left -= dt;
 }
@@ -314,6 +323,7 @@ export function relocate(e, target, mode, dist) {
     const x = tx + Math.sin(ang) * reach, z = tz + Math.cos(ang) * reach;
     if (L?.isWalkable && !L.isWalkable(x, z, e.radius)) continue;
     if (e.arena > 0 && Math.hypot(x - e.home.x, z - e.home.z) > e.arena) continue;
+    if (target && L?.walkableLine && !L.walkableLine(target.pos, { x, z }) && !L.findPath(target.pos, { x, z })) continue;
     e.teleport(x, z, target ? yawOf(target.pos.x - x, target.pos.z - z) : e.yaw);
     e.rig?.resetMotion?.();
     e.nav.reset();
@@ -393,7 +403,8 @@ function dashKind(mode) {
       if (e.canMove) e.moveBy(a.dir.x * step, a.dir.z * step);
       a.left -= step;
       const k = 1 - a.left / a.len;
-      if (mode === 'dive') e.yOffset = Math.max(Math.min(0.25, a.v), a.v * (1 - Math.sin(k * Math.PI)));
+      // A diver with `low` stays near the ground after the swoop (its brain keeps it there for a while).
+      if (mode === 'dive') e.yOffset = Math.max(Math.min(0.25, a.v), a.v * (1 - Math.sin((def.low ? Math.min(k, 0.5) : k) * Math.PI)));
       else if (mode === 'lunge') e.yOffset = Math.sin(k * Math.PI) * (def.hop ?? 0.45);
       const actors = G.actors, combat = G.combat;
       for (let i = 0; i < actors.length; i++) {
@@ -537,12 +548,14 @@ export const ATTACK_KINDS = {
       } },
       { t: wind, fn(e, a) {
         addAoe(e, a, def, 'circle', e.pos.x, e.pos.z, r, 0);
-        burstAt(e, def.fx ?? 'light', 26, r * 0.5);
+        burstAt(e, def.fx ?? 'light', 20, r * 0.32);
         burstGround(e.pos.x, e.pos.z, 'shadow', 12, r * 0.4, r, 0xcfe0ff);
         e.sfx(def.sfx ?? 'explosion');
         shakeNear(e, 0.35);
         e.noReward = true;
         e.die(null);
+        e.group.visible = false;                // nothing is left of it
+        e.corpseTime = 0;
       } },
     ];
     function tick(e, a) {
@@ -617,7 +630,10 @@ export const ATTACK_KINDS = {
   backstab(def) {
     const fade = def.fade ?? 0.55, wind = def.windup ?? 0.45, reach = def.reach ?? 2, recover = def.recover ?? 1;
     const steps = [
-      { t: 0, fn(e) { e.fadeTo(0.1, fade); e.noCollide = true; burstAt(e, 'shadow', 14, 1); e.sfx('spell_shadow'); } },
+      { t: 0, fn(e, a) {
+        if (a.target) lastAmbush.set(a.target, G.time);
+        e.fadeTo(0.1, fade); e.noCollide = true; burstAt(e, 'shadow', 14, 1); e.sfx('spell_shadow');
+      } },
       { t: fade, fn(e, a) {
         const t = a.target;
         if (!t?.alive) { e.endAct(true); return; }
@@ -634,9 +650,17 @@ export const ATTACK_KINDS = {
       { t: fade + wind, fn(e) { strikeArc(e, def, def, reach, 1.7); } },
       { t: fade + wind + 0.4, fn: releaseStep },
     ];
-    return { steps, dur: fade + wind + recover, tick: trackTick, end(e) { e.noCollide = false; e.fadeTo(1, 0.2); } };
+    return { steps, dur: fade + wind + recover, tick: trackTick, ready: (e) => e.isBoss || ambushReady(e),
+      end(e) { e.noCollide = false; e.fadeTo(1, 0.2); } };
   },
 };
+
+const lastAmbush = new WeakMap();   // target → G.time of the last stab from behind that was started on it
+/** Nobody is stabbed from behind twice in quick succession, however many stalkers are around. */
+function ambushReady(e) {
+  const at = lastAmbush.get(e.target);
+  return at === undefined || G.time - at > AMBUSH_GAP || G.time < at;
+}
 
 const compiled = new WeakMap();
 
@@ -655,6 +679,7 @@ export function compileAttack(def) {
 // ───────────────────────────────────────────── archetype brains ─────────────────────────────────────────────
 
 const VANISH = { id: 'vanish', kind: 'blink', windup: 0.3, dist: 9, recover: 0.2 };
+const REAPPEAR = { id: 'reappear', kind: 'blink', windup: 0.6, dist: 8, recover: 0.6 };
 const ARCHER_PREF = [9, 14];
 
 /** Now and then reverse the direction an enemy circles in. */
@@ -755,9 +780,9 @@ export const BRAINS = {
   flyer(e, dt, t, d) {
     const b = e.b;
     if (b.s === 'low') {
-      e.hoverNow = 0.35;
+      e.hoverNow = 0.35;                       // out of breath, within reach of a blade
       if ((b.t -= dt) <= 0) b.s = '';
-      e.orbit(t, t.radius + 5, b.dir, 0.35);
+      e.orbit(t, t.radius + e.radius + 2, b.dir, 0.3);
       return;
     }
     e.hoverNow = e.hoverBase;
@@ -815,16 +840,14 @@ export class Enemy extends Actor {
     const st = scaleStats(def, level, elite, diffId);
     const scale = (def.scale ?? 1) * (elite ? ELITE.scale : 1);
     const model = def.model ?? def.id;
-    // A registered creature model knows its own footprint; the numbers of the type are the fallback.
-    const ownDims = hasModel(model);
     super({
       typeId: def.id, name: def.name, faction: 'enemy', isBoss: !!def.boss, x, z, yaw: o.yaw, level,
       model, visualOpts: scale !== 1 ? { scale } : undefined,
-      radius: ownDims ? undefined : def.radius * scale, height: ownDims ? undefined : def.height * scale,
+      radius: CREATURE_DIMENSIONS[model].radius * scale, height: CREATURE_DIMENSIONS[model].height * scale,
       hp: st.hp, stamina: def.guard?.stamina ?? 0,
       stats: { atk: st.atk, def: st.def, speed: def.speed, poise: st.poise },
       resist: def.resist, statusImmune: def.statusImmune, hitSfx: def.hitSfx, knockResist: def.knockResist,
-      corpseTime: def.corpseTime ?? 1.6,
+      corpseTime: def.corpseTime ?? 1.6, staggerGrace: def.boss ? undefined : def.grace ?? STAGGER_GRACE,
     });
     /** Type definition (stats, attacks, loot); the reward code reads def.gold / def.loot. */
     this.def = def;
@@ -868,6 +891,7 @@ export class Enemy extends Actor {
     this.senseT = Math.random() * 0.3; this.alertT = 0; this.pauseT = 0; this.pauseLook = null;
     this.grudge = null; this.grudgeT = 0;
     this.guardRestT = 0; this._guardBreak = false; this.broken = false;
+    this._stall = { t: 0, x, z };
     /** Flying height above the ground the brain asks for; the lift already built into the model's pose is subtracted. */
     this.hoverBase = Math.max(0, (def.hover ?? 0) - (this.visual?.hover ?? 0));
     this.hoverNow = this.hoverBase;
@@ -880,7 +904,7 @@ export class Enemy extends Actor {
 
     const g = def.guard;
     if (g) { this.blockPower = g.power; this.blockArc = g.arc; this.blockCost = g.cost ?? 1.1; }
-    if (elite) this.visual?.setGlow?.(ELITE.glow);
+    if (elite) { this.visual?.setGlow?.(ELITE.glow); this.visual?.setElite?.(true); }
   }
 
   // ───────────────────────────── frame ─────────────────────────────
@@ -955,7 +979,7 @@ export class Enemy extends Actor {
     if (this.aggro !== 'hunt') { this._lookOut(); return; }
     this._chooseTarget();
     const t = this.target;
-    if (t && this.usesLos) this.los = !G.level?.hasLineOfSight || G.level.hasLineOfSight(this.pos, t.pos);
+    if (t) this.los = !G.level?.hasLineOfSight || G.level.hasLineOfSight(this.pos, t.pos);
   }
 
   // Unaware enemies notice the party inside their aggro radius (alert ones further and through cover).
@@ -1054,22 +1078,40 @@ export class Enemy extends Actor {
       return;
     }
     const dist = this.distanceTo(t);
+    if (this._stalled(dt, dist)) { this._reappear(t); return; }
     this.faceTarget = dist < 12;
     if (this.alertT > 0) { this.stop(); this.faceTarget = true; return; }
     BRAINS[this.def.ai]?.(this, dt, t, dist - t.radius - this.radius);
+  }
+
+  // Whether the enemy has been unable to get anywhere near its target for a while (no way there, wedged behind a prop).
+  _stalled(dt, dist) {
+    const s = this._stall, p = this.pos;
+    const near = dist < (this.usesLos ? this.def.pref?.[1] ?? 14 : 7) && this.los;
+    if (near || (!this.nav.blocked && Math.hypot(p.x - s.x, p.z - s.z) > 2.5)) { s.t = 0; s.x = p.x; s.z = p.z; return false; }
+    return (s.t += dt) > STALL_TIME;
+  }
+
+  // Dissolve and step out of the shadows on the target's side of the obstacle.
+  _reappear(t) {
+    this._stall.t = STALL_TIME * 0.5;          // no spot found: try again soon
+    if (!this.startAct(REAPPEAR, t, -1)) return;
+    this._stall.t = 0;
   }
 
   // Leashed enemies walk home, recover and forget.
   _return(dt) {
     const d = this.goTo(this.home.x, this.home.z, 1);
     if (this.hp < this.hpMax) this.heal(this.hpMax * 0.12 * dt);
+    if (this._stalled(dt, Infinity)) relocate(this, null, 'home', 0);
     if (d < 2) { this.returning = false; this.stop(); }
   }
 
-  /** True when the enemy holds (or just obtained) an attack slot on its target and may close in. */
+  /** True when the enemy sees its target, holds (or just obtained) an attack slot on it and may close in. */
   engage(slot) {
     if (this.restT > 0) return false;
     if (this.isBoss) return true;
+    if (!this.los) return false;               // nobody strikes or leaps through a wall
     if (this.tokenList) return true;
     const cd = this.cd;
     for (let i = 0; i < cd.length; i++) if (cd[i] <= 0) return acquireToken(this, this.target, slot);
@@ -1092,14 +1134,16 @@ export class Enemy extends Actor {
       if (!this.usable(def)) continue;
       const tl = compileAttack(def);
       if (tl.ready && !tl.ready(this, d)) continue;
-      let w = def.weight ?? 1;
-      if (i === this.lastAttack) w *= 0.4;
+      let w = this.weightOf(def, i);
       if (blocking && def.vsBlock) w *= def.vsBlock;
       total += w;
       if (Math.random() * total < w) pick = i;
     }
     return pick >= 0 && this.startAct(list[pick], this.target, pick);
   }
+
+  /** How likely a ready attack is picked: the same one rarely twice in a row. */
+  weightOf(def, i) { return (def.weight ?? 1) * (i === this.lastAttack ? 0.4 : 1); }
 
   /** Extra condition for an attack definition (bosses restrict patterns to air / ground). */
   usable() { return true; }
@@ -1171,12 +1215,14 @@ export class Enemy extends Actor {
   /** Circle the target at `radius` (centre to centre); dir +1 / -1 picks the direction. */
   orbit(t, radius, dir, mul = 1) {
     const dx = this.pos.x - t.pos.x, dz = this.pos.z - t.pos.z, d = Math.hypot(dx, dz) || 1;
+    if (d > radius + 5 || !this.los) { this.goTo(t.pos.x, t.pos.z, Math.max(mul, 0.9)); return; }
     const nx = dx / d, nz = dz / d;
     const radial = clamp((radius - d) * 0.8, -1, 1);
     let x = -nz * dir + nx * radial, z = nx * dir + nz * radial;
     const l = Math.hypot(x, z);
     if (l > 1) { x /= l; z /= l; }
     this.ix = x * mul; this.iz = z * mul;
+    if (this._skirtWalls()) this.b.dir = -dir;
   }
 
   /** Move to the point at angle `ang` on a ring around the target (swarm slots). */
@@ -1187,12 +1233,30 @@ export class Enemy extends Actor {
     if (d < 0.25) { this.stop(); return; }
     const k = mul * Math.min(1, d / 1.2) / d;
     this.ix = dx * k; this.iz = dz * k;
+    if (this._skirtWalls()) this.b.dir = -this.b.dir;
   }
 
   /** Run straight away from the target. */
   fleeFrom(t, mul = 1) {
     const dx = this.pos.x - t.pos.x, dz = this.pos.z - t.pos.z, d = Math.hypot(dx, dz) || 1;
     this.ix = (dx / d) * mul; this.iz = (dz / d) * mul;
+    this._skirtWalls();
+  }
+
+  // Turn the movement intent away from walls and props right ahead. @returns {boolean} whether it had to turn back
+  _skirtWalls() {
+    const L = G.level, speed = Math.hypot(this.ix, this.iz);
+    if (!L?.isWalkable || speed < 0.1) return false;
+    const p = this.pos, r = this.bodyRadius, x = this.ix / speed, z = this.iz / speed;
+    if (L.isWalkable(p.x + x * WALL_PROBE, p.z + z * WALL_PROBE, r)) return false;
+    for (let i = 0; i < WALL_TURNS.length; i++) {
+      const c = Math.cos(WALL_TURNS[i]), s = Math.sin(WALL_TURNS[i]), nx = x * c + z * s, nz = z * c - x * s;
+      if (!L.isWalkable(p.x + nx * WALL_PROBE, p.z + nz * WALL_PROBE, r)) continue;
+      this.ix = nx * speed; this.iz = nz * speed;
+      return Math.abs(WALL_TURNS[i]) > 1.5;
+    }
+    this.stop();
+    return true;
   }
 
   /** Number of living allies within `r` metres. */
@@ -1349,9 +1413,8 @@ export class Enemy extends Actor {
   _updateCorpse(dt) {
     super.update(dt);
     if (this.removed) return;
-    if (this.deadT <= this.corpseTime) {
-      if (this.yOffset > 0) { this.yOffset = Math.max(0, this.yOffset - 9 * dt); this.group.position.y = this.pos.y + this.yOffset; }
-    } else this.rig?.setOpacity?.(clamp01(1 - (this.deadT - this.corpseTime)));
+    if (this.yOffset > 0) { this.yOffset = Math.max(0, this.yOffset - 9 * dt); this.group.position.y = this.pos.y + this.yOffset; }
+    if (this.deadT > this.corpseTime) this.rig?.setOpacity?.(clamp01(1 - (this.deadT - this.corpseTime)));
   }
 
   // ───────────────────────────── combat hooks ─────────────────────────────

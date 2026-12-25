@@ -86,7 +86,7 @@ const relay = await page.evaluate(() => {
   return { a, b, c };
 });
 console.log('relay', JSON.stringify(relay));
-expect(relay.a.kind === 'rain' && relay.a.lightning === 1 && Math.abs(relay.a.fog - 0.019) < 1e-6, 'renderer.applyEnv did not reach sky/weather');
+expect(relay.a.kind === 'rain' && relay.a.lightning === 1 && Math.abs(relay.a.fog - 0.0145) < 1e-6, 'renderer.applyEnv did not reach sky/weather');
 expect(relay.b.kind === 'snow' && Math.abs(relay.b.fog - 0.03) < 1e-4, 'env blend overrode the weather beat or missed the fog target');
 expect(relay.c.kind === 'ash', 'instant preset did not set its weather');
 

@@ -145,6 +145,9 @@ export const potionPrice = () => 25 + 5 * Math.min(9, Math.max(0, G.profile?.cha
 /** Share of the purchase price paid back when selling. */
 export const SELL_RATE = 0.4;
 
+/** Story indices of the chapters that end with a lit Wachfeuer. */
+export const BEACON_CHAPTERS = [0, 2, 4, 5, 6, 7, 9];
+
 export const LORE_TIPS = [
   'Weiche im letzten Moment aus – für einen Atemzug bist du unverwundbar.',
   'Nur Milo kann die Herdglut tragen. Fällt er, bleibt dir wenig Zeit, ihm aufzuhelfen.',
@@ -160,23 +163,24 @@ export const LORE_TIPS = [
   'Jedes Volk Aldermarks kämpft anders. Ein neuer Beschützer erzählt dieselbe Reise neu.',
 ];
 
-export const CONTROLS_UI = {
-  touch: [
-    ['Linke Bildhälfte', 'Bewegen (Steuerkreuz erscheint unter dem Daumen)'],
-    ['Rechte Bildhälfte ziehen', 'Kamera drehen'],
-    ['Große Taste', 'Angriff · gedrückt halten für schweren Angriff'],
-    ['Ausweichen / Blocken', 'Rolle mit kurzer Unverwundbarkeit · Deckung halten'],
-    ['Drei Fähigkeitstasten', 'Fähigkeiten deiner Klasse'],
-    ['Glut', 'Milos Glutstoß, sobald die Anzeige voll ist'],
-    ['Kleine Tasten oben', 'Milo anweisen · Ziel wechseln · Pause'],
-  ],
-  keys: [
-    ['W A S D', 'Bewegen'], ['Maus', 'Kamera'], ['Linke Maustaste', 'Angriff (halten: schwer)'],
-    ['Rechte Maustaste / Umschalt', 'Blocken / Zielen'], ['Leertaste', 'Ausweichen'], ['Q · E · R', 'Fähigkeiten'],
-    ['X', 'Glutstoß'], ['H', 'Heiltrank'], ['F', 'Benutzen / Milo aufhelfen'], ['G', 'Milo anweisen'],
-    ['Tab', 'Ziel wechseln'], ['Esc / P', 'Pause'], ['Enter', 'Dialog weiter'],
-  ],
-};
+/** Controls in teaching order: input action (or gesture), name, key cap, and what to do on a touch screen / with keys. */
+export const CONTROLS_UI = [
+  { action: 'move', name: 'Bewegen', key: 'W A S D', touch: 'Links Daumen auflegen und ziehen', keys: 'Laufen in Blickrichtung der Kamera' },
+  { action: 'look', name: 'Umsehen', key: 'Maus', touch: 'Rechts über das Bild wischen', keys: 'Maus bewegen' },
+  { action: 'attack', name: 'Angriff', key: 'Maus links', touch: 'Halten für einen schweren Hieb', keys: 'Halten für einen schweren Hieb' },
+  { action: 'dodge', name: 'Ausweichen', key: 'Leertaste', touch: 'Kurz unverwundbar, kostet Ausdauer', keys: 'Kurz unverwundbar, kostet Ausdauer' },
+  { action: 'block', name: 'Blocken', key: 'Maus rechts', touch: 'Halten; mit dem Bogen: zielen', keys: 'Halten; mit dem Bogen: zielen' },
+  { action: 'ability1', name: 'Fähigkeiten', key: 'Q  E  R', touch: 'Drei Tasten im äußeren Bogen', keys: 'Drei Fähigkeiten, zwei davon später' },
+  { action: 'ember', name: 'Glutstoß', key: 'X', touch: 'Sobald Milos Glut voll ist', keys: 'Sobald Milos Glut voll ist' },
+  { action: 'potion', name: 'Heiltrank', key: 'H', touch: 'Gibt Leben zurück', keys: 'Gibt Leben zurück' },
+  { action: 'interact', name: 'Benutzen', key: 'F', touch: 'Truhen, Hebel, Milo helfen', keys: 'Truhen, Hebel, Milo helfen' },
+  { action: 'command', name: 'Milo anweisen', key: 'G', touch: 'Folgen oder verstecken', keys: 'Folgen oder verstecken' },
+  { action: 'target', name: 'Ziel wechseln', key: 'Tab', touch: 'Hält den Blick auf einem Gegner', keys: 'Hält den Blick auf einem Gegner' },
+  { action: 'pause', name: 'Pause', key: 'Esc', touch: 'Fähigkeiten, Ausrüstung, Einstellungen', keys: 'Fähigkeiten, Ausrüstung, Einstellungen' },
+];
+const EXTRA_KEYS = { ability2: 'E', ability3: 'R', skip: 'Enter' };
+/** Key cap text for an input action. */
+export const keyLabel = (action) => CONTROLS_UI.find((c) => c.action === action && c.action !== 'ability1')?.key ?? EXTRA_KEYS[action] ?? 'Q';
 
 export const GAME_OVER_REASONS = {
   hero: '{hero} ist gefallen. Ohne Schutz erlischt die Herdglut in der Dämmerung.',

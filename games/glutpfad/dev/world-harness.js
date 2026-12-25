@@ -1,6 +1,7 @@
 // Harness for the [world] module. URL params:
 //   biome=<id>      rebuild the sandbox layout with another biome (meadow … citadel)
 //   big=1           use a 320x420 map (timing test)
+//   bare=1          leave out all props: the terrain checks need the closed gate and the raised bridge gone
 //   garbage=1       skip the normal level; window.__world.runGarbage() builds odd chapter data instead
 // dev/world-mock.html loads the same harness with materials.js swapped for a null-texture mock (import map).
 //   view=top|chase  initial camera; at=<poi>; yaw=<rad>
@@ -28,6 +29,7 @@ const ENVS = {
 
 function makeChapter() {
   const ch = structuredClone(sandbox);
+  if (params.get('bare')) ch.props = [];
   const biome = params.get('biome');
   if (biome) ch.terrain.biome = biome;
   if (biome === 'mountain') ch.terrain.relief = 7;
@@ -368,11 +370,13 @@ function runTests() {
   const surf = {};
   for (let i = 0; i < 3000; i++) { const p = level.randomPointNear(rng() * level.size[0], rng() * level.size[1], 30); const s = level.surfaceAt(p.x, p.z); surf[s] = (surf[s] ?? 0) + 1; }
   report.surfaces = surf;
-  // rendered mesh and heightAt agree
+  // rendered mesh and heightAt agree wherever somebody can stand (the hills beyond the corridor use a coarser mesh)
   const caster = new THREE.Raycaster();
   let meshErr = 0;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0, n = 0; i < 6000 && n < 300; i++) {
     const x = 4 + rng() * (level.size[0] - 8), z = 4 + rng() * (level.size[1] - 8);
+    if (level.edgeDistance(x, z) > 1.5) continue;
+    n++;
     caster.set(new THREE.Vector3(x, 500, z), new THREE.Vector3(0, -1, 0));
     const hits = caster.intersectObjects(T.group.children.filter((m) => m.name === 'terrainChunk'), false);
     if (hits.length) meshErr = Math.max(meshErr, Math.abs(hits[0].point.y - level.heightAt(x, z)));
@@ -403,7 +407,10 @@ async function runGarbage() {
     huge: { terrain: { size: [5000, 9000], cell: 0.1, biome: 'waste', path: [[200, 100], [900, 1500]] } },
   };
   const out = {};
-  const base = { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
+  const base = {};
+  // The first round fills the caches (biome ground textures stay loaded), only the second one is judged for leaks.
+  for (const round of [1, 2]) {
+  if (round === 2) Object.assign(base, { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures });
   for (const [name, def] of Object.entries(cases)) {
     const r = { ok: true };
     try {
@@ -423,6 +430,7 @@ async function runGarbage() {
       lv.dispose();
     } catch (err) { r.ok = false; r.error = String(err?.stack ?? err); }
     out[name] = r;
+  }
   }
   renderer.render(scene, camera);
   out.leak = { geometries: renderer.info.memory.geometries - base.geometries, textures: renderer.info.memory.textures - base.textures };

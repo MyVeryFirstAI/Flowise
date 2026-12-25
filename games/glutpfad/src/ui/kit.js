@@ -229,6 +229,12 @@ export function fmtTime(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** Play time in seconds → "2 Std. 05 Min." / "48 Min.". */
+export function fmtPlayTime(sec) {
+  const min = Math.floor(Math.max(0, sec || 0) / 60), h = Math.floor(min / 60);
+  return h > 0 ? `${h} Std. ${String(min % 60).padStart(2, '0')} Min.` : `${min} Min.`;
+}
+
 /** Integer formatting with German thousands separator. */
 export const fmtInt = (n) => Math.round(n || 0).toLocaleString('de-DE');
 

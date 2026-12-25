@@ -75,12 +75,11 @@ function showTaskProgress(b, R, paused) {
   R.setProgress(b.thread, v);
 }
 
-/** Apply what the finished Milo task does to its object (explicit `set`, else by task and object type). */
-function applyTaskResult(def, R, path) {
-  if (!def.object) return;
-  const o = R.object(def.object, path);
-  const patch = def.set ?? taskResult(def.task ?? 'ignite', o);
-  if (o && patch) o.setState?.(patch);
+/** What the finished Milo task does to its object (explicit `set`, else by task and object type): [object, patch] or null. */
+function taskOutcome(def, R, path) {
+  const o = def.object ? R.object(def.object, path) : null;
+  const patch = o && (def.set ?? taskResult(def.task ?? 'ignite', o));
+  return patch ? [o, patch] : null;
 }
 
 /** Countdown on the HUD bar; `drain` makes the bar empty out instead of filling up. */
@@ -89,7 +88,7 @@ function showCountdown(b, label, drain) {
   if (sec !== b.sec) { b.sec = sec; b.label = `${label} · ${formatTime(sec)}`; b.shown = -1; }
   if (Math.abs(v - b.shown) < 0.004) return;
   b.shown = v;
-  G.ui?.progressBar?.(b.label, drain ? 1 - v : v);
+  G.ui?.progressBar?.(b.label, drain ? 1 - v : v, { percent: false });
 }
 
 /** Position of the first spawn group of a wave list entry / group list, or null. */
@@ -100,8 +99,18 @@ function firstSpawnPos(R, groups, path) {
 
 function escortHold(b, R, reason) {
   if (b.walk) { R.cancelWalk(b.walk); b.walk = null; G.halfling?.setMode?.('stay'); }
-  b.calm = 0;
-  if (b.hold !== reason) { b.hold = reason; R.setDetail(b.thread, reason); }
+  b.calm = 0; b.hold = reason;
+}
+
+/** Share of the way Milo has covered, in steps of 5 %, or what keeps him from walking. */
+function showEscort(b, R, toTarget) {
+  let left = toTarget;
+  for (let i = b.next + 1; i < b.pts.length; i++) left += Math.hypot(b.pts[i].x - b.pts[i - 1].x, b.pts[i].z - b.pts[i - 1].z);
+  b.length = Math.max(b.length, left);
+  const step = Math.max(b.step, Math.floor((1 - left / b.length) * 20)), detail = b.hold || `${step * 5} % des Weges`;
+  if (detail === b.detail) return;
+  b.step = step; b.detail = detail;
+  R.setDetail(b.thread, detail, step / 20);
 }
 
 function escortFireWaves(b) {
@@ -216,15 +225,16 @@ export const encounterBeats = {
         if (b.taskOn) m?.cancelTask?.();
         m?.setMode?.('follow');
         b.squad.dismiss();
-        applyTaskResult(b.def, R, b.path);
-        R.sfx(b.def.task === 'ignite' || !b.def.task ? 'beacon_ignite' : 'objective');
+        const outcome = taskOutcome(b.def, R, b.path);
+        if (outcome) R.useObject(...outcome);
         G.fx?.burst?.('ember', b.p, BIG_FX_OPTS);
       }
       b.squad.release();
     },
     force(b) { b.prog = b.dur; b.done = true; },
     replay(def, R, path) {
-      applyTaskResult(def, R, path);
+      const outcome = taskOutcome(def, R, path);
+      if (outcome) outcome[0].setState?.(outcome[1]);
       R.anchor = R.pos(def.at, path) ?? R.anchor;
     },
     status(b) { return `${Math.round(clamp01(b.prog / b.dur) * 100)}%${b.paused ? ' paused' : ''}, ${b.squad.remaining} foes`; },
@@ -265,6 +275,7 @@ export const encounterBeats = {
       b.pts = (b.def.path ?? []).map((ref) => R.pos(ref, b.path)).filter(Boolean).map(reachable);
       if (!b.pts.length || !G.halfling) { b.pts = null; b.done = true; return; }
       b.next = 0; b.walk = null; b.calm = ESCORT_CALM; b.hold = ''; b.stuck = 0; b.best = Infinity;
+      b.length = 1; b.step = 0; b.detail = '';
       b.squad = new Squad(R, b.path);
       R.setObjective(b.thread, R.text(b.def.text ?? 'Begleite Milo'), '', 0);
       R.setMarker(b.thread, b.pts[b.pts.length - 1]);
@@ -276,13 +287,13 @@ export const encounterBeats = {
       if (d2 <= ESCORT_ARRIVE * ESCORT_ARRIVE) {
         escortFireWaves(b);
         b.next++; b.best = Infinity; b.stuck = 0;
-        R.setProgress(b.thread, b.next / b.pts.length);
         if (b.next >= b.pts.length) b.done = true;
         return;
       }
+      showEscort(b, R, Math.sqrt(d2));
       if (m.downed || b.squad.threatNear(m.pos, ESCORT_THREAT)) { escortHold(b, R, 'Milo wagt sich nicht weiter'); return; }
       if (hero && distSq2D(hero.x, hero.z, m.pos.x, m.pos.z) > ESCORT_LEASH * ESCORT_LEASH) { escortHold(b, R, 'Milo wartet auf dich'); return; }
-      if (b.hold) { b.hold = ''; R.setDetail(b.thread, ''); }
+      b.hold = '';
       if (b.walk?.done) { b.walk = null; b.calm = 0; }
       b.calm += dt;
       if (!b.walk && b.calm >= ESCORT_CALM) b.walk = R.walkPath(m, b.pts.slice(b.next), b.def.speed ?? 1.7, false);

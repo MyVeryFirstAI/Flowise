@@ -7,6 +7,8 @@ import { clamp } from '../core/util.js';
 import { getNoiseTexture } from './materials.js';
 
 const SHAPE = { soft: 0, glow: 1, streak: 2, flake: 3, puff: 4, leaf: 5 };
+/** Largest apparent size (tangent) per shape: nothing may balloon in front of the lens. */
+const MAX_ANGLE = { glow: 0.034, flake: 0.012, soft: 0.014, leaf: 0.045 };
 const WIND_DIR = new THREE.Vector3(0.93, 0, 0.37);
 const FADE_RATE = 0.55;            // level change per second (≈ 2 s crossfade)
 
@@ -17,8 +19,8 @@ const FADE_RATE = 0.55;            // level change per second (≈ 2 s crossfade
  */
 const KINDS = {
   ash: [
-    { count: 520, box: [20, 12, 20], size: [0.05, 0.12], fall: [0.15, -0.55, 0.05], wind: 1.3, sway: 0.9, swayFreq: 0.7,
-      shape: 'flake', color: 0xb4aea6, alpha: 0.9, lit: 1, spin: 1.2 },
+    { count: 520, box: [20, 12, 20], size: [0.03, 0.075], fall: [0.15, -0.55, 0.05], wind: 1.3, sway: 0.9, swayFreq: 0.7,
+      shape: 'flake', color: 0xa49e98, alpha: 0.8, lit: 1, spin: 1.2 },
     { count: 60, box: [20, 10, 20], size: [0.09, 0.17], fall: [0.1, -0.35, 0.05], wind: 1.1, sway: 1.1, swayFreq: 0.9,
       shape: 'glow', color: 0xff6a22, bright: 2.8, alpha: 0.9, lit: 0, blink: 1 },
   ],
@@ -41,8 +43,8 @@ const KINDS = {
       shape: 'glow', color: 0xc6f25a, bright: 3.4, alpha: 1, lit: 0, blink: 1, ground: true },
   ],
   mist: [
-    { count: 40, box: [50, 4.5, 50], size: [8, 14], fall: [0.22, 0, 0.1], wind: 1.2, sway: 1.5, swayFreq: 0.12,
-      shape: 'puff', color: 0xe2e8ec, alpha: 0.2, lit: 1, ground: true },
+    { count: 28, box: [50, 4.5, 50], size: [8, 14], fall: [0.22, 0, 0.1], wind: 1.2, sway: 1.5, swayFreq: 0.12,
+      shape: 'puff', color: 0xe2e8ec, alpha: 0.26, lit: 1, ground: true },
   ],
   embers: [
     { count: 240, box: [20, 11, 20], size: [0.1, 0.22], fall: [0.1, 1.15, 0.05], wind: 1.0, sway: 1.3, swayFreq: 1.1,
@@ -120,7 +122,7 @@ void main() {
   a = (1.0 - abs(vUv.x) * 2.0) * (1.0 - smoothstep(0.2, 0.5, abs(vUv.y))) * (0.35 + 0.65 * (0.5 - vUv.y));
 #elif SHAPE == 3
   float ang = atan(vUv.y, vUv.x);
-  a = 1.0 - smoothstep(0.6, 1.0, r * (1.0 + 0.32 * sin(ang * 3.0 + vSeed * 40.0)));
+  a = 1.0 - smoothstep(0.35, 0.95, r * (1.0 + 0.3 * sin(ang * 2.0 + vSeed * 40.0) + 0.1 * sin(ang * 5.0 + vSeed * 90.0)));
   col *= 0.7 + 0.5 * fract(vSeed * 19.3);
 #elif SHAPE == 4
   float n = texture2D(uNoise, vUv * 0.42 + vSeed * vec2(3.1, 1.7)).r;
@@ -142,6 +144,8 @@ void main() {
 }`;
 
 const _fwd = new THREE.Vector3(), _pos = new THREE.Vector3();
+/** Colour of drifting leaves where they do not come from ordinary autumn trees, by biome. */
+const LEAF_COLOR = { grove: 0xb4c4cc, forest: 0x5c6a3c, marsh: 0x6c6a3a };
 const FALLBACK_LIGHT = new THREE.Color(0.8, 0.8, 0.8);
 
 /**
@@ -188,7 +192,7 @@ export function createWeather() {
       uSway: { value: cfg.sway ?? 0 }, uSwayFreq: { value: cfg.swayFreq ?? 0 }, uStreak: { value: cfg.streak ?? 0 },
       uLevel: { value: 0 }, uSpin: { value: cfg.spin ?? 0 }, uTumble: { value: cfg.tumble ?? 0 }, uBlink: { value: cfg.blink ?? 0 },
       uGroundFade: { value: cfg.shape === 'puff' ? 1 : 0 }, uMinAngle: { value: cfg.shape === 'puff' ? 0 : 0.0024 },
-      uMaxAngle: { value: cfg.shape === 'glow' ? 0.034 : 1e3 },
+      uMaxAngle: { value: MAX_ANGLE[cfg.shape] ?? 1e3 },
       uColor: { value: new THREE.Color(cfg.color).multiplyScalar(cfg.bright ?? 1) },
       uAlpha: { value: cfg.alpha }, uLit: { value: cfg.lit },
     };
@@ -245,7 +249,12 @@ export function createWeather() {
       weather.kind = known ? kind : 'none';
       weather.intensity = known ? clamp(intensity, 0, 1.5) : 0;
       for (const layer of layers) layer.target = 0;
-      if (known && weather.intensity > 0) for (const layer of layersOf(kind)) layer.target = weather.intensity;
+      if (known && weather.intensity > 0) {
+        for (const layer of layersOf(kind)) {
+          layer.target = weather.intensity;
+          if (kind === 'leaves') layer.uniforms.uColor.value.set(LEAF_COLOR[G.level?.biome] ?? layer.cfg.color);
+        }
+      }
     },
 
     /** Wind strength 0..1 used when no sky system provides one. */

@@ -3,6 +3,8 @@
 //  · Instanced models get ONE InstancedMesh per model for the whole level. Their instances are stored per cell, and the
 //    instance buffer is refilled with the cells in range whenever that set changes (a few times per minute), so the
 //    number of draw calls equals the number of distinct models in range - no matter how large the level is.
+//  · Cells behind the camera are left out as well (cull() gets the view sector), except those right around it, whose
+//    shadows may fall into the picture.
 //  · Tiers limit the range: 'near' (grass), 'mid' (small plants, pebbles) and 'far' (to the fog). Far models may name
 //    a shared low-detail model that takes over at a distance.
 import * as THREE from '../../three.js';
@@ -12,7 +14,7 @@ import { propMaterial } from './mats.js';
 /** Edge length of a cell of merged static geometry in metres. */
 const CELL_SIZE = 48;
 /** Cell sizes of the instancing tiers: the smaller, the tighter the range limit (and the more often buffers refill). */
-const TIER_CELL = { far: 24, mid: 32, near: 16 };
+const TIER_CELL = { far: 16, mid: 32, near: 16 };
 /** Metres of hysteresis around every range limit, so a camera on a boundary does not cause refills. */
 const HYSTERESIS = 3;
 
@@ -22,6 +24,12 @@ const GLOBAL_MATERIALS = new Set(['metal', 'glow', 'ember', 'cloth', 'crystal', 
 const NO_SHADOW = new Set(['glow', 'ember', 'crystal']);
 /** Static cell buckets smaller than this are folded into the level-wide mesh of their material. */
 const MIN_CELL_VERTS = 2500;
+
+/** Cells nearer than this are drawn even behind the camera: their trees and rocks cast shadows into the picture. */
+const ALWAYS_NEAR = 8;
+const SMALL_TIERS = ['mid', 'near'];
+/** From this share of their range on, grass and flowers stand thinner: THIN × the usual density. */
+const THIN_FROM = 0.5, THIN = 0.55;
 
 const _m = new THREE.Matrix4();
 const _c = new THREE.Color();
@@ -37,7 +45,8 @@ export class Batcher {
     this.group.name = 'props';
     /** static cells: key → {group, x0, z0, size, pad} */
     this.cells = new Map();
-    /** instancing cells per tier: key → {x0, z0, size, pad, state}; state 0 hidden · 1 low detail · 2 full detail */
+    /** instancing cells per tier: key → {x0, z0, size, pad, range, state}; 0 hidden · 1 far · 2 low detail · 3 full detail; `range` is
+     *  what the distance asks for, `state` what is drawn after leaving out cells outside the view */
     this.tiers = { far: new Map(), mid: new Map(), near: new Map() };
     this._static = new Map();        // `${cell}|${mat}` → {cell, mat, chunks, verts}
     this._models = new Map();        // model key → model record (see model())
@@ -56,7 +65,7 @@ export class Batcher {
   _cell(map, key, size) {
     let cell = map.get(key);
     if (!cell) {
-      cell = { group: null, x0: Math.floor(key / 1000) * size, z0: (key % 1000) * size, size, pad: 0, state: 0 };
+      cell = { group: null, x0: Math.floor(key / 1000) * size, z0: (key % 1000) * size, size, pad: 0, state: 0, range: 0 };
       map.set(key, cell);
     }
     return cell;
@@ -83,9 +92,10 @@ export class Batcher {
    * Register an instanced model once.
    * @param {string} key unique model key
    * @param {() => import('./geo.js').GeoData} build geometry factory (called on first use)
-   * @param {{mat:string, shadow?:boolean, tier?:'far'|'mid'|'near', density?:boolean, lod?:{key:string, build:() => import('./geo.js').GeoData}}} opts
+   * @param {{mat:string, shadow?:boolean, tier?:'far'|'mid'|'near', density?:boolean, lod?:Lod, far?:Lod}} opts
    *   tier: how far the model is drawn (near: grass range, mid: small things, far: to the fog) · density: instance
-   *   count follows the grass density setting · lod: low-detail model (may be shared by several models) used far away
+   *   count follows the grass density setting · lod: low-detail
+   *   model used beyond the lod distance · far: the coarsest one, beyond the far distance (Lod = {key, build})
    */
   model(key, build, opts) {
     let model = this._models.get(key);
@@ -93,11 +103,12 @@ export class Batcher {
       const geometry = toGeometry(build());
       this._geometries.push(geometry);
       model = { key, geometry, mat: opts.mat, shadow: !!opts.shadow, tier: opts.tier ?? 'far', density: !!opts.density,
-        cells: new Map(), count: 0, low: null, sources: null };
+        cells: new Map(), count: 0, low: null, far: null, sources: null };
       this._models.set(key, model);
-      if (opts.lod) {
-        model.low = this._models.get(opts.lod.key) ?? this.model(opts.lod.key, opts.lod.build, { mat: opts.mat });
-        (model.low.sources ??= []).push(model);
+      for (const [slot, lod] of [['low', opts.lod], ['far', opts.far]]) {
+        if (!lod) continue;
+        model[slot] = this.model(lod.key, lod.build, { mat: opts.mat });
+        (model[slot].sources ??= []).push(model);
       }
     }
     return model;
@@ -180,7 +191,7 @@ export class Batcher {
       mesh.castShadow = model.shadow;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
-      mesh.frustumCulled = model.tier !== 'near';        // grass always surrounds the camera
+      mesh.frustumCulled = false;                        // cull() already leaves out what lies outside the view
       model.mesh = mesh;
       this.group.add(mesh);
       this._pools.push(model);
@@ -204,24 +215,28 @@ export class Batcher {
   /**
    * Show only what lies within range of the camera and pick the level of detail.
    * @param {{x:number, z:number}} cam
-   * @param {{view:number, mid:number, near:number, lod:number}} dist view: cells beyond are hidden · mid / near: limits
-   *   of the 'mid' and 'near' tiers · lod: distance at which low-detail models take over
+   * @param {{view:number, mid:number, near:number, lod:number, far:number}} dist view: cells beyond are hidden · mid / near: limits
+   *   of the 'mid' and 'near' tiers · lod / far: distances at which low-detail and
+   *   far models take over
+   * @param {{x:number, z:number, half:number}|null} [view] horizontal view direction (unit vector) and half opening angle
+   *   of the sector to draw; null draws all around
    */
-  cull(cam, dist) {
+  cull(cam, dist, view = null) {
     const dirty = this._dirty;
     for (const cell of this.cells.values()) cell.group.visible = within(cellDistance(cell, cam), dist.view, cell.group.visible);
     for (const cell of this.tiers.far.values()) {
       const d = cellDistance(cell, cam);
-      const state = !within(d, dist.view, cell.state > 0) ? 0 : within(d, dist.lod, cell.state === 2) ? 2 : 1;
+      cell.range = !within(d, dist.view, cell.range > 0) ? 0 : within(d, dist.lod, cell.range === 3) ? 3 : within(d, dist.far, cell.range > 1) ? 2 : 1;
+      const state = cell.range && (d < ALWAYS_NEAR || inSector(cell, cam, view)) ? cell.range : 0;
       if (state !== cell.state) { cell.state = state; dirty.far = true; }
     }
-    for (const cell of this.tiers.mid.values()) {
-      const state = within(cellDistance(cell, cam), dist.mid, cell.state > 0) ? 2 : 0;
-      if (state !== cell.state) { cell.state = state; dirty.mid = true; }
-    }
-    for (const cell of this.tiers.near.values()) {
-      const state = within(cellDistance(cell, cam), dist.near, cell.state > 0) ? 2 : 0;
-      if (state !== cell.state) { cell.state = state; dirty.near = true; }
+    for (const tier of SMALL_TIERS) {
+      for (const cell of this.tiers[tier].values()) {
+        const d = cellDistance(cell, cam);
+        cell.range = !within(d, dist[tier], cell.range > 0) ? 0 : within(d, dist[tier] * THIN_FROM, cell.range === 3) ? 3 : 1;
+        const state = cell.range && inSector(cell, cam, view) ? cell.range : 0;
+        if (state !== cell.state) { cell.state = state; dirty[tier] = true; }
+      }
     }
     if (!dirty.far && !dirty.mid && !dirty.near) return;
     for (const model of this._pools) if (dirty[model.tier]) this._fill(model);
@@ -234,8 +249,14 @@ export class Batcher {
     const out = mesh.instanceMatrix.array, outColor = mesh.instanceColor?.array ?? null;
     let n = 0;
     // own instances: at full detail (or at any detail when the model has no low-detail stand-in)
-    n = copyRanges(model, model.low ? 2 : 1, 2, model.density ? this._density : 1, out, outColor, n);
-    if (model.sources) for (const src of model.sources) n = copyRanges(src, 1, 1, 1, out, outColor, n);
+    const density = model.density ? this._density : 1;
+    n = copyRanges(model, model.low ? 3 : 1, 3, density, model.density ? density * THIN : 1, out, outColor, n);
+    if (model.sources) {
+      for (const src of model.sources) {
+        const lo = model === src.far ? 1 : src.far ? 2 : 1, hi = model === src.far ? 1 : 2;
+        n = copyRanges(src, lo, hi, 1, 1, out, outColor, n);
+      }
+    }
     mesh.count = n;
     mesh.visible = n > 0;
     if (!n) return;
@@ -247,7 +268,6 @@ export class Batcher {
       mesh.instanceColor.addUpdateRange(0, n * 3);
       mesh.instanceColor.needsUpdate = true;
     }
-    if (mesh.frustumCulled) mesh.computeBoundingSphere();
   }
 
   /** Free every geometry created by the batcher. */
@@ -267,13 +287,25 @@ export class Batcher {
 /** Range test with hysteresis: things already shown stay a little longer. */
 function within(d, limit, shown) { return d < (shown ? limit + HYSTERESIS : limit - HYSTERESIS); }
 
-/** Append the instances of `model` whose cell state lies in [lo, hi] to an instance buffer; returns the new count. */
-function copyRanges(model, lo, hi, density, out, outColor, n) {
+/** Whether a cell (as a circle around its square and overhang) touches the view sector. */
+function inSector(cell, cam, view) {
+  if (!view) return true;
+  const half = cell.size / 2, dx = cell.x0 + half - cam.x, dz = cell.z0 + half - cam.z, d = Math.hypot(dx, dz);
+  const r = half * Math.SQRT2 + cell.pad;
+  if (d <= r) return true;
+  return Math.acos(Math.min(1, Math.max(-1, (dx * view.x + dz * view.z) / d))) - Math.asin(r / d) < view.half;
+}
+
+/**
+ * Append the instances of `model` whose cell state lies in [lo, hi] to an instance buffer; returns the new count.
+ * `density` is the share of instances drawn, `thin` the share in cells of state 1.
+ */
+function copyRanges(model, lo, hi, density, thin, out, outColor, n) {
   const ranges = model.ranges;
   for (let k = 0; k < ranges.length; k++) {
     const r = ranges[k], state = r.cell.state;
     if (state < lo || state > hi) continue;
-    const count = density < 1 ? Math.ceil(r.count * density) : r.count;
+    const share = state === 1 ? thin : density, count = share < 1 ? Math.ceil(r.count * share) : r.count;
     out.set(model.matrices.subarray(r.start * 16, (r.start + count) * 16), n * 16);
     if (outColor) outColor.set(model.colors.subarray(r.start * 3, (r.start + count) * 3), n * 3);
     n += count;
@@ -286,6 +318,18 @@ function cellDistance(cell, cam) {
   const dx = Math.max(cell.x0 - cam.x, 0, cam.x - cell.x0 - cell.size);
   const dz = Math.max(cell.z0 - cam.z, 0, cam.z - cell.z0 - cell.size);
   return Math.hypot(dx, dz) - cell.pad;
+}
+
+/**
+ * Shear a placement matrix so that flat things follow sloping ground (up to about 24 degrees).
+ * @param {THREE.Matrix4} m result of placement() @param {number} gx ground slope dy/dx @param {number} gz ground slope dy/dz
+ */
+export function followSlope(m, gx, gz) {
+  const e = m.elements, steep = Math.max(1, Math.hypot(gx, gz) / 0.45);
+  gx /= steep; gz /= steep;
+  e[1] = e[0] * gx + e[2] * gz;
+  e[9] = e[8] * gx + e[10] * gz;
+  return m;
 }
 
 /** Compose a placement matrix: position, yaw and uniform or [x,y,z] scale. */

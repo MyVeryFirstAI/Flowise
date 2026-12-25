@@ -2,6 +2,7 @@
 // the full-screen fade overlay.
 import { G } from '../core/ctx.js';
 import { clamp, resolveText } from '../core/util.js';
+import { BOSS_SPEAKERS } from '../story/schema.js';
 import { el, icon, button, onPress, sfx, setText, cssColor, currentClassId, heroFirstName, ensureState } from './kit.js';
 import { getClasses, CLASS_UI } from './fallback.js';
 
@@ -29,7 +30,8 @@ export function resolveSpeaker(line) {
   const npc = G.npcs?.find(match) ?? G.chapter?.npcs?.find((n) => n.id === who);
   if (npc) return { name: line.name ?? npc.name ?? who, kind: 'npc', glyph: 'npc', color: '' };
   const foe = G.enemies?.find(match);
-  if (foe) return { name: line.name ?? foe.name ?? who, kind: 'enemy', glyph: 'skull', color: '' };
+  if (foe) return { name: line.name || foe.name || who, kind: 'enemy', glyph: 'skull', color: '' };
+  if (BOSS_SPEAKERS[who]) return { name: line.name || BOSS_SPEAKERS[who], kind: 'enemy', glyph: 'skull', color: '' };
   return { name: line.name ?? who.charAt(0).toUpperCase() + who.slice(1), kind: 'npc', glyph: 'npc', color: '' };
 }
 
@@ -69,12 +71,16 @@ export function createDialogue(layer, barkHost, root) {
   const choiceEl = el('div', 'gp-choice', el('div', 'gp-choice__panel', el('div', 'gp-rule', el('i'), icon('ember'), el('i')), choicePrompt, choiceList));
   choiceEl.setAttribute('role', 'dialog');
 
+  // The touch controls (with their pause button) are gone while people talk.
+  const pauseBtn = button('', { cls: 'gp-button--icon gp-storypause', icon: 'pause', title: 'Pause', onClick: () => G.game?.pause?.() });
+
   const barks = el('div', 'gp-barks');
   barks.setAttribute('aria-live', 'polite');
   barkHost.append(barks);
-  layer.append(bars, cineSkip, fadeEl, dlg, choiceEl);
+  layer.append(bars, cineSkip, fadeEl, dlg, choiceEl, pauseBtn);
 
   const barkPool = [];
+  let barksHeight = 0;
   for (let i = 0; i < BARK_POOL; i++) {
     const who = el('b', 'gp-bark__who');
     const text = el('span', 'gp-bark__text');
@@ -235,9 +241,13 @@ export function createDialogue(layer, barkHost, root) {
       slot.node.classList.remove('is-on', 'is-out');
       void slot.node.offsetWidth;
       slot.node.classList.add('is-on');
+      barksHeight = barks.offsetHeight;
       slot.t = (typeof line === 'object' && line?.dur) || readingTime(text);
       return new Promise((resolve) => { slot.resolve = resolve; });
     },
+
+    /** Height in px that the subtitles currently take up at the bottom of the screen (0 without any). */
+    get barkHeight() { return barkPool.some((b) => b.t > 0) ? barksHeight : 0; },
 
     /** Remove all subtitles immediately. */
     clearBarks() {
@@ -298,8 +308,9 @@ export function createDialogue(layer, barkHost, root) {
       });
     },
 
-    /** Per-frame update (typewriter, auto-advance, subtitle timers, `skip` action). */
+    /** Per-frame update (typewriter, auto-advance, subtitle timers, `skip` action). Stands still behind the pause menu. */
     update(dt) {
+      if (G.state === 'paused') return;
       if (skipPulse > 0 && --skipPulse === 0) G.input?.simulate?.('skip', false);
       if (cineOn && cineSkip.hidden) {
         cineAge += dt;
@@ -337,6 +348,7 @@ export function createDialogue(layer, barkHost, root) {
      * @param {KeyboardEvent} e @returns {boolean} true when the key was consumed
      */
     handleKey(e) {
+      if (G.state === 'paused') return false;
       if (choiceResolve) {
         const opts = choiceList.children;
         if (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowLeft') {

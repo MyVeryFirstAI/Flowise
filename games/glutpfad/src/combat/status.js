@@ -143,7 +143,7 @@ export class StatusContainer {
     const list = this.list;
     for (let i = list.length - 1; i >= 0; i--) {
       const s = list[i];
-      if (!s.active) continue;
+      if (!s?.active) continue;                 // a tick may have cleared the list (Milo going down)
       const def = s.def;
       s.left -= dt;
       if (def.tick) {

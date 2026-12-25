@@ -9,24 +9,24 @@ export const propUniforms = {
   uWind: { value: 0.6 },                              // global wind strength 0..1.5
   uWindDir: { value: new THREE.Vector2(0.8, 0.6) },   // world XZ direction (normalised)
   uFadeNear: { value: new THREE.Vector3(26, 40, 8) },    // fade start, fade end, per-instance random spread (metres)
-  uFadeMid: { value: new THREE.Vector3(64, 82, 8) },
+  uFadeMid: { value: new THREE.Vector3(52, 68, 8) },  // end distance follows the quality tier (props.js)
 };
 
-/** Distance beyond which instances of the 'near' / 'mid' fading materials are fully gone. */
-export const FADE_END = { near: 40, mid: 82 };
+/** Distance beyond which instances of the 'near' fading materials are fully gone. */
+export const NEAR_FADE_START = 26, NEAR_FADE_END = 40;
 
 /**
  * key → definition. base: shared material to clone · boost: colour multiplier (leaves headroom so vertex colours can
- * brighten a textured surface) · wind: vertex animation kind · glow: emissive strength driven by the aGlow attribute.
+ * brighten a textured surface) · wind: vertex animation kind · leafy: foliage (see LEAF_SHIFT) gets a ragged rim · glow: emissive strength driven by the aGlow attribute.
  */
 const DEFS = {
-  veg: { base: 'leaf', boost: 1, wind: 'tree', glow: 1.5 },
-  vegMid: { base: 'leaf', boost: 1, wind: 'tree', glow: 1.5, fade: 'uFadeMid' },
+  veg: { base: 'leaf', boost: 1.35, wind: 'tree', glow: 1.5, leafy: true },
+  vegMid: { base: 'leaf', boost: 1.35, wind: 'tree', glow: 1.5, leafy: true, fade: 'uFadeMid' },
   grass: { lambert: true, wind: 'grass', fade: 'uFadeNear' },
-  rock: { base: 'rock', boost: 1.9 },
-  rockMid: { base: 'rock', boost: 1.9, fade: 'uFadeMid' },
-  stone: { base: 'stone_wall', boost: 1.7, glow: 3 },
-  wood: { base: 'wood', boost: 1.7 },
+  rock: { base: 'rock', boost: 2.9 },
+  rockMid: { base: 'rock', boost: 2.9, fade: 'uFadeMid' },
+  stone: { base: 'stone_wall', boost: 2.3, glow: 3 },
+  wood: { base: 'wood', boost: 2.1 },
   thatch: { base: 'thatch', boost: 1.5 },
   metal: { base: 'dark_metal', boost: 1 },
   cloth: { base: 'cloth', boost: 1, wind: 'cloth' },
@@ -47,12 +47,14 @@ const WIND_PARS = /* glsl */`
 `;
 
 /** Shrinks instances to nothing between two distances, each with its own random offset, so nothing pops. */
-const fadeChunk = (uniform) => /* glsl */`
+const fadeChunk = (uniform, near) => /* glsl */`
   #ifdef USE_INSTANCING
     vec3 fOrg = vec3(modelMatrix * vec4(vec3(instanceMatrix[3]), 1.0));
     float fDist = distance(cameraPosition.xz, fOrg.xz);
     float fRand = fract(sin(dot(fOrg.xz, vec2(12.9898, 78.233))) * 43758.5453);
-    transformed *= 1.0 - smoothstep(${uniform}.x, ${uniform}.y, fDist + fRand * ${uniform}.z);
+    float fScale = 1.0 - smoothstep(${uniform}.x, ${uniform}.y, fDist + fRand * ${uniform}.z);
+    ${near ? `fScale *= smoothstep(${near}, fDist);` : ''}      // plants at the lens duck away
+    transformed *= fScale;
   #endif
 `;
 
@@ -90,6 +92,18 @@ const WIND_BODY = {
   `,
 };
 
+/** Foliage is marked by shifting its u coordinate by this whole number of texture repeats (invisible to the texture). */
+export const LEAF_SHIFT = 128;
+
+/** Cuts leaf-shaped notches into the rim of a crown, so the smooth blobs below it do not show in the silhouette. */
+const LEAFY_RIM = /* glsl */`
+  #include <map_fragment>
+  if (vMapUv.x > 64.0) {
+    float lRim = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    if (sampledDiffuseColor.g + lRim * 1.5 < 0.62) discard;
+  }
+`;
+
 function inject(mat, key, def) {
   const glowK = { value: def.glow ?? 0 };
   mat.onBeforeCompile = (shader) => {
@@ -100,7 +114,7 @@ function inject(mat, key, def) {
     vs = vs.replace('#include <common>', `#include <common>\n${vPars}`);
     let body = '#include <begin_vertex>\n';
     if (def.wind) body += WIND_SETUP + WIND_BODY[def.wind];
-    if (def.fade) body += fadeChunk(def.fade);
+    if (def.fade) body += fadeChunk(def.fade, def.wind === 'grass' ? '1.0, 3.2' : def.leafy ? '1.3, 2.8' : null);
     if (def.glow) body += 'vGlow = aGlow;\n';
     vs = vs.replace('#include <begin_vertex>', body);
     if (def.wind === 'grass') {
@@ -108,6 +122,7 @@ function inject(mat, key, def) {
       vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = vec3(0.0, 1.0, 0.0);');
       fs = fs.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\nnonPerturbedNormal = normal;');
     }
+    if (def.leafy) fs = fs.replace('#include <map_fragment>', LEAFY_RIM);
     if (def.glow) {
       fs = fs.replace('#include <common>', '#include <common>\nuniform float uGlowK;\nvarying float vGlow;');
       fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow * uGlowK);');

@@ -1,4 +1,4 @@
-// Rig harness driver: node tools/dev-rig.mjs [task …]   (server: node tools/serve.mjs 8104)
+// Rig harness driver: node tools/dev-rig.mjs [task …]   (server: node tools/serve.mjs 8133, or PORT=…)
 // Tasks: lineup, sides, strips, weapons, info, smoke, clip:<id>:<clip>, pose:<id>:<clip>:<t>[:camYaw]  (default: all)
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -23,7 +23,7 @@ const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const problems = [];
 page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('GPU stall')) problems.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => problems.push('[pageerror] ' + e.message + '\n' + (e.stack ?? '')));
-await page.goto('http://localhost:8104/dev/rig.html?manual=1');
+await page.goto(`http://localhost:${process.env.PORT || 8133}/dev/rig.html?manual=1`);
 await page.waitForFunction(() => window.__rigReady === true, null, { timeout: 30000 }).catch(() => {});
 const shot = async (name) => { await page.screenshot({ path: path.join(out, `rig-${name}.png`) }); console.log('shot', name); };
 const run = (fn, arg) => page.evaluate(fn, arg);

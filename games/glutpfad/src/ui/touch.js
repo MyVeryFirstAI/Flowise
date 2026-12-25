@@ -158,7 +158,12 @@ const CSS = `
 .gp-stick svg{position:absolute;inset:0;width:100%;height:100%;color:rgba(222,186,118,.75)}
 .gp-knob{position:absolute;left:50%;top:50%;will-change:transform;border-color:rgba(226,188,116,.85)}
 .gp-stick.is-active .gp-knob{border-color:#f6dc9c}
-@media (prefers-reduced-motion:reduce){.gp-ember.is-full::after{animation:none;opacity:.9}.gp-ability.is-ready{animation:none}}
+.gp-hintring{position:absolute;inset:-7px;border-radius:inherit;border:3px solid #ffe2a0;display:none;
+  box-shadow:0 0 14px 2px rgba(255,170,70,.75),inset 0 0 10px rgba(255,170,70,.5)}
+.gp-disc>.gp-hintring,.gp-stick>.gp-hintring{border-radius:50%}
+.is-hinted .gp-hintring{display:block;animation:gp-hint-pulse 1.2s ease-out infinite}
+@keyframes gp-hint-pulse{0%{opacity:1;transform:scale(.94)}70%{opacity:.25;transform:scale(1.2)}100%{opacity:0;transform:scale(1.24)}}
+@media (prefers-reduced-motion:reduce){.is-hinted .gp-hintring{animation:none}.gp-ember.is-full::after{animation:none;opacity:.9}.gp-ability.is-ready{animation:none}}
 `;
 
 function injectStyle() {
@@ -174,7 +179,7 @@ function injectStyle() {
 const R_INNER = 98, R_OUTER = 170;          // arc radii around the attack button (CSS px at scale 1)
 const ATTACK = { size: 88, margin: 22, bottom: 20 };
 const STICK = { radius: 58, knob: 54, dead: 0.14, restX: 110, restY: 106, zone: 0.46 };
-const MINI = { size: 56, gap: 2, top: 4, side: 6 };
+const MINI = { size: 56, gap: 2, top: 46, side: 6 };   // below the strip a host app may cover with its own buttons
 const DRAG_LOOK_THRESHOLD = 12;             // px before a held attack/block finger starts turning the camera
 
 /** Buttons on the thumb arcs: `deg` is measured at the attack button from "inward" (0°) up to "above" (90°). */
@@ -193,6 +198,11 @@ const MINI_BUTTONS = [
   { id: 'target', action: 'target', icon: 'eye', label: 'Ziel wechseln' },
   { id: 'command', action: 'command', icon: 'lantern', label: 'Milo: folgen oder verstecken' },
 ];
+/** Pictures for hints that point at a gesture instead of a button. */
+const GESTURE_ICONS = {
+  move: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6" ${TINT}/><path d="M12 5.8v1.4M12 16.8v1.4M5.8 12h1.4M16.8 12h1.4"/>`,
+  look: `<path ${TINT} d="M9.4 14.6V9.4a1.5 1.5 0 0 1 3 0v3.2l3.6.7a1.8 1.8 0 0 1 1.4 2l-.7 4.9h-5.6l-3-3.6a1.2 1.2 0 0 1 1.3-2Z"/><path d="M3.4 6.2h17.2M6 3.6 3.4 6.2 6 8.8M18 3.6l2.6 2.6L18 8.8"/>`,
+};
 const ATTACK_ICON = { elf: 'bow', dwarf: 'axe', human: 'sword' };
 
 function cssColor(c) {
@@ -207,7 +217,8 @@ function cssColor(c) {
  * @param {HTMLElement} root
  * @param {{abilities?: Object}} [opts] optional ABILITIES map (otherwise loaded lazily from combat/abilities.js)
  * @returns {{el:HTMLElement, visible:boolean, update:(dt?:number)=>void, layout:()=>void,
- *            setAbilities:(map:Object)=>void, releaseAll:()=>void, dispose:()=>void}}
+ *            setAbilities:(map:Object)=>void, highlight:(action:string|null)=>void, icon:(action:string)=>string,
+ *            releaseAll:()=>void, dispose:()=>void}}
  */
 export function createTouchControls(root, opts = {}) {
   injectStyle();
@@ -302,6 +313,7 @@ export function createTouchControls(root, opts = {}) {
   let visible = false;
   let hideTimer = 0;
   let externallyDriven = false;
+  let hinted = null;            // element carrying the pulse ring of a control hint
   let rafId = 0;
   let disposed = false;
 
@@ -673,6 +685,23 @@ export function createTouchControls(root, opts = {}) {
     layout,
     /** Provide the ABILITIES map (id → {name, icon, unlockLevel}) for icons and lock states. */
     setAbilities(map) { abilities = map ?? null; },
+    /** Put a pulse ring around the button of an input action ('move' = the stick); null removes it. */
+    highlight(action) {
+      hinted?.classList.remove('is-hinted');
+      hinted = action === 'move' ? stickEl : buttons.get(action)?.el ?? null;
+      if (!hinted) return;
+      if (!hinted.querySelector('.gp-hintring')) {
+        const ring = document.createElement('i');
+        ring.className = 'gp-hintring';
+        (hinted.querySelector('.gp-disc:not(.gp-knob)') ?? hinted).appendChild(ring);
+      }
+      hinted.classList.add('is-hinted');
+    },
+    /** SVG markup of the picture on the button of an input action, or of the gesture 'move' / 'look'. */
+    icon(action) {
+      if (GESTURE_ICONS[action]) return svg(GESTURE_ICONS[action]);
+      return (buttons.get(action)?.face ?? interact.el).querySelector('svg, .gp-glyph')?.outerHTML ?? '';
+    },
     releaseAll,
     /** Remove DOM and listeners. */
     dispose() {

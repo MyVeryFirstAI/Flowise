@@ -1,8 +1,22 @@
 // Flow and world-state beats: title, give, npc, npcMove, object, env, weather, music, sfx, milo, teleport,
-// fade, wait, flag, if, checkpoint, end.
+// fade, wait, flag, if, checkpoint, end, hint, ember.
 import { G } from '../../core/ctx.js';
+import { clamp } from '../../core/util.js';
 
 const TELEPORT_FADE = 0.45;
+const HINT_TIME = 8;
+/** Seconds after which a waiting hint lets the story go on although the player did not try the action. */
+const HINT_PATIENCE = 20;
+/** Seconds of walking / radians of turning that count as "tried it" for the hints 'move' and 'look'. */
+const HINT_WALK = 0.7, HINT_TURN = 0.5;
+
+/** Does the player do what the hint asks for? */
+function hintFollowed(b, dt) {
+  const input = G.input, action = b.def.action;
+  if (action === 'move') return (b.effort += Math.hypot(input?.move?.x ?? 0, input?.move?.y ?? 0) > 0.4 ? dt : 0) >= HINT_WALK;
+  if (action === 'look') return (b.effort += Math.hypot(input?.look?.dx ?? 0, input?.look?.dy ?? 0)) >= HINT_TURN;
+  return !!input?.pressed?.(action);
+}
 
 function countdown(b, dt) {
   b.t -= dt;
@@ -20,7 +34,7 @@ export const flowBeats = {
   },
 
   give: {
-    enter(b, R) { R.grant(b.def); b.done = true; },
+    enter(b, R) { R.grant(b.def, b.path); b.done = true; },
   },
 
   npc: {
@@ -48,7 +62,11 @@ export const flowBeats = {
   },
 
   object: {
-    enter(b, R) { R.setObject(b.def.id, b.def.set, b.path); b.done = true; },
+    enter(b, R) {
+      const o = R.object(b.def.id, b.path);
+      if (o && b.def.set) R.useObject(o, b.def.set);
+      b.done = true;
+    },
     replay(def, R, path) { R.setObject(def.id, def.set, path); },
   },
 
@@ -72,8 +90,8 @@ export const flowBeats = {
   },
 
   milo: {
-    enter(b, R) { R.setMiloMode(b.def, b.path); b.done = true; },
-    replay(def, R, path) { R.setMiloMode(def, path); },
+    enter(b, R) { R.setMilo(b.def, b.path); b.done = true; },
+    replay(def, R, path) { R.setMilo(def, path); },
   },
 
   teleport: {
@@ -143,5 +161,33 @@ export const flowBeats = {
 
   end: {
     enter(b, R) { R.complete(); b.done = true; },
+  },
+
+  hint: {
+    enter(b, R) {
+      const { text, action, wait } = b.def, split = text?.touch !== undefined || text?.keys !== undefined;
+      const touch = R.text(split ? text.touch ?? text.keys : text), keys = R.text(split ? text.keys ?? text.touch : text);
+      b.waits = !!wait && !!action;
+      b.t = HINT_PATIENCE; b.effort = 0; b.followed = false; b.armed = false;
+      G.ui?.hint?.({ touch, keys, action, dur: b.waits ? HINT_PATIENCE : b.def.dur ?? HINT_TIME });
+      if (!b.waits) b.done = true;
+    },
+    update(b, dt) {
+      b.t -= dt;
+      if (!b.armed) { b.armed = true; return; }      // a key press that ended the beat before does not count here
+      b.followed = hintFollowed(b, dt);
+      if (b.followed || b.t <= 0) b.done = true;
+    },
+    exit(b) { if (b.waits) G.ui?.hintDone?.(b.followed); },
+    status(b) { return `${b.def.action ?? 'text'}, ${b.t.toFixed(0)}s left`; },
+  },
+
+  ember: {
+    enter(b) {
+      const m = G.halfling;
+      if (m) m.addEmber(clamp(b.def.value ?? 100, 0, 100) - m.ember);
+      b.done = true;
+    },
+    replay(def) { if (G.halfling) G.halfling.ember = clamp(def.value ?? 100, 0, 100); },
   },
 };

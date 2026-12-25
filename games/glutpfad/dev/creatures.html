@@ -207,6 +207,70 @@ const api = {
     ground.visible = true; renderer.shadowMap.enabled = true; key.castShadow = true;
     return out;
   },
+  /**
+   * Skins every model on the CPU through all of its clips and measures what the eye would trip over: body parts below the
+   * ground, joints that snap within one frame, soles that float in idle and slide while walking / running.
+   */
+  audit(id) {
+    const ch = buildCharacter(id), a = ch.anim, rig = ch.rig, mesh = rig.mesh, bones = rig.skeleton.bones, group = ch.group, dt = 1 / 60, out = [];
+    scene.add(group);
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes, v = new THREE.Vector3();
+    const loose = /^w_|\d$/;   // weapons and the spring chains of capes, braids and tails may touch the ground
+    const carried = new Set();
+    bones.forEach((b, i) => { for (let p = b; p; p = p.parent) if (loose.test(p.name)) carried.add(i); });
+    const own = [];
+    for (let i = 0; i < position.count; i += 3) {
+      let best = 0;
+      for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, best)) best = k;
+      own.push([i, skinIndex.getComponent(i, best)]);
+    }
+    const skin = (i) => mesh.applyBoneTransform(i, v.fromBufferAttribute(position, i)).applyMatrix4(mesh.matrixWorld);
+    const extent = () => {
+      let low = 9, lowBone = '', high = -9;
+      for (const [i, b] of own) {
+        if (carried.has(b)) continue;
+        const y = skin(i).y;
+        if (y < low) { low = y; lowBone = bones[b].name; }
+        if (y > high) high = y;
+      }
+      return { low, lowBone, high };
+    };
+    const settle = (move, speed) => { a.play('idle', { fade: 0 }); a.setMoveBlend(move, speed); for (let i = 0; i < 90; i++) a.update(dt); scene.updateMatrixWorld(); };
+    settle(0);
+    const rest = extent(), last = bones.map((b) => b.quaternion.clone());
+    out.push(`${id}: top ${rest.high.toFixed(2)} (dims ${ch.height.toFixed(2)}) sole ${rest.low.toFixed(2)}`);
+    for (const name of Object.keys(a.clips)) {
+      settle(0);
+      a.play(name, { fade: 0.1, restart: true });
+      const def = a.clips[name], n = Math.ceil((def.loop ? Math.min(def.dur, 2) : def.dur + 0.3) / dt);
+      let low = 9, lowBone = '', lowT = 0, snap = 0, snapBone = '', snapT = 0;
+      bones.forEach((b, i) => last[i].copy(b.quaternion));
+      for (let f = 0; f < n; f++) {
+        a.update(dt); scene.updateMatrixWorld();
+        bones.forEach((b, i) => {
+          if (carried.has(i)) return;
+          const d = last[i].angleTo(b.quaternion); last[i].copy(b.quaternion);
+          if (d > snap) { snap = d; snapBone = b.name; snapT = f * dt / def.dur; }
+        });
+        if (f % 4 === 0) { const e = extent(); if (e.low < low) { low = e.low; lowBone = e.lowBone; lowT = f * dt / def.dur; } }
+      }
+      if (low < -0.06) out.push(`  ${name}: ${lowBone} ${low.toFixed(2)} m below ground at ${lowT.toFixed(2)}`);
+      if (snap > 0.9) out.push(`  ${name}: ${snapBone} turns ${(snap * 57.3).toFixed(0)}° in one frame at ${snapT.toFixed(2)}`);
+    }
+    const foot = rig.bones.footL ?? rig.bones.fPawL;
+    if (foot && !(ch.hover > 0)) for (const [move, speed] of [[0.35, 1.6], [1, 4.6]]) {   // the planted foot has to travel backwards at walking speed
+      settle(move, speed);
+      const pts = [];
+      for (let f = 0; f < 90; f++) { a.update(dt); scene.updateMatrixWorld(); foot.getWorldPosition(v); pts.push([v.y, v.z]); }
+      const lowY = Math.min(...pts.map((p) => p[0]));
+      let sum = 0, k = 0;
+      for (let f = 1; f < pts.length; f++) if (pts[f][0] < lowY + 0.012 && pts[f - 1][0] < lowY + 0.012) { sum += (pts[f][1] - pts[f - 1][1]) / dt + speed; k++; }
+      if (k && Math.abs(sum / k) > speed * 0.35) out.push(`  gait ${speed} m/s: planted foot slides ${(sum / k).toFixed(2)} m/s`);
+    }
+    ch.dispose();
+    group.removeFromParent();
+    return out;
+  },
   /** Run every clip name (plus unknown ones) through play/update; reports NaN poses, missing onEnd and exceptions. */
   smoke(id) {
     const bad = [];

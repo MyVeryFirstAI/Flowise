@@ -9,6 +9,7 @@ import { createStatuses } from '../combat/status.js';
 /** Armour constant: damage taken is multiplied by DEF_K / (DEF_K + def). */
 export const DEF_K = 50;
 const KNOCK_DAMPING = 7;
+const MAX_BODY_RADIUS = 0.55;
 const FLASH_TIME = 0.14;
 const SINK_TIME = 1.1;
 
@@ -53,6 +54,8 @@ export class Actor {
     this.sockets = visual?.sockets ?? null;
     this.radius = o.radius ?? visual?.radius ?? 0.4;
     this.height = o.height ?? visual?.height ?? 1.7;
+    /** Radius used against walls and props: wide bodies still fit through every gap the path finder offers. */
+    this.bodyRadius = Math.min(this.radius, MAX_BODY_RADIUS);
     // Bosses and bystanders are not shoved around by the crowd.
     this.mass = o.mass ?? this.radius * this.radius * this.height * (this.isBoss ? 30 : this.faction === 'neutral' ? 300 : 6);
 
@@ -171,7 +174,7 @@ export class Actor {
   /** Move on the ground plane through the level's collision. */
   moveBy(dx, dz) {
     const level = G.level;
-    if (level?.resolveMove) level.resolveMove(this.pos, this.radius, dx, dz);
+    if (level?.resolveMove) level.resolveMove(this.pos, this.bodyRadius, dx, dz);
     else { this.pos.x += dx; this.pos.z += dz; }
   }
 
@@ -330,9 +333,12 @@ export class Actor {
   /** Grant invulnerability frames for `t` seconds. */
   setIFrames(t) { if (t > this.iframes) this.iframes = t; }
 
-  /** Brief white hit flash on the visual (rig flash when the visual offers one, emissive pulse otherwise). */
+  /**
+   * Brief hit flash on the visual (rig flash when the visual offers one, emissive pulse otherwise): white on enemies, a
+   * faint red on the party, who are hit more often and must not turn into white silhouettes.
+   */
   flash() {
-    if (this.visual?.flash) this.visual.flash(0xffffff, 0.6, FLASH_TIME);
+    if (this.visual?.flash) this.visual.flash(this.faction === 'hero' ? 0xff6a50 : 0xffffff, this.faction === 'hero' ? 0.35 : 0.5, FLASH_TIME);
     else this._flashT = FLASH_TIME;
   }
 

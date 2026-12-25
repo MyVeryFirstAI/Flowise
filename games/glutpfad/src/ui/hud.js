@@ -7,7 +7,7 @@ import {
   el, icon, iconFor, bar, setText, setFill, setFlag, miloPortrait, cssColor, isTouchDevice, currentClassId,
   heroFirstName, markup,
 } from './kit.js';
-import { getClasses, getAbilities, CLASS_UI } from './fallback.js';
+import { getClasses, getAbilities, CLASS_UI, keyLabel } from './fallback.js';
 import { worldToScreen } from './markers.js';
 
 const MILO_MODES = { follow: 'Folgt dir', stay: 'Wartet', hide: 'Versteckt', task: 'Beschäftigt' };
@@ -16,6 +16,9 @@ const COMPASS_LABELS = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
 const RING_LEN = 2 * Math.PI * 15;      // circumference of the countdown ring (r = 15)
 const DMG_POOL = 28;
 const TOAST_POOL = 4;
+const TOASTS_ON_PHONE = 2;       // more would run into the touch stick
+const PHONE_HEIGHT = 440;
+const HINT_DONE_TIME = 0.9;      // s a followed control hint stays visible with its check mark
 const RAD2DEG = 180 / Math.PI;
 
 const _s = { x: 0, y: 0, behind: false };
@@ -91,7 +94,11 @@ export function createHud(layer, markers, root) {
   const bossTicks = el('i', 'gp-boss__ticks');
   bossBarEl.root.append(bossTicks);
   const boss = el('div', 'gp-boss', el('div', 'gp-boss__top', bossName, bossPips), bossBarEl.root, bossTitle);
-  const topCentre = el('div', 'gp-hud__tc', compass, objective, boss, channel, alarm);
+  const hintIcon = el('i', 'gp-hint__icon');
+  const hintText = el('span', 'gp-hint__text');
+  const hint = el('div', 'gp-hint', hintIcon, hintText);
+  hint.setAttribute('role', 'status');
+  const topCentre = el('div', 'gp-hud__tc', compass, objective, boss, channel, alarm, hint);
 
   // ---------------------------------------------------------------- bottom-centre stack
   const promptKey = el('kbd', 'gp-key', 'F');
@@ -158,6 +165,7 @@ export function createHud(layer, markers, root) {
   let reticleOn = false;
   let promptValue = null;
   let channelWanted = false;
+  let hintSpec = null, hintT = 0;      // running control hint: {touch, keys, action}
 
   // ---------------------------------------------------------------- helpers
   function rebuildClass() {
@@ -213,6 +221,17 @@ export function createHud(layer, markers, root) {
 
   function findBossPhases(actor) {
     return actor?.bossDef?.phases ?? actor?.def?.phases ?? G.bosses?.[actor?.bossId ?? actor?.typeId]?.phases ?? null;
+  }
+
+  /** Draw the control hint for the device in use and mark the button it is about. */
+  function paintHint() {
+    setFlag(hint, 'is-on', !!hintSpec);
+    G.touch?.highlight?.(touch ? hintSpec?.action ?? null : null);
+    if (!hintSpec) return;
+    const { action } = hintSpec;
+    setText(hintText, touch ? hintSpec.touch : hintSpec.keys);
+    const picture = touch && action ? G.touch?.icon?.(action) : '';
+    hintIcon.replaceChildren(picture ? markup(picture) : action && !touch ? el('kbd', 'gp-key', keyLabel(action)) : icon('info'));
   }
 
   // ---------------------------------------------------------------- per-frame sections
@@ -276,7 +295,7 @@ export function createHud(layer, markers, root) {
     if (!cam) return;
     const e = cam.matrixWorld.elements;
     const yaw = Math.atan2(-e[8], -e[10]);
-    let heading = yaw * RAD2DEG;
+    let heading = -yaw * RAD2DEG;              // bearings grow clockwise, yaw grows to the left
     if (heading < 0) heading += 360;
     if (Math.abs(heading - lastHeading) > 0.15) {
       lastHeading = heading;
@@ -286,7 +305,7 @@ export function createHud(layer, markers, root) {
     if (!markers.active) return;
     const p = G.player?.pos;
     const ox = p ? p.x : e[12], oz = p ? p.z : e[14];
-    const diff = angleDiff(yaw, Math.atan2(markers.x - ox, markers.z - oz)) * RAD2DEG;
+    const diff = -angleDiff(yaw, Math.atan2(markers.x - ox, markers.z - oz)) * RAD2DEG;
     const limit = compassHalf - 8;
     const x = clamp(diff * COMPASS_PX_PER_DEG, -limit, limit);
     if (Math.abs(x - lastPipX) > 0.4) {
@@ -381,6 +400,7 @@ export function createHud(layer, markers, root) {
       if (t.t <= 0) { t.msg = ''; t.out = false; t.node.classList.remove('is-on', 'is-out'); }
       else if (t.t < 0.35 && !t.out) { t.out = true; t.node.classList.add('is-out'); }
     }
+    if (hintT > 0 && hudOn) { hintT -= dt; if (hintT <= 0) { hintSpec = null; paintHint(); } }
     if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) banner.classList.remove('is-on'); }
     if (levelT > 0) { levelT -= dt; if (levelT <= 0) levelup.classList.remove('is-on'); }
     if (hit > 0) hit = Math.max(0, hit - dt * 1.8);
@@ -401,6 +421,7 @@ export function createHud(layer, markers, root) {
       touch = isTouchDevice();
       root.classList.toggle('is-touch', touch);
       rebuildClass();
+      paintHint();
       compassHalf = compass.clientWidth * 0.5;
       lastHeading = 999; lastPipX = 9999;
     },
@@ -423,7 +444,7 @@ export function createHud(layer, markers, root) {
       if (touchCheck <= 0) {
         touchCheck = 1;
         const now = isTouchDevice();
-        if (now !== touch) { touch = now; root.classList.toggle('is-touch', touch); }
+        if (now !== touch) { touch = now; root.classList.toggle('is-touch', touch); paintHint(); }
       }
       const on = G.state === 'playing' && !cinematic;
       if (on !== hudOn) {
@@ -461,8 +482,33 @@ export function createHud(layer, markers, root) {
       if (hasBar) setFill(objBar.fill, progress);
     },
 
-    /** Channel/progress bar for defend tasks; null label hides it. */
-    progressBar(label, value) {
+    /**
+     * Control hint card under the objective, with the picture of the button (or its key cap) and a pulse ring
+     * around the button on the screen. A new hint replaces the running one; null removes it.
+     * @param {{touch:string, keys:string, action?:string, dur?:number}|null} spec
+     */
+    hint(spec) {
+      hintSpec = spec ?? null;
+      hintT = spec ? spec.dur ?? 8 : 0;
+      setFlag(hint, 'is-done', false);
+      hint.classList.remove('is-new');
+      void hint.offsetWidth;
+      hint.classList.add('is-new');
+      paintHint();
+    },
+
+    /** The hinted action was performed (check mark, then gone) or is no longer needed (gone at once). */
+    hintDone(followed) {
+      if (!hintSpec) return;
+      if (!followed) { this.hint(null); return; }
+      hintT = HINT_DONE_TIME;
+      G.touch?.highlight?.(null);
+      setFlag(hint, 'is-done', true);
+      hintIcon.replaceChildren(icon('check'));
+    },
+
+    /** Channel/progress bar for timed tasks; null label hides it. opts.percent false leaves out the number. */
+    progressBar(label, value, opts) {
       const has = label != null;
       channelWanted = has;
       setFlag(channel, 'is-on', has && !alarmOn);
@@ -470,7 +516,7 @@ export function createHud(layer, markers, root) {
       setText(channelLabel, label);
       const v = clamp01(value ?? 0);
       setFill(channelBar.fill, v);
-      setText(channelPct, `${Math.round(v * 100)} %`);
+      setText(channelPct, opts?.percent === false ? '' : `${Math.round(v * 100)} %`);
     },
 
     /** Show the boss bar for an actor (null hides it). */
@@ -529,8 +575,9 @@ export function createHud(layer, markers, root) {
       let slot = null;
       for (let i = 0; i < TOAST_POOL; i++) if (toastPool[i].t > 0 && toastPool[i].msg === msg) slot = toastPool[i];
       if (!slot) {
-        for (let i = 0; i < TOAST_POOL; i++) if (toastPool[i].t <= 0) { slot = toastPool[i]; break; }
-        if (!slot) { slot = toastPool[0]; for (let i = 1; i < TOAST_POOL; i++) if (toastPool[i].t < slot.t) slot = toastPool[i]; }
+        const room = layer.clientHeight < PHONE_HEIGHT ? TOASTS_ON_PHONE : TOAST_POOL;
+        for (let i = 0; i < room; i++) if (toastPool[i].t <= 0) { slot = toastPool[i]; break; }
+        if (!slot) { slot = toastPool[0]; for (let i = 1; i < room; i++) if (toastPool[i].t < slot.t) slot = toastPool[i]; }
         toasts.append(slot.node);
         const iconName = opts?.icon ?? 'info';
         if (slot.iconName !== iconName) { slot.iconName = iconName; slot.ico.replaceChildren(iconFor({ icon: iconName })); }
@@ -596,7 +643,7 @@ export function createHud(layer, markers, root) {
       for (const t of toastPool) { t.t = 0; t.msg = ''; t.out = false; t.node.classList.remove('is-on', 'is-out'); }
       bannerT = 0; levelT = 0; hit = 0;
       banner.classList.remove('is-on'); levelup.classList.remove('is-on');
-      this.bossBar(null); this.progressBar(null); this.setInteractPrompt(null); this.setObjective('');
+      this.bossBar(null); this.progressBar(null); this.setInteractPrompt(null); this.setObjective(''); this.hint(null);
       reviveOverride = -1;
     },
   };

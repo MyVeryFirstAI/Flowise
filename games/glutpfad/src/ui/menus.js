@@ -1,22 +1,24 @@
-// Full-screen menus: title, class select, loading, rotate hint, pause, settings, game over, chapter summary,
-// camp (recap / skills / equipment / merchant), credits. Every control is a real <button>/<input>, so touch,
+// Full-screen menus: title, chapter select, class select, controls overview, loading, rotate hint, pause, settings,
+// game over, chapter summary, camp (recap / skills / equipment / merchant), credits. Every control is a real <button>/<input>, so touch,
 // mouse and keyboard all work; arrow keys move the focus spatially, Escape goes back.
 import { G } from '../core/ctx.js';
 import { CLASS_IDS, HERO_NAMES } from '../story/schema.js';
+import { CHAPTERS } from '../story/chapters/index.js';
 import { clamp01, resolveText } from '../core/util.js';
 import {
-  el, clear, icon, iconFor, button, onPress, sfx, markup, cssColor, fmtTime, fmtInt, isTouchDevice, currentClassId,
+  el, clear, icon, iconFor, button, onPress, sfx, markup, cssColor, fmtTime, fmtPlayTime, fmtInt, isTouchDevice, currentClassId,
   heroFirstName, ensureState,
 } from './kit.js';
 import {
   getClasses, getAbilities, getItems, CLASS_UI, STAT_LABELS, DIFFICULTY_UI, SLOT_UI, RARITY_UI, modLabel, modSign,
-  POTION_MAX, potionPrice, SELL_RATE, LORE_TIPS, CONTROLS_UI, GAME_OVER_REASONS, EPILOGUE, CREDITS,
+  POTION_MAX, potionPrice, SELL_RATE, LORE_TIPS, CONTROLS_UI, BEACON_CHAPTERS, GAME_OVER_REASONS, EPILOGUE, CREDITS,
 } from './fallback.js';
 
-const DEFAULT_SETTINGS = { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true };
+const DEFAULT_SETTINGS = { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true, seenControls: false };
 const BLANK_PROFILE = { classId: 'human', level: 1, xp: 0, skillPoints: 0, skills: {}, equipment: { weapon: null, armor: null, trinket: null },
-  inventory: [], potions: 0, gold: 0, chapterIndex: 0, stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 } };
+  inventory: [], potions: 0, gold: 0, chapterIndex: 0, completed: [], checkpoint: null, parked: null, flags: {}, stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 } };
 const QUALITY_UI = [{ id: 'auto', name: 'Automatisch' }, { id: 'low', name: 'Niedrig' }, { id: 'medium', name: 'Mittel' }, { id: 'high', name: 'Hoch' }];
+const FIRST_CONTROLS = 9;      // controls explained before the first journey; the rest is found in the pause menu
 const CREDITS_SPEED = 30;      // px per second
 
 let flameId = 0;
@@ -132,11 +134,12 @@ export function createMenus(layer, root) {
       if (n === cur) continue;
       const b = n.getBoundingClientRect();
       const ox = b.left + b.width / 2 - ax, oy = b.top + b.height / 2 - ay;
-      const along = ox * dx + oy * dy;
-      if (along < 4) continue;
-      const across = Math.abs(ox * dy) + Math.abs(oy * dx);
-      const score = along + across * 2.5;
-      if (score < bestScore) { bestScore = score; best = n; }
+      const along = ox * dx + oy * dy - (dx ? a.width + b.width : a.height + b.height) / 2;
+      if (along < -4) continue;             // beside it, not in that direction
+      const offset = Math.abs(ox * dy) + Math.abs(oy * dx);
+      const gap = Math.max(0, offset - (dx ? a.height + b.height : a.width + b.width) / 2);     // 0 = side by side
+      const score = along + gap * 2.5 + offset * 0.1;
+      if (score < bestScore - 1) { bestScore = score; best = n; }          // the first of equally good ones
     }
     best?.focus();
     best?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -198,14 +201,22 @@ export function createMenus(layer, root) {
   }
 
   // ================================================================ title
-  /** Title screen. Resolves with {action:'new'|'continue'}. */
+  /**
+   * Title screen. "Fortsetzen" needs a journey that is still under way, "Kapitelauswahl" at least one finished chapter.
+   * Resolves with {action:'new'|'continue'} or {action:'chapter', index}.
+   */
   function showTitle() {
     ensureState('title');
     return new Promise((resolve) => {
-      const finish = (action) => { offAdopted?.(); close(s); resolve({ action }); };
+      const finish = (action, index) => { offAdopted?.(); close(s); resolve({ action, index }); };
       let hasSave = false;
       const cont = button('Fortsetzen', { cls: 'gp-button--primary gp-button--lg', sound: 'ui_confirm', onClick: () => finish('continue') });
       cont.hidden = true;
+      const chapters = button('Kapitelauswahl', { cls: 'gp-button--lg', icon: 'book', onClick: async () => {
+        const index = await showChapterSelect();
+        if (index !== null) finish('chapter', index);
+      } });
+      chapters.hidden = true;
       const fresh = button('Neues Spiel', { cls: 'gp-button--primary gp-button--lg', sound: 'ui_confirm', onClick: async () => {
         if (hasSave && !(await confirmDialog('Ein neues Spiel überschreibt den gespeicherten Fortschritt. Wirklich neu beginnen?', 'Neu beginnen'))) return;
         finish('new');
@@ -214,7 +225,7 @@ export function createMenus(layer, root) {
       const credits = button('Mitwirkende', { cls: 'gp-button--ghost', icon: 'credits', onClick: () => showCredits({ ending: false }) });
       const s = makeScreen('gp-title',
         el('div', 'gp-title__inner', logo('lg'),
-          el('nav', 'gp-title__menu', cont, fresh),
+          el('nav', 'gp-title__menu', cont, chapters, fresh),
           el('nav', 'gp-title__minor', settings, credits)),
         el('p', 'gp-title__hint', 'Am besten im Querformat und mit Ton'));
       s.focus = fresh;
@@ -222,13 +233,46 @@ export function createMenus(layer, root) {
       const checkSave = () => Promise.resolve(G.save?.hasSave?.()).then((v) => {
         hasSave = !!v;
         if (!hasSave) return;
-        cont.hidden = false;
+        const p = profileOf(), finished = !!p.flags?.finished && !p.checkpoint && !p.parked;
+        cont.hidden = finished;
+        chapters.hidden = !p.completed?.length;
+        chapters.classList.toggle('gp-button--primary', finished && !chapters.hidden);
         fresh.classList.remove('gp-button--primary');
-        s.focus = cont;
+        s.focus = finished ? chapters : cont;
         if (stack.at(-1) === s) focusDefault(s);
       }).catch(() => {});
       checkSave();
       const offAdopted = G.events?.on?.('save:adopted', checkSave);     // a cloud save can arrive while the title is open
+    });
+  }
+
+  /**
+   * Chapter selection: every finished chapter plus the place reached in the story.
+   * @returns {Promise<number|null>} story index, null when the player goes back
+   */
+  function showChapterSelect() {
+    return new Promise((resolve) => {
+      const profile = profileOf();
+      const reached = profile.flags?.finished ? null : profile.parked?.chapterIndex ?? profile.chapterIndex;
+      const done = (index) => { close(s); resolve(index); };
+      const back = button('', { cls: 'gp-button--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: () => done(null) });
+      const list = el('div', 'gp-chapters');
+      CHAPTERS.forEach((chapter, i) => {
+        const current = i === reached;
+        if (!current && !profile.completed.includes(i)) return;
+        const b = el('button', current ? 'gp-node is-open' : 'gp-node is-learned',
+          el('i', 'gp-node__icon', icon(current ? 'travel' : BEACON_CHAPTERS.includes(i) ? 'flame' : 'check')),
+          el('span', 'gp-node__text', el('span', 'gp-node__name', chapter.title),
+            el('span', 'gp-node__sub', `${chapter.subtitle ?? `Kapitel ${i + 1}`} · ${current ? 'hier geht die Reise weiter' : 'abgeschlossen'}`)));
+        b.type = 'button';
+        onPress(b, () => done(i), 'ui_confirm');
+        list.append(b);
+      });
+      const s = makeScreen('gp-sheet', el('div', 'gp-panel gp-sheet__panel',
+        el('header', 'gp-sheet__head', back, el('h2', 'gp-h2', 'Kapitelauswahl')),
+        el('div', 'gp-sheet__body', el('p', 'gp-sub gp-chapters__note', 'Stufe, Fähigkeiten und Gepäck nimmst du mit. Dein Platz in der Geschichte bleibt erhalten.'), list)));
+      s.onBack = () => done(null);
+      open(s);
     });
   }
 
@@ -269,7 +313,7 @@ export function createMenus(layer, root) {
   }
 
   /**
-   * Class and difficulty selection. Resolves with {classId, difficulty}; with opts.allowBack a back button is
+   * Class and difficulty selection, followed once by the controls overview. Resolves with {classId, difficulty}; with opts.allowBack a back button is
    * shown and the promise resolves with null when it is used.
    */
   function showClassSelect(opts) {
@@ -281,9 +325,14 @@ export function createMenus(layer, root) {
       let difficulty = G.profile?.difficulty ?? 'normal';
       const cards = {};
       const diffDesc = el('p', 'gp-select__diffdesc');
-      const confirm = button('Aufbrechen', { cls: 'gp-button--primary', icon: 'travel', sound: 'ui_confirm', onClick: () => { close(s); resolve({ classId, difficulty }); } });
+      const confirm = button('Aufbrechen', { cls: 'gp-button--primary', icon: 'travel', sound: 'ui_confirm', onClick: async () => {
+        close(s);
+        if (!settingsObject().seenControls) await showControls({ first: true });
+        resolve({ classId, difficulty });
+      } });
       const paint = () => {
         for (const id of ids) cards[id].setAttribute('aria-pressed', String(id === classId));
+        cards[classId].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
         diffDesc.textContent = DIFFICULTY_UI.find((d) => d.id === difficulty)?.desc ?? '';
         confirm.querySelector('.gp-button__label').textContent = `Mit ${HERO_NAMES[classId] ?? 'ihr'} aufbrechen`;
       };
@@ -359,22 +408,44 @@ export function createMenus(layer, root) {
     return G.settings;
   }
 
-  function showControls() {
-    const list = (rows) => {
-      const dl = el('dl', 'gp-controls__list');
-      for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v));
-      return dl;
-    };
-    const back = button('', { cls: 'gp-button--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: () => close(s) });
-    const touchFirst = isTouchDevice();
-    const colTouch = el('div', 'gp-controls__col', el('h3', 'gp-h3', 'Berührung'), list(CONTROLS_UI.touch));
-    const colKeys = el('div', 'gp-controls__col', el('h3', 'gp-h3', 'Tastatur und Maus'), list(CONTROLS_UI.keys));
-    const s = makeScreen('gp-sheet',
-      el('div', 'gp-panel gp-sheet__panel',
-        el('header', 'gp-sheet__head', back, el('h2', 'gp-h2', 'Steuerung')),
-        el('div', 'gp-sheet__body gp-controls', touchFirst ? [colTouch, colKeys] : [colKeys, colTouch])));
-    s.onBack = () => close(s);
-    open(s);
+  /** One tile per control: button picture or key cap, name, one line of help. */
+  function controlTiles(touch, count = CONTROLS_UI.length) {
+    return el('div', 'gp-controls', CONTROLS_UI.slice(0, count).map((c) => {
+      const picture = touch ? G.touch?.icon?.(c.action) : '';
+      return el('div', 'gp-control',
+        el('i', touch ? 'gp-control__pic' : 'gp-control__key', touch ? (picture ? markup(picture) : icon('controls')) : el('kbd', 'gp-key', c.key)),
+        el('span', 'gp-control__text', el('b', '', c.name), touch ? c.touch : c.keys));
+    }));
+  }
+
+  /**
+   * Controls overview for the device in use. `first` is the one-time version before the first journey: it fits one
+   * screen and has a single button. Otherwise the other device follows further down.
+   * @param {{first?:boolean}} [opts] @returns {Promise<void>} resolves when it is closed
+   */
+  function showControls({ first = false } = {}) {
+    return new Promise((resolve) => {
+      const touch = isTouchDevice();
+      const done = () => {
+        if (first) { settingsObject().seenControls = true; G.save?.saveSettings?.(); }
+        close(s);
+        resolve();
+      };
+      const heading = (t) => el('h3', 'gp-h3', t ? 'Berührung' : 'Tastatur und Maus');
+      const go = first
+        ? button('Verstanden', { cls: 'gp-button--primary gp-sheet__go', icon: 'check', sound: 'ui_confirm', onClick: done })
+        : button('', { cls: 'gp-button--icon', icon: 'left', title: 'Zurück', sound: 'ui_back', onClick: done });
+      const head = el('header', 'gp-sheet__head', first ? null : go,
+        el('div', 'gp-sheet__title', el('h2', 'gp-h2', first ? 'So spielst du' : 'Steuerung'),
+          first ? el('p', 'gp-sub', 'Jederzeit nachzulesen: Pause → Steuerung') : null));
+      const s = makeScreen(first ? 'gp-sheet gp-sheet--first' : 'gp-sheet',
+        el('div', 'gp-panel gp-sheet__panel', head,
+          el('div', 'gp-sheet__body', first ? controlTiles(touch, FIRST_CONTROLS) : [heading(touch), controlTiles(touch), heading(!touch), controlTiles(!touch)]),
+          first ? go : null));
+      s.onBack = done;
+      s.focus = go;
+      open(s);
+    });
   }
 
   /** Settings screen (on top of whatever is open). Resolves when it is closed. */
@@ -397,7 +468,7 @@ export function createMenus(layer, root) {
         quality,
         slider('Musik', 0, 1, 0.05, st.music ?? 0.7, pct, (v) => set('music', v, false), () => apply(true)),
         slider('Effekte', 0, 1, 0.05, st.sfx ?? 0.9, pct, (v) => set('sfx', v, false), () => { apply(true); sfx('ui_click'); }),
-        button('Steuerungsübersicht', { cls: 'gp-button--wide', icon: 'controls', onClick: showControls }),
+        button('Steuerungsübersicht', { cls: 'gp-button--wide', icon: 'controls', onClick: () => showControls() }),
       );
       const colB = el('div', 'gp-settings__col',
         el('h3', 'gp-h3', 'Steuerung'),
@@ -455,15 +526,16 @@ export function createMenus(layer, root) {
     fact('Beschützer', `${getClasses()[profile.classId]?.name ?? heroFirstName()} · Stufe ${profile.level}`);
     fact('Gold', fmtInt(profile.gold));
     fact('Heiltränke', String(G.player?.potions ?? profile.potions ?? 0));
-    fact('Spielzeit', fmtTime(profile.stats?.playTime ?? 0));
+    fact('Spielzeit', fmtPlayTime(profile.stats?.playTime));
     const s = makeScreen('gp-pause',
       el('div', 'gp-panel gp-pause__rail',
         el('header', 'gp-pause__head', el('h2', 'gp-h2', 'Pause'), rule()),
-        resumeBtn,
-        button('Fähigkeiten', { icon: 'rune', onClick: () => openCharacter({ mode: 'pause', tab: 'skills' }) }),
-        button('Ausrüstung', { icon: 'armor', onClick: () => openCharacter({ mode: 'pause', tab: 'equip' }) }),
-        button('Einstellungen', { icon: 'gear', onClick: () => showSettings() }),
-        button('Zum Titel', { cls: 'gp-button--quiet', icon: 'home', onClick: quit })),
+        el('nav', 'gp-pause__menu', resumeBtn,
+          button('Fähigkeiten', { icon: 'rune', onClick: () => openCharacter({ mode: 'pause', tab: 'skills' }) }),
+          button('Ausrüstung', { icon: 'armor', onClick: () => openCharacter({ mode: 'pause', tab: 'equip' }) }),
+          button('Steuerung', { icon: 'controls', onClick: () => showControls() }),
+          button('Einstellungen', { icon: 'gear', onClick: () => showSettings() }),
+          button('Zum Titel', { cls: 'gp-button--quiet', icon: 'home', onClick: quit }))),
       el('div', 'gp-pause__info',
         chapter ? el('div', 'gp-kicker', chapter.subtitle ?? '') : null,
         chapter ? el('h3', 'gp-pause__chapter', chapter.title ?? '') : null,
@@ -683,7 +755,7 @@ export function createMenus(layer, root) {
         if (!a) continue;
         const locked = profile.level < (a.unlockLevel ?? 1);
         const b = el('button', 'gp-node gp-node--ability', el('i', 'gp-node__icon', iconFor(a)),
-          el('span', 'gp-node__text', el('span', 'gp-node__name', a.name), el('span', 'gp-node__sub', locked ? `Ab Stufe ${a.unlockLevel}` : `Abklingzeit ${a.cooldown ?? 0} s`)));
+          el('span', 'gp-node__text', el('span', 'gp-node__name', a.name), el('span', 'gp-node__sub', locked ? `Ab Stufe ${a.unlockLevel}` : `Abklingzeit ${a.cooldown ?? 0}\u00a0s`)));
         b.type = 'button';
         b.classList.toggle('is-locked', locked);
         b.setAttribute('aria-pressed', String(selected?.type === 'ability' && selected.id === id));
@@ -752,7 +824,7 @@ export function createMenus(layer, root) {
         const a = abilities[selected.id];
         const locked = profile.level < (a?.unlockLevel ?? 1);
         detail.show({ iconNode: iconFor(a), name: a?.name,
-          sub: `Aktive Fähigkeit · ${locked ? `ab Stufe ${a.unlockLevel}` : `Abklingzeit ${a?.cooldown ?? 0} s`}`, text: a?.desc });
+          sub: `Aktive Fähigkeit · ${locked ? `ab Stufe ${a.unlockLevel}` : `Abklingzeit ${a?.cooldown ?? 0}\u00a0s`}`, text: a?.desc });
       } else if (selected) {
         const node = skills.find((n) => n.id === selected.id);
         if (node) {
@@ -908,6 +980,20 @@ export function createMenus(layer, root) {
     return { root, render };
   }
 
+  /** Journey so far: beacons lit (one flame each), play time, foes. */
+  function overview(profile) {
+    const lit = BEACON_CHAPTERS.filter((i) => profile.completed?.includes(i)).length;
+    const facts = el('dl', 'gp-facts');
+    const fact = (k, v) => facts.append(el('dt', '', k), el('dd', '', v));
+    fact('Wachfeuer', `${lit} von ${BEACON_CHAPTERS.length}`);
+    fact('Spielzeit', fmtPlayTime(profile.stats?.playTime));
+    fact('Besiegt', `${fmtInt(profile.stats?.kills)} Gegner`);
+    fact('Geheimnisse', fmtInt(profile.stats?.secrets));
+    const flames = el('div', 'gp-beacons', BEACON_CHAPTERS.map((_, i) => el('i', i < lit ? 'is-lit' : '', icon('flame'))));
+    flames.setAttribute('aria-hidden', 'true');
+    return el('div', 'gp-rest__stats', flames, facts);
+  }
+
   function restPane(next) {
     const profile = profileOf();
     const cls = getClasses()[profile.classId];
@@ -924,10 +1010,12 @@ export function createMenus(layer, root) {
         el('p', 'gp-rest__recap', recap),
         hints.length ? el('ul', 'gp-rest__hints', hints) : null),
       el('aside', 'gp-rest__party',
+        el('h3', 'gp-h3', 'Übersicht'),
         el('div', 'gp-rest__who', el('i', 'gp-class__sigil', icon(CLASS_UI[profile.classId]?.icon ?? 'human')),
           el('span', '', el('b', '', cls?.name ?? hero), el('small', '', `Stufe ${profile.level} · ${cls?.title ?? ''}`))),
         el('div', 'gp-rest__who', el('i', 'gp-class__sigil gp-class__sigil--milo', icon('lantern')),
-          el('span', '', el('b', '', 'Milo Distelkamm'), el('small', '', 'Träger der Herdglut')))));
+          el('span', '', el('b', '', 'Milo Distelkamm'), el('small', '', 'Träger der Herdglut'))),
+        overview(profile)));
     root.firstElementChild.style.setProperty('--class', cssColor(cls?.color, '#c9a45c'));
     return { root, render() {} };
   }
@@ -1004,11 +1092,14 @@ export function createMenus(layer, root) {
 
   // ================================================================ credits
   /**
-   * Credits scroll. opts.ending (default true) prepends the epilogue. Resolves at the end or when closed.
+   * Credits scroll with its own music. opts.ending (default true) prepends the epilogue; without it (from the title
+   * menu) the title music returns afterwards. Resolves at the end or when closed.
    */
   function showCredits(opts) {
     const ending = opts?.ending !== false;
     if (G.state !== 'title') ensureState('menu');
+    const music = G.audio?.music;
+    G.audio?.setMusic?.('credits', { fade: 2 });
     return new Promise((resolve) => {
       const hero = heroFirstName();
       const roll = el('div', 'gp-credits__roll', logo('md'));
@@ -1020,7 +1111,11 @@ export function createMenus(layer, root) {
         roll.append(el('div', 'gp-credits__block', el('h3', 'gp-kicker', block.head), block.lines.map((l) => el('p', '', l))));
       }
       roll.append(el('div', 'gp-credits__end', icon('ember'), el('span', '', 'Ende')));
-      const done = () => { close(s); resolve(); };
+      const done = () => {
+        close(s);
+        if (!ending) G.audio?.setMusic?.(music, { fade: 2 });
+        resolve();
+      };
       const skip = button(ending ? 'Überspringen' : 'Zurück', { cls: 'gp-button--ghost gp-credits__skip', icon: ending ? 'skip' : 'left', sound: 'ui_back', onClick: done });
       const view = el('div', 'gp-credits__view', roll);
       const s = makeScreen('gp-credits', view, skip);

@@ -11,6 +11,9 @@ import { clamp, clamp01, easeOutCubic, lerp, TAU } from '../core/util.js';
 
 const SOFT = 0, SPARK = 1, SMOKE = 2, SHARD = 3;
 
+/** Strongest full-screen flash: a glint, never a white-out that hides an attack (or harms sensitive eyes). */
+const FLASH_PEAK = 0.32;
+
 /**
  * Emitter fields — n: count · tex: sprite · add: 1 additive / 0 alpha · lit: shaded by scene light ·
  * life/speed/up: [min,max] · cone: 0 (along dir) .. 1 (full sphere) · flat: vertical velocity factor ·
@@ -123,7 +126,7 @@ const FX_DEFS = {
     light: { color: 0xffe0a0, intensity: 14, dist: 10, dur: 0.6 },
     ring: { r1: 3, dur: 0.5, color: 0xffe2a0 },
     emitters: [
-      { n: 1, tex: SOFT, add: 1, life: [0.25, 0.3], speed: [0, 0], size: [1, 4], c: [0xffffff, 0xfff0c8, 0xffb050], bright: 2.2 },
+      { n: 1, tex: SOFT, add: 1, life: [0.25, 0.3], speed: [0, 0], size: [0.8, 2.8], c: [0xfff4dc, 0xffe0a8, 0xffb050], bright: 0.45, alpha: 0.7 },
       { n: 18, tex: SPARK, add: 1, life: [0.5, 1.1], speed: [3, 8], cone: 1, grav: -0.6, drag: 2.6, size: [0.16, 0.032], stretch: 0.05,
         c: [0xffffff, 0xffe0a0, 0xffa040], bright: 3 },
     ],
@@ -241,7 +244,8 @@ void main() {
   float tile = iMisc.x;
   vUv = (vec2(mod(tile, 2.0), 1.0 - floor(tile * 0.5)) + uv) * 0.5;
   float dist = -mv.z;
-  vCol = vec4(iCol.rgb, iCol.a * smoothstep(0.15, 0.7, dist));
+  float big = iPos.w / max(dist, 0.1);            // a cloud that would cover the screen turns transparent instead
+  vCol = vec4(iCol.rgb, iCol.a * smoothstep(0.15, 0.7, dist) * (1.0 - 0.88 * smoothstep(0.3, 1.1, big)));
   vMisc = vec3(iMisc.y, iMisc.z, 1.0 - exp(-uFogDensity * uFogDensity * dist * dist));
 }`;
 
@@ -307,12 +311,15 @@ void main() {
   float rim = inside * (1.0 - smoothstep(0.07, 0.11 + px, edge));
   float filled = smoothstep(0.0, px * 1.5 + 0.03, fill);
   float front = filled * (1.0 - smoothstep(0.0, 0.3, fill));
-  float a = inside * (0.13 + 0.33 * filled + 0.3 * front) + rim * 0.7;
-  vec3 col = uColor * (1.0 + front * 0.9 + rim * 0.7);
+  float line = inside * smoothstep(0.08, 0.11, edge) * (1.0 - smoothstep(0.17, 0.2 + px, edge));      // dark inner line: readable on snow
+  float a = inside * (0.4 + 0.26 * filled + 0.22 * front) + rim * 0.6 + line * 0.3;
+  vec3 col = uColor * (0.6 + front * 1.2 + rim * 1.1) * (1.0 - 0.75 * line * (1.0 - rim));
   // the strike flash keeps the telegraph's hue and stays translucent (a solid white slab hides the fight)
   col = mix(col, uColor * 1.5 + vec3(1.0, 0.9, 0.75) * 0.55, uFlash * 0.7);
   a = mix(min(a, 1.0), inside * 0.55, uFlash * 0.85);
-  gl_FragColor = vec4(mix(col, uFogColor, vFog), a * uOpacity);
+  // hides more ground than it adds light, so the warning stays red on bright snow without glowing in the dark
+  a *= uOpacity;
+  gl_FragColor = vec4(mix(col, uFogColor, vFog * 0.15) / (3.0 - 3.0 * a + a * a), 1.0 - pow(1.0 - a, 3.0));
 }`;
 
 const BEAM_VERT = /* glsl */`
@@ -1060,7 +1067,7 @@ export function createFx() {
       if (flashState.dur > 0) {
         flashState.t += dt;
         const k = 1 - flashState.t / flashState.dur;
-        if (k <= 0) { flashState.dur = 0; flashMesh.visible = false; } else flashUniforms.uOpacity.value = 0.85 * k * k;
+        if (k <= 0) { flashState.dur = 0; flashMesh.visible = false; } else flashUniforms.uOpacity.value = FLASH_PEAK * k * k;
       }
       const st = fx.stats;
       st.particles = live; st.patches = 0; st.beams = 0; st.trails = 0; st.lights = 0;

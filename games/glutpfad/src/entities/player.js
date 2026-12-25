@@ -388,6 +388,7 @@ export class Player extends Actor {
     if (hits?.length && def.heavy) {
       const gain = this.mod('comboStamina');
       if (gain > 0) this.stamina = Math.min(this.staminaMax, this.stamina + gain);
+      this.heal(this.hpMax * this.mod('comboHeal'));
     }
   }
 

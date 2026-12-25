@@ -18,7 +18,9 @@ export const SURFACES = ['grass', 'stone', 'snow', 'water', 'mud', 'wood'];
 
 export const BEAT_TYPES = ['title', 'say', 'cutscene', 'goto', 'fight', 'defend', 'survive', 'collect', 'interact', 'puzzle',
   'escort', 'flee', 'boss', 'choice', 'give', 'npc', 'npcMove', 'object', 'env', 'weather', 'music', 'sfx', 'milo',
-  'teleport', 'fade', 'wait', 'flag', 'if', 'checkpoint', 'end'];
+  'teleport', 'fade', 'wait', 'flag', 'if', 'checkpoint', 'end', 'hint', 'ember'];
+/** What a control hint can point at: every input action plus walking and turning the camera. */
+export const HINT_ACTIONS = [...ACTIONS, 'move', 'look'];
 export const MILO_TASKS = ['ignite', 'unlock', 'read', 'pray', 'repair'];
 export const MILO_MODES = ['follow', 'stay', 'hide'];
 export const FLEE_HAZARDS = ['avalanche', 'collapse', 'flood', 'darkness'];
@@ -75,6 +77,12 @@ export const BOSS_IDS = [
 // Visual model ids (buildCharacter). Heroes + halfling + every enemy/boss id + NPC models.
 export const NPC_MODELS = ['villager_m', 'villager_f', 'villager_elder', 'merchant', 'ranger', 'elf_guard', 'elf_sage',
   'dwarf_smith', 'dwarf_guard', 'prisoner', 'ghost'];
+/** Models a chapter may give to its npcs: the NPC models plus foes who appear as people in the story. */
+export const STORY_MODELS = [...NPC_MODELS, 'varga', 'raeuber', 'raeuber_schuetze', 'raeuber_schlaeger', 'vhar'];
+/** Bosses can speak in any chapter line (`who: 'vhar'`), present or not; an npc with the same id takes precedence. */
+export const BOSS_SPEAKERS = { haeuptling: 'Knochenknacker', grauzahn: 'Grauzahn', moormutter: 'Die Moormutter', varga: 'Varga',
+  schlackenwaechter: 'Der Schlackenwächter', kreischwind: 'Kreischwind', aschenvogt: 'Der Aschenvogt', nachtweberin: 'Die Nachtweberin',
+  frostkoloss: 'Der Frostkoloss', vhar: 'Vhar' };
 export const MODELS = ['elf', 'dwarf', 'human', 'halfling', ...ENEMY_IDS, ...BOSS_IDS, ...NPC_MODELS];
 
 export const HUMANOID_CLIPS = ['idle', 'walk', 'run', 'attack1', 'attack2', 'attack3', 'heavy', 'block', 'blockhit', 'dodge', 'hit',

@@ -118,10 +118,12 @@ is frozen but rendering, particles and camera continue.
 ```js
 await G.game.boot()                    // create systems, show title
 G.game.newGame(classId, difficulty)    // fresh profile, then loadChapter(0)
-G.game.continueGame()
+G.game.continueGame()                  // last checkpoint of the chapter the story has reached
+G.game.playChapter(index)              // chapter selection: repeats a finished chapter, the story position is parked meanwhile
 await G.game.loadChapter(index, {fromCheckpoint:boolean})   // fade, dispose old level, build level, spawn party, start script
 G.game.setState(state)                 // emits state:changed
-G.game.pause() / resume()
+G.game.pause({portrait?}) / resume()   // from playing, cutscene and dialogue; resume returns to the state it came from
+G.game.claimReward(path) -> boolean    // true once per checkpoint and place in the script: a retry pays nothing twice
 G.game.failChapter(reason)             // state 'dead' → ui.showGameOver → retry from checkpoint
 G.game.retry()                         // reload chapter from last checkpoint
 G.game.completeChapter()               // stats → ui.showChapterComplete → ui.showCamp → next chapter | credits
@@ -133,12 +135,16 @@ ui → audio → render.
 
 Profile (persisted) and settings:
 ```js
-profile = { version:1, classId, difficulty:'story'|'normal'|'hard', level:1, xp:0, skillPoints:0, skills:{[id]:rank},
+profile = { version:2, saveId, classId, difficulty:'story'|'normal'|'hard', level:1, xp:0, skillPoints:0, skills:{[id]:rank},
   equipment:{weapon:id|null, armor:id|null, trinket:id|null}, inventory:[itemId], potions:2, gold:0,
-  chapterIndex:0, checkpoint:null|{beat:int, flags:{}}, flags:{}, stats:{kills:0, deaths:0, playTime:0, secrets:0} }
+  chapterIndex:0, checkpoint:null|{id, beat:int, flags:{}, potions, found:[], granted:[path]},
+  completed:[storyIndex], parked:null|{chapterIndex, checkpoint}, flags:{} /* finished:true after the last chapter */, stats:{kills:0, deaths:0, playTime:0, secrets:0} }
 settings = { quality:'auto'|'low'|'medium'|'high', music:0.7, sfx:0.9, camSens:1, invertY:false, lefty:false,
-  damageNumbers:true, vibration:true }
+  damageNumbers:true, vibration:true, seenControls:false }
 ```
+Stored data always passes `sanitizeProfile`/`sanitizeSettings` (config.js) and `game.tidyProfile`: older versions are
+migrated, bad values fall back to defaults, unknown items and skills are dropped, a hero without gear gets the starter set.
+Holding the phone upright pauses behind the rotate hint and turning it back resumes – unless the player had paused.
 `G.save.loadProfile()`, `saveProfile()`, `loadSettings()`, `saveSettings()`, `hasSave()`, `clear()`.
 Storage: `localStorage` in try/catch (may be missing) **plus** the artifact `db` capability when available
 (see docs in the save module task). The game must run with no storage at all.
@@ -173,8 +179,9 @@ G.cam.endCinematic()  G.cam.forward(out) // flat forward dir of camera
 Follow distance ~4.6 m, shoulder offset, collision via `G.level.raycast`, terrain clearance, gentle auto-centre while
 moving on touch, soft framing of the lock-on target (only the point looked at shifts toward the target; the boom stays
 anchored to the hero so the hero never leaves the frame). Gently rising ground behind the hero lifts the camera
-instead of shortening the boom; when a wall squeezes the boom below 0.8 m the followed actor's `group` is hidden
-until the camera is free again (`cam.distance` tells the current boom length). `snapBehind()` (spawn, checkpoint,
+instead of shortening the boom; without room behind the hero (< 3.2 m) the camera climbs and looks down over obstacles,
+and slips sideways around slim ones. Tall opponents and bosses pull it back so that head and hero stay in frame. When a
+wall still squeezes the boom below 0.8 m the followed actor's `group` is hidden until the camera is free again (`cam.distance` tells the current boom length). `snapBehind()` (spawn, checkpoint,
 teleport) turns to the nearest view direction with a free boom when the place straight behind the hero is blocked.
 
 ## 7. Rendering (render/* → `G.renderer`, `G.sky`, `G.weather`, `G.fx`)
@@ -195,7 +202,9 @@ G.fx.floatText is NOT here (damage numbers are UI).
 ```js
 { preset: one of ENV_PRESETS, sunDir:[x,y,z], sunColor, sunIntensity, ambientSky, ambientGround, ambientIntensity,
   fogColor, fogDensity, skyTop, skyHorizon, stars:0..1, moon:bool, exposure, grade:{tint:[r,g,b], contrast, saturation, vignette},
-  weather: WEATHER id, weatherIntensity, wind:0..1 }
+  weather: WEATHER id, weatherIntensity, wind:0..1,
+  eclipse:0..1 /* black disc in a burning ring instead of the sun */, ridges:0..1.2 /* height of the distant mountain silhouettes, 0 = none */,
+  ridgeColor }
 ```
 Readability floor: the sky owns a shadowless directional **fill light** (`G.sky.fill`) that shines from above the
 camera's shoulder. Its strength is what the environment lacks to a fixed ground illuminance (≈ 0.1 in `dusk`,
@@ -207,6 +216,12 @@ Materials: `materials.js` exports shared procedural textures/materials: `getMate
 'moss' 'crystal' 'ember' 'water'` and `groundTextures(biome)` for terrain. Quality tiers decide shadow map size,
 pixel ratio cap, bloom on/off, grass density, the point-light pools (§2) and the anisotropy of the baked textures
 (low 1 / medium 2 / high 4 — the ground fills most of the screen, so this is the biggest single fill-rate lever).
+
+Triangles: right before every frame the renderer calls `G.level.prepareView(camera)`. Scattered props are drawn only within
+their range and inside the view sector (plus the cells right around the camera); trees have three levels of detail. When a frame
+exceeds the goal of the tier (low 230k, medium 310k, high 600k) the ranges shrink step by step (to 45 % at most) and grow back
+later, so a dense chapter costs draw distance instead of frame rate. Only the nearest characters cast shadows
+(`tier.actorShadows`: low 5, medium 8, high 24; party and bosses always do).
 
 ## 8. World (world/* → `G.level`)
 
@@ -222,7 +237,7 @@ level.hasLineOfSight(a, b) -> bool
 level.findPath(from, to) -> [{x,z}, …] | null                        // grid A*, smoothed
 level.addCollider({id?, x,z, r} | {id?, x1,z1,x2,z2, thick}) / removeCollider(id)
 level.objects {id: InteractiveObject}   level.getObject(id)
-level.update(dt)   level.dispose()
+level.update(dt)   level.prepareView(camera)   level.dispose()
 ```
 `InteractiveObject` (props module): `{ id, type, group, x, z, state:{}, setState(patch), interactRadius, prompt|null, onInteract|null }`.
 Types with state: `beacon {lit}`, `gate {open}`, `bridge {down}`, `chest {open}`, `lever {on}`, `brazier {lit}`,
@@ -296,7 +311,7 @@ Use `G.level.findPath` when the straight line is blocked. Difficulty scales hp/d
 ## 11. Visuals for actors (entities/rig.js, anim.js, characters.js, creatures.js)
 
 ```js
-buildCharacter(id, opts) -> { group, rig, anim, sockets:{handR,handL,back,head,lantern}, height, radius, dispose() }
+buildCharacter(id, opts) -> { group, rig, anim, sockets:{handR,handL,back,head,lantern}, height, radius, setGlow(v), setElite(on, color?), dispose() }
    // ids: 'elf' 'dwarf' 'human' 'halfling' and every model id listed in MODELS (schema.js)
 anim.play(clip, {fade=0.15, loop?, speed=1, onEnd?, restart?})   anim.current   anim.update(dt)   anim.setMoveBlend(speed01)
 anim.time01  // progress of the current one-shot clip (0..1), used to time hits
@@ -323,12 +338,13 @@ export default {
   pois:{ start:[160,24], square:[150,92], … },
   props:[ {type:'house', at:[142,84], rot:0.4, variant:1}, {type:'forest', at:[100,60], r:40, density:0.7, species:'oak'},
           {type:'beacon', id:'beacon', at:'beaconHill'}, {type:'chest', id:'chest1', at:[95,140], loot:{gold:30, item:'ring_glimmer'}}, … ],
-  npcs:[ {id:'elder', model:'villager_elder', name:'Älteste Henna', at:'square', yaw:1.2} ],
+  npcs:[ {id:'elder', model:'villager_elder', name:'Älteste Henna', at:'square', yaw:1.2} ],   // same fields as the `npc` beat
   triggers:[ {id:'ambush1', at:'bridge', r:10, once:true, run:[ …beats… ]} ],     // run in parallel to the main script
   script:[ …beats… ],
 }
 ```
-Speakers in dialogue: `'milo'`, `'hero'` (the chosen protector — resolved to their name), `'narrator'`, or an npc id.
+Speakers in dialogue: `'milo'`, `'hero'` (the chosen protector — resolved to their name), `'narrator'`, or an npc id, or a boss id
+(`'vhar'` speaks in any chapter without being present). Npc models: `STORY_MODELS` in schema.js (`varga`, `raeuber…` and `vhar` can appear as people).
 Text may contain `{hero}` (protector's first name) and class-specific variants:
 `{who:'hero', text:{elf:'…', dwarf:'…', human:'…', any:'…'}}`.
 
@@ -350,26 +366,36 @@ Text may contain `{hero}` (protector's first name) and class-specific variants:
 | `boss` | `id, at, intro?:[lines], text` | boss bar, music, phases; done at death |
 | `choice` | `prompt, options:[{text, set?:{flag:val}, run?:[beats]}]` | dialogue choice |
 | `give` | `xp?, gold?, item?, potions?` | reward toast |
-| `npc` | `id, model, name, at, yaw?` / `remove:true` | spawn/despawn NPC |
+| `npc` | `id, model, name, at, yaw?, wander?, ally?, order?` / `remove:true` | spawn/re-place/despawn NPC. `wander`: true or metres; `ally`: true, `'soldier'` or `'archer'` fights along (default for `elf_guard`, `dwarf_guard`; never dies); `order`: `'hold'` (default), `'follow'` the hero, `'guard'` Milo |
 | `npcMove` | `id, to, speed?` | NPC walks |
 | `object` | `id, set:{…}` | set object state |
 | `env` | `set:{…env}, dur=4` | lerp environment |
 | `weather` | `kind, intensity?` | – |
 | `music` | `track` | – |
 | `sfx` | `name` | – |
-| `milo` | `mode:'follow'|'stay'|'hide', at?` | set Milo mode |
+| `milo` | `mode?:'follow'|'stay'|'hide', at?, light?:0..1.5` | set Milo mode and/or the brightness of his lantern (1 = normal) |
 | `teleport` | `to` | move party (with fade) |
 | `fade` | `out:boolean, dur=0.8` | – |
 | `wait` | `t` | – |
 | `flag` | `set:{k:v}` | profile flags |
 | `if` | `flag, equals?, then:[beats], else?:[beats]` | branch |
 | `checkpoint` | `id` | save point (heals party to ≥ 60 %, refills 1 potion if 0) |
+| `hint` | `text:'…'` or `{touch:'…', keys:'…'}`, `action?`, `dur=8`, `wait?` | control hint card with the picture of the touch button (or its key cap) and a pulse ring on the button. `action`: any input action, `'move'` or `'look'`. Without `wait` the script goes on at once; with `wait:true` (needs `action`) it stays until the player does it, at most 20 s |
+| `ember` | `value:0..100` | sets Milo's ember meter, e.g. to 100 before a hint for `ember` |
 | `end` | – | chapter complete (implicit at script end) |
 
 `G.script` API: `start(chapter, {fromCheckpoint})`, `update(dt)`, `skip()` (dialogue/cutscene), `objective {text,detail,progress}`,
 `beatIndex`, `debugCompleteBeat()` (tests), `running`. Checkpoint resume = rebuild level, fast-forward all beats before
-the checkpoint in *replay mode* (only `object env weather music milo flag npc teleport` take effect instantly), place the party at
-the checkpoint beat's position, continue.
+the checkpoint in *replay mode* (only `object env weather music milo ember flag npc teleport` take effect instantly), place the
+party at the checkpoint beat's position, continue. Rewards already paid since that checkpoint are not paid again.
+
+Notes for authors:
+- `say` lines may carry `portrait` or `emotion`; both are ignored. A hint text has at most 90 characters (two lines on a phone).
+- Objects make their own sound when their state changes (chest, gate, lever, bridge, beacon, brazier, shrine …): no `sfx` beat next
+  to `interact`, `defend` or `object`. Changes within the first 0.5 s of a chapter are scene dressing and silent.
+- A beacon that starts to burn switches the base music to `hope` until the next `music` beat; `boss` and `fight` music returns to the
+  base track by itself. Ambience follows the chapter's `ambience` field, else weather, env preset and biome.
+- Progress bars of `defend survive escort flee puzzle collect` appear and disappear with their beat.
 
 ## 13. UI (ui/* → `G.ui`) — HTML/CSS overlay in `#ui`
 
@@ -380,7 +406,8 @@ G.ui.showLoading(text, progress01)  G.ui.hideLoading()
 G.ui.banner(title, subtitle)  G.ui.toast(text, {icon?,dur?})  G.ui.setObjective(text, detail?, progress01?)
 G.ui.dialogue(lines) -> Promise   G.ui.bark(line)   G.ui.choice(prompt, options[]) -> Promise<index>
 G.ui.cinematic(on)   G.ui.fade(out:boolean, dur) -> Promise
-G.ui.bossBar(actor|null, name?, title?)   G.ui.progressBar(label|null, value01?)
+G.ui.bossBar(actor|null, name?, title?)   G.ui.progressBar(label|null, value01?, {percent=true}?)
+G.ui.hint({touch, keys, action?, dur?}|null)   G.ui.hintDone(followed)   // control hint card + ring on the touch button
 G.ui.interactPrompt = string|null  (setter shows/hides the contextual button/prompt)
 G.ui.damageNumber(worldPos, amount, {kind,crit,heal})   G.ui.setMarker(worldPos|null, label?)   // objective marker + off-screen arrow
 G.ui.showPause()  G.ui.showGameOver(reason) -> Promise<'retry'|'title'>
@@ -391,6 +418,9 @@ HUD: hero HP + stamina (top-left), Milo HP + ember meter with portrait, objectiv
 ability cooldowns (on the touch buttons; separate row on desktop), lock-on reticle, hit vignette, low-HP pulse,
 level-up flourish, compass strip with objective direction. Style: dark parchment/brass, serif display font via system
 fonts, thin gold lines, restrained. Landscape-first, safe-area aware, readable on a 6" phone (min font 12px).
+The top-right 44 px stay free of controls (host buttons may float there). `G.touch.highlight(action|null)` puts the ring on a
+button, `G.touch.icon(action)` returns its picture. The first class selection leads to a one-screen controls overview
+(`settings.seenControls`), later under Pause → Steuerung. The title offers 'Kapitelauswahl' once a chapter is finished.
 
 ## 14. Audio (audio/* → `G.audio`) — WebAudio synthesis only
 
@@ -401,7 +431,9 @@ G.audio.setMusic(trackId, {fade=2})  G.audio.setIntensity(0..1)   // combat laye
 G.audio.setAmbience(id)  G.audio.stinger(name)  G.audio.setVolumes({music, sfx})  G.audio.update(dt)  G.audio.suspend()/resume()
 ```
 Original procedural score: per track a mode/scale, tempo, instrumentation (drone/pad, plucked/bowed lead, low drums),
-generative melody with motifs, combat layer. No existing melodies.
+generative melody with motifs, combat layer. No existing melodies. Mix targets, checked by `tools/dev-core-audio.mjs`: tracks
+within ±3 dB of each other, combat layer ≤ +4 dB, ambience at least 3 dB below the music, effects peak above the music and
+never clip, ≤ 1 ms scheduling per 100 ms. One track and one ambience at a time; changes crossfade.
 
 ## 15. Debug/test hooks (debug/debug.js → `window.__glut`)
 
@@ -414,8 +446,13 @@ prove every chapter can be finished. URL params: `?debug=1&class=elf&chapter=3&q
 `__glut.settle()` steps (without rendering) through title card, cutscenes and dialogue boxes until the hero can act.
 
 Test tools (each starts its own server): `tools/smoke.mjs` (boot + 20 s per class), `tools/autoplay.mjs` (bot plays a
-chapter), `tools/dev-core-flow.mjs [--mobile]` (whole flow through the real UI and input devices), `tools/shot.mjs`
-(screenshots), `tools/perf.mjs` (update/render time, draw calls, triangles, lights, DOM writes against the §2 budget),
+chapter; `--choice N` option taken in choices, `--secrets` also visits optional triggers and chests, `--seed N` repeatable,
+`--fps N`, `--json` one line with time, damage and potions per beat), `tools/dev-gauntlet.mjs` (every boss and enemy type against
+every class: balance table and rule checks), `tools/dev-core-flow.mjs [--mobile]` (whole flow through the real UI and input devices), `tools/dev-core-saves.mjs`
+(old and damaged saves), `tools/dev-core-camera.mjs` (camera in every chapter), `tools/dev-core-audio.mjs` (loudness, clicks),
+`tools/dev-ui.mjs [scenes|all] [sizes|all] [--notch] [--lefty]` (every screen at phone sizes with a layout audit),
+`tools/dev-ui-test.mjs`, `tools/dev-story.mjs` (beats against mocks), `tools/shot.mjs`
+(screenshots; `--enemies wicht:3,schrat:1` or `--boss varga` stages a fight), `tools/perf.mjs` (update/render time, draw calls, triangles, lights, DOM writes against the §2 budget),
 `tools/validate.mjs` (chapter data).
 
 Headless Chromium in this environment renders WebGL through SwiftShader (slow): use small viewports (≤ 960×540) and

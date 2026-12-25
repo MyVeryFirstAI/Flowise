@@ -53,7 +53,7 @@ const MAJ = [0, 3, 0, 4, 5, 3, 4, 0];   // I IV I V vi IV V I — shared by the 
 /**
  * Track definitions. bpm counts beats of `spb` steps; `bar` = steps per bar. Chords: degree | [degree, bars, quality].
  * Layer kinds: chord (sustained), stab (rhythmic chord), arp (chord-tone pattern), mel (motif melody), drum.
- * Layers with `combat:true` only sound with setIntensity > 0.
+ * Layers with `combat:true` only sound with setIntensity > 0; `combatLevel` scales the automatic ones on sparse tracks.
  */
 export const TRACKS = {
   title: {
@@ -93,7 +93,7 @@ export const TRACKS = {
     ],
   },
   marsh: {
-    bpm: 44, spb: 2, bar: 8, root: 48, scale: 'phrygian', bright: 1500, rev: 0.5, gain: 1.05,
+    bpm: 44, spb: 2, bar: 8, root: 48, scale: 'phrygian', bright: 1500, rev: 0.5, gain: 1.16,
     sections: [{ prog: [[0, 2], [1, 2], [0, 2], [6, 2]] }],
     layers: [
       { kind: 'chord', inst: 'murk', oct: -1, tones: [0, 4], pedal: true, vol: 0.22 },
@@ -158,7 +158,7 @@ export const TRACKS = {
     ],
   },
   waste: {
-    bpm: 42, spb: 2, bar: 8, root: 46, scale: 'phrygian', bright: 2000, rev: 0.6, gain: 0.9,
+    bpm: 42, spb: 2, bar: 8, root: 46, scale: 'phrygian', bright: 2000, rev: 0.6, gain: 0.96, combatLevel: 0.85,
     sections: [{ prog: [[0, 3], [1, 1], [0, 3], [5, 1]] }],
     layers: [
       { kind: 'chord', inst: 'drone', oct: -1, tones: [0, 4], pedal: true, vol: 0.19 },
@@ -267,10 +267,10 @@ const COMBAT_OST = { 6: [0, 0, 1, 0, 2, 1], 8: [0, 0, 1, 0, 0, 2, 1, 0], 16: [0,
 /** Tracks without authored combat layers get a driving drum + low string ostinato, double-time on slow pieces. */
 function withCombatLayers(def) {
   if (def.layers.some((l) => l.combat)) return def.layers;
-  const sub = def.bpm * def.spb < 150 ? 2 : 1;
+  const sub = def.bpm * def.spb < 150 ? 2 : 1, level = def.combatLevel ?? 1;
   return [...def.layers,
-    { kind: 'drum', combat: true, sub, pat: COMBAT_DRUMS[def.bar * sub] || COMBAT_DRUMS[def.bar], vol: 0.5 },
-    { kind: 'arp', combat: true, sub, inst: 'ost', every: 1, pat: COMBAT_OST[def.bar * sub] || COMBAT_OST[def.bar], oct: -1, vol: 0.45 }];
+    { kind: 'drum', combat: true, sub, pat: COMBAT_DRUMS[def.bar * sub] || COMBAT_DRUMS[def.bar], vol: 0.5 * level },
+    { kind: 'arp', combat: true, sub, inst: 'ost', every: 1, pat: COMBAT_OST[def.bar * sub] || COMBAT_OST[def.bar], oct: -1, vol: 0.45 * level }];
 }
 
 function parseChord(c) {

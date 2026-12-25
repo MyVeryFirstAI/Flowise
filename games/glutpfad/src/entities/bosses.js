@@ -32,6 +32,7 @@ import { difficultyOf } from './enemyTypes.js';
 const MAX_PATCHES = 20;           // pools + shock rings drawn by one instanced mesh
 const MAX_ZONES = 14, MAX_RINGS = 6, MAX_BEAMS = 4, MAX_STRIKES = 24;
 const ZONE_TICK = 0.5, ZONE_ARM = 0.6, ZONE_FADE = 0.8;
+const DEBUT_WEIGHT = 12;           // how much more likely a pattern is while the fight has not shown it yet
 const PHASE_TIME = 1.9;
 const ANNOUNCE_DELAY = 0.4, HINT_DELAY = 7;
 
@@ -145,6 +146,45 @@ export function hazardAt(x, z, pad = 0) {
   return null;
 }
 
+const beamHint = { d: 0, nx: 0, nz: 0 };
+
+/**
+ * The nearest live beam that covers a point.
+ * @param {number} x @param {number} z @param {number} [pad=0] extra margin in metres
+ * @returns {{d:number, nx:number, nz:number}|null} distance to the beam's axis and the unit direction away from it (shared object)
+ */
+export function beamAt(x, z, pad = 0) {
+  let best = null;
+  for (const h of liveHazards) {
+    for (let i = 0; i < h.beams.length; i++) {
+      const b = h.beams[i];
+      if (!b?.on || !b.harmful) continue;
+      const { position, rotation, scale } = b.mesh, fx = Math.sin(rotation.y), fz = Math.cos(rotation.y);
+      const dx = x - position.x, dz = z - position.z, along = dx * fx + dz * fz;
+      if (along < 0 || along > scale.z + pad) continue;
+      const side = dx * fz - dz * fx, d = Math.abs(side);
+      if (d > scale.x * 0.5 + pad || (best && d >= best.d)) continue;
+      const sgn = side >= 0 ? 1 : -1;
+      best = beamHint;
+      best.d = d; best.nx = fz * sgn; best.nz = -fx * sgn;
+    }
+  }
+  return best;
+}
+
+/** Seconds until the next shock ring sweeps over a point (Infinity when none is on its way). */
+export function ringEta(x, z) {
+  let eta = Infinity;
+  for (const h of liveHazards) {
+    for (let i = 0; i < h.rings.length; i++) {
+      const rg = h.rings[i];
+      const gap = rg.active ? Math.hypot(x - rg.x, z - rg.z) - rg.r : -1;
+      if (gap >= 0 && rg.r + gap < rg.r1) eta = Math.min(eta, gap / rg.speed);
+    }
+  }
+  return eta;
+}
+
 /** Everything a boss leaves in its arena: pools, shock rings, beams and delayed strikes. One instance per boss. */
 class Hazards {
   /** @param {object} owner the boss */
@@ -243,15 +283,15 @@ class Hazards {
     mesh.name = 'boss-beam'; mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 3;
     mesh.rotation.order = 'YXZ';
     scene.add(mesh);
-    b = this.beams[i] = { mesh, on: false, alpha: 0 };
+    b = this.beams[i] = { mesh, on: false, harmful: true, alpha: 0 };
     return b;
   }
 
-  /** Place beam `i` from (x, y, z) along `yaw`, tilted down by `pitch`. */
-  setBeam(i, x, y, z, yaw, length, width, color, pitch = 0) {
+  /** Place beam `i` from (x, y, z) along `yaw`, tilted down by `pitch`; `harmful` false = a mere thread. */
+  setBeam(i, x, y, z, yaw, length, width, color, pitch = 0, harmful = true) {
     const b = this._beam(i);
     if (!b) return;
-    b.on = true;
+    b.on = true; b.harmful = harmful;
     b.mesh.visible = true;
     b.mesh.position.set(x, y, z);
     b.mesh.rotation.set(pitch, yaw, 0);
@@ -780,7 +820,7 @@ ATTACK_KINDS.reel = (def) => {
     e.faceTowards(t.pos.x, t.pos.z, dt, 8);
     if (d > e.radius + t.radius + 1.5 && t.iframes <= 0) t.moveBy((dx / d) * force * dt, (dz / d) * force * dt);
     const drop = e.pos.y + e.height * 0.55 - (t.pos.y + t.height * 0.6);
-    e.hazards?.setBeam(0, e.pos.x, e.pos.y + e.height * 0.55, e.pos.z, Math.atan2(-dx, -dz), Math.hypot(d, drop), 0.35, color, Math.atan2(drop, d));
+    e.hazards?.setBeam(0, e.pos.x, e.pos.y + e.height * 0.55, e.pos.z, Math.atan2(-dx, -dz), Math.hypot(d, drop), 0.35, color, Math.atan2(drop, d), false);
     a.acc += dt;
     if (a.acc < gap) return;
     a.acc -= gap;
@@ -982,6 +1022,8 @@ export class Boss extends Enemy {
     this._fightT = 0; this._announced = false; this._selfAnnounced = false; this._hinted = !def.hint; this._taunted = false;
     this._envChanged = false;
     this._off = G.events.on('boss:start', (e) => { if (e?.actor === this) this._announced = true; });
+    /** Ids of the patterns used so far. */
+    this.shown = new Set();
     this._usePhase(def.phases[0]);
     this.applyTaken();
   }
@@ -1111,10 +1153,28 @@ export class Boss extends Enemy {
     return true;
   }
 
+  /**
+   * Patterns the fight has not shown yet come first (those with a scheduled debut, `first`, above all), so every fight
+   * presents its whole repertoire.
+   */
+  weightOf(def, i) { return super.weightOf(def, i) * (this.shown.has(def.id) ? 1 : def.first === undefined ? DEBUT_WEIGHT : 100); }
+
   startAct(def, target, index) {
     if (!def) return false;
     if (def.aim === 'milo') target = miloVictim() ?? target;
-    return super.startAct(def, target, index);
+    if (!super.startAct(def, target, index)) return false;
+    this.shown.add(def.id);
+    return true;
+  }
+
+  /** A pattern cut short (stagger, phase change) before it took effect does not count: the boss soon tries it again. */
+  endAct(interrupted) {
+    const a = this.act, def = a?.def, cut = interrupted && a && a.t < a.tl.dur - (def.recover ?? 1);
+    super.endAct(interrupted);
+    if (!cut) return;
+    this.shown.delete(def.id);
+    const i = this.attacks.indexOf(def);
+    if (i >= 0) this.cd[i] = Math.min(this.cd[i], 2);
   }
 
   /** After a pattern: stay low after a dive, fill the meter, land when tired. */
@@ -1245,20 +1305,20 @@ const SPORE_POOL = { type: 'spore', r: 2.9, dur: 9, dps: 0.4 };
 const DUSK_POOL = { type: 'dusk', r: 3.2, dur: 16, dps: 0.6 };
 
 // Patterns that several phases of one boss share.
-const HK_HIEB = { id: 'keulenhieb', kind: 'melee', range: 2.3, reach: 3.1, arc: 1.9, windup: 0.8, gap: 0.75, recover: 1.1, cooldown: 1.5, step: 1.2,
+const HK_HIEB = { id: 'keulenhieb', kind: 'melee', range: 2.3, reach: 3.1, arc: 1.9, windup: 0.9, gap: 0.75, recover: 1.1, cooldown: 1.5, step: 1.2,
   hits: [{ clip: 'attack1', damage: 1.1, heavy: true, stagger: 16, knockback: 3 }, { clip: 'sweep', damage: 0.9, arc: 2.6, knockback: 4 }] };
 const HK_BRECHER = { id: 'knochenbrecher', kind: 'slam', range: 3.6, offset: 2.2, r: 2.9, windup: 1.15, recover: 1.5, damage: 1.7, heavy: true,
   stagger: 30, knockback: 6, clip: 'slam', cooldown: 4, weight: 1.2 };
-const HK_LAUF = { id: 'sturmlauf', kind: 'charge', range: 15, minRange: 6, dash: 15, speed: 13, width: 2.1, windup: 1.0, recover: 1.3, damage: 1.5,
+const HK_LAUF = { id: 'sturmlauf', kind: 'charge', range: 15, weight: 0.45, dash: 15, speed: 13, width: 2.1, windup: 1.0, recover: 1.3, damage: 1.5,
   heavy: true, knockback: 8, stagger: 26, runClip: 'charge', stumble: 1.8, cooldown: 12 };
 const HK_RUND = { id: 'rundschlag', kind: 'slam', range: 3, shape: 'cone', arc: 3.4, r: 4.2, windup: 1.0, recover: 1.3, damage: 1.2, knockback: 7,
   stagger: 22, clip: 'sweep', cooldown: 6, fx: 'dust' };
 
-const GZ_BISS = { id: 'biss', kind: 'melee', range: 1.7, reach: 2.7, arc: 1.5, windup: 0.45, recover: 0.8, damage: 1, stagger: 10, clip: 'bite',
+const GZ_BISS = { id: 'biss', kind: 'melee', range: 1.7, reach: 2.7, arc: 1.5, windup: 0.5, recover: 0.8, damage: 1, stagger: 10, clip: 'bite',
   status: BLEED, cooldown: 1.2, step: 1.4 };
-const GZ_DOPPEL = { id: 'doppelbiss', kind: 'melee', range: 2, reach: 2.8, arc: 1.7, windup: 0.5, gap: 0.42, recover: 1, cooldown: 3.5, step: 1.5,
+const GZ_DOPPEL = { id: 'doppelbiss', kind: 'melee', range: 2, reach: 2.8, arc: 1.7, windup: 0.5, gap: 0.46, recover: 1, cooldown: 3.5, step: 1.5,
   hits: [{ clip: 'swipe', damage: 0.8 }, { clip: 'bite', damage: 1.2, status: BLEED, stagger: 16 }] };
-const GZ_SPRUNG = { id: 'sprung', kind: 'lunge', range: 10, minRange: 3.5, dash: 11, speed: 17, width: 1.9, windup: 0.75, recover: 1.1, damage: 1.5,
+const GZ_SPRUNG = { id: 'sprung', kind: 'lunge', range: 10, minRange: 3.5, dash: 11, speed: 17, width: 1.9, windup: 0.9, recover: 1.1, damage: 1.5,
   heavy: true, knockback: 6, stagger: 22, cooldown: 4.5, weight: 1.4 };
 
 const MM_HIEB = { id: 'wurzelhieb', kind: 'melee', range: 3, reach: 4.2, arc: 2.5, windup: 0.9, recover: 1.2, damage: 1.2, heavy: true, knockback: 6,
@@ -1270,7 +1330,7 @@ const MM_SPOREN = { id: 'sporenwolke', kind: 'zone', range: 18, zone: SPORE_POOL
 const MM_TAUCHEN = { id: 'abtauchen', kind: 'blink', windup: 0.9, mode: 'away', dist: 6.5, trigger: 99, recover: 0.9, fx: 'splash', sfx: 'step_water',
   rehome: true };
 
-const VG_TANZ = { id: 'klingentanz', kind: 'melee', range: 2, reach: 2.6, arc: 1.7, windup: 0.42, gap: 0.36, recover: 0.9, cooldown: 2, step: 1.3,
+const VG_TANZ = { id: 'klingentanz', kind: 'melee', range: 2, reach: 2.6, arc: 1.7, windup: 0.5, gap: 0.46, recover: 0.9, cooldown: 2, step: 1.3,
   hits: [{ clip: 'attack1', damage: 0.8 }, { clip: 'twin', damage: 0.8 }, { clip: 'thrust', damage: 1.2, arc: 1, reach: 3, stagger: 16 }] };
 const VG_FINTE = { id: 'finte', kind: 'melee', range: 2.4, reach: 2.9, arc: 1.4, recover: 1, cooldown: 5, vsBlock: 2.5, step: 1,
   hits: [{ clip: 'attack1', windup: 0.4, feint: true }, { clip: 'thrust', windup: 0.55, damage: 1.6, heavy: true, stagger: 24, knockback: 4 }] };
@@ -1278,7 +1338,7 @@ const VG_AUSFALL = { id: 'ausfall', kind: 'lunge', range: 9, minRange: 3.2, dash
   clip: 'thrust', hop: 0.1, stagger: 16, knockback: 3, cooldown: 4 };
 const VG_MESSER = { id: 'wurfmesser', kind: 'fan', range: 15, minRange: 5, projectile: 'bolt', speed: 24, count: 3, arc: 0.5, windup: 0.6,
   recover: 0.7, damage: 0.7, clip: 'throw', cooldown: 6 };
-const VG_RAUCH = { id: 'rauchbombe', kind: 'backstab', range: 14, minRange: 2, fade: 0.6, windup: 0.5, reach: 2.9, recover: 1.1, damage: 1.7,
+const VG_RAUCH = { id: 'rauchbombe', kind: 'backstab', range: 14, first: 4, fade: 0.6, windup: 0.5, reach: 2.9, recover: 1.1, damage: 1.7,
   clip: 'thrust', heavy: true, stagger: 24, cooldown: 9 };
 
 const SW_FAUST = { id: 'hammerfaust', kind: 'slam', range: 3.8, offset: 2.5, r: 3.1, windup: 1.2, recover: 1.5, damage: 1.7, heavy: true, stagger: 34,
@@ -1287,7 +1347,7 @@ const SW_HIEB = { id: 'schlackenhieb', kind: 'melee', range: 3, reach: 4.1, arc:
   stagger: 22, clip: 'sweep', cooldown: 2.5, step: 0.8, gain: 12 };
 const SW_ATEM = { id: 'glutatem', kind: 'slam', range: 7, minRange: 1.5, shape: 'cone', arc: 1.0, r: 8.5, windup: 1.3, recover: 1.5, damage: 1.4,
   dmgKind: 'fire', status: BURN, knockback: 2, stagger: 14, clip: 'breath', fx: 'fire', sfx: 'spell_fire', color: 0xff7a2a, cooldown: 8, gain: 28 };
-const SW_WALZE = { id: 'walze', kind: 'charge', range: 16, minRange: 6, dash: 17, speed: 11.5, width: 2.6, windup: 1.1, recover: 1.4, damage: 1.6,
+const SW_WALZE = { id: 'walze', kind: 'charge', range: 16, weight: 0.45, dash: 17, speed: 11.5, width: 2.6, windup: 1.1, recover: 1.4, damage: 1.6,
   heavy: true, knockback: 8, stagger: 30, runClip: 'charge', stumble: 2, cooldown: 9, gain: 20 };
 const SW_HITZE = { id: 'ueberhitzt', kind: 'expose', dur: 5.5, mul: 2.8, fx: 'smoke', glow: 3.2 };
 
@@ -1295,16 +1355,16 @@ const KW_STURZ = { id: 'sturzflug', kind: 'dive', when: 'air', range: 17, minRan
   damage: 1.5, heavy: true, knockback: 6, stagger: 22, cooldown: 4, low: 2.4, gain: 24, weight: 1.5 };
 const KW_FEDERN = { id: 'federfaecher', kind: 'fan', when: 'air', range: 19, minRange: 4, projectile: 'thorn', speed: 20, count: 5, arc: 0.9,
   windup: 0.8, recover: 0.8, damage: 0.7, clip: 'gust', sfx: 'wind_gust', cooldown: 5, gain: 16 };
-const KW_BOE = { id: 'sturmboe', kind: 'gust', range: 5, r: 9, force: 10, damage: 0.5, windup: 0.8, recover: 0.8, clip: 'gust', cooldown: 8,
+const KW_BOE = { id: 'sturmboe', kind: 'gust', range: 5, r: 9, force: 10, damage: 0.5, windup: 0.95, recover: 0.8, clip: 'gust', cooldown: 8,
   gain: 12, fx: 'feathers' };
-const KW_KRALLEN = { id: 'krallenhieb', kind: 'melee', when: 'ground', range: 2.2, reach: 3.1, arc: 2, windup: 0.5, gap: 0.42, recover: 0.9,
+const KW_KRALLEN = { id: 'krallenhieb', kind: 'melee', when: 'ground', range: 2.2, reach: 3.1, arc: 2, windup: 0.5, gap: 0.46, recover: 0.9,
   cooldown: 1.6, step: 1.2, hits: [{ clip: 'talon', damage: 0.9, status: BLEED }, { clip: 'talon', damage: 1.1, stagger: 14 }] };
 const KW_KREISCHEN = { id: 'kreischen', kind: 'slam', when: 'ground', range: 4.5, r: 5.5, windup: 0.9, recover: 1.1, damage: 1, status: WEAK,
   knockback: 7, stagger: 20, clip: 'screech', sfx: 'harpy_cry', fx: 'feathers', ringColor: 0xcfe2ff, cooldown: 6 };
 
-const AV_KOLBEN = { id: 'streitkolben', kind: 'melee', range: 2.6, reach: 3.3, arc: 2, windup: 0.75, gap: 0.7, recover: 1.1, cooldown: 1.8, step: 1.1,
+const AV_KOLBEN = { id: 'streitkolben', kind: 'melee', range: 2.6, reach: 3.3, arc: 2, windup: 0.9, gap: 0.7, recover: 1.1, cooldown: 1.8, step: 1.1,
   hits: [{ clip: 'attack1', damage: 1.2, heavy: true, stagger: 18 }, { clip: 'sweep', damage: 1, arc: 2.8, knockback: 5 }] };
-const AV_STOSS = { id: 'vogtstoss', kind: 'melee', range: 3.6, minRange: 1.2, reach: 4.3, arc: 0.8, windup: 0.7, recover: 1.1, damage: 1.4, heavy: true,
+const AV_STOSS = { id: 'vogtstoss', kind: 'melee', range: 3.6, minRange: 1.2, reach: 4.3, arc: 0.8, windup: 0.9, recover: 1.1, damage: 1.4, heavy: true,
   stagger: 22, knockback: 5, clip: 'thrust', cooldown: 4, step: 1.6 };
 const AV_WELLE = { id: 'aschewelle', kind: 'rings', range: 13, count: 1, r0: 2.5, r1: 15, speed: 8.5, width: 1.4, windup: 1.1, recover: 1.3,
   damage: 1.2, dmgKind: 'fire', knockback: 5, stagger: 18, clip: 'slam', color: 0xd8b49a, fx: 'ash_puff', cooldown: 7, weight: 1.2 };
@@ -1316,7 +1376,7 @@ const NW_LANZEN = { id: 'schattenlanzen', kind: 'volley', range: 19, minRange: 3
 const NW_STRAHL = { id: 'webstrahl', kind: 'beam', range: 16, minRange: 2, count: 1, sweep: 1.4, dur: 2.2, length: 17, width: 0.9, windup: 1.0,
   recover: 1.2, damage: 0.42, status: WEAK, clip: 'web', mark: 'start', cooldown: 9 };
 const NW_SCHLEIER = { id: 'schleier', kind: 'blink', windup: 0.35, mode: 'away', dist: 11, trigger: 4.2, recover: 0.3, range: 4.2, cooldown: 6 };
-const NW_FESSEL = { id: 'fadenfessel', kind: 'reel', aim: 'milo', range: 40, windup: 1.1, dur: 5, force: 2.2, breakDamage: 0.035, damage: 0.45,
+const NW_FESSEL = { id: 'fadenfessel', kind: 'reel', aim: 'milo', range: 40, windup: 1.1, dur: 5, force: 2.8, breakDamage: 0.035, damage: 0.32,
   recover: 1.2, clip: 'cast', cooldown: 20, first: 9, say: 'Komm, kleines Licht. In mein Netz.' };
 
 const FK_FAUST = { id: 'eisfaust', kind: 'slam', range: 4, offset: 2.7, r: 3.3, windup: 1.25, recover: 1.6, damage: 1.8, heavy: true, stagger: 36,
@@ -1328,7 +1388,7 @@ const FK_STAMPFER = { id: 'stampfer', kind: 'rings', range: 11, count: 1, r0: 3,
 const FK_STACHEL = { id: 'eisstachel', kind: 'lines', range: 17, minRange: 3, count: 3, fan: 0.6, length: 16, width: 1.6, windup: 1.1, recover: 1.3,
   damage: 1.4, dmgKind: 'frost', status: CHILL, clip: 'slam', fx: 'frost', sfx: 'spell_frost', color: 0x9fd4ff, cooldown: 6, weight: 1.2 };
 
-const VH_FOLGE = { id: 'klingenfolge', kind: 'melee', range: 2.2, reach: 2.9, arc: 1.8, windup: 0.45, gap: 0.4, recover: 0.9, cooldown: 2, step: 1.3,
+const VH_FOLGE = { id: 'klingenfolge', kind: 'melee', range: 2.2, reach: 2.9, arc: 1.8, windup: 0.5, gap: 0.46, recover: 0.9, cooldown: 2, step: 1.3,
   hits: [{ clip: 'attack1', damage: 0.9 }, { clip: 'attack2', damage: 0.9 }, { clip: 'thrust', damage: 1.3, arc: 1, reach: 3.3, stagger: 18, dmgKind: 'shadow' }] };
 const VH_FINTE = { id: 'truglicht', kind: 'melee', range: 2.6, reach: 3, arc: 1.5, recover: 1, cooldown: 6, vsBlock: 2.5, step: 1,
   hits: [{ clip: 'attack1', windup: 0.4, feint: true }, { clip: 'attack2', windup: 0.35, feint: true },
@@ -1356,7 +1416,7 @@ const VH_TEICHE = { id: 'daemmerteiche', kind: 'zone', range: 22, zone: DUSK_POO
 export const BOSSES = {
   haeuptling: {
     id: 'haeuptling', typeId: 'haeuptling', name: 'Knochenknacker', title: 'Häuptling der Fahlwichte', model: 'haeuptling', ai: 'boss', boss: true, fahl: true,
-    hp: 1200, atk: 10, def: 3, speed: 3.1, radius: 0.55, height: 2.0, poise: 80, xp: 120, gold: 60, loot: ['weapon_t1', 'armor_t1'],
+    hp: 3300, atk: 9.5, def: 3, speed: 3.1, poise: 80, xp: 120, gold: 60, loot: ['weapon_t1', 'armor_t1'],
     arena: 22, move: 'chase', rest: 0.8, voice: 'brute_roar', deathFx: 'shadow', music: 'boss',
     intro: [{ who: 'haeuptling', text: 'Knochenknacker knackt euch! Knack, knack!' }],
     hint: 'Wenn er ausholt, weg da! Danach ist er langsam!',
@@ -1370,7 +1430,7 @@ export const BOSSES = {
       { hpBelow: 0.5, name: 'Blutrausch', speed: 1.2, rest: 0.55, enter: { say: 'Knochenknacker zerbricht euch ALLE!', glow: 1.6 }, patterns: [
         HK_HIEB, HK_BRECHER, HK_RUND,
         { id: 'schaedelsprung', kind: 'leap', range: 13, r: 3.5, dash: 12, windup: 0.9, air: 0.6, recover: 1.6, damage: 1.8, heavy: true,
-          stagger: 34, knockback: 7, cooldown: 8, weight: 1.4 },
+          stagger: 34, knockback: 7, cooldown: 8, first: 3, weight: 1.4 },
         { ...HK_LAUF, cooldown: 8 },
         { id: 'wichtruf', kind: 'summon', range: 30, types: ['wicht', 'wicht_speer'], count: 3, max: 4, windup: 1.1, recover: 0.9, clip: 'summon',
           sfx: 'brute_roar', cooldown: 18, first: 3 },
@@ -1380,7 +1440,7 @@ export const BOSSES = {
 
   grauzahn: {
     id: 'grauzahn', typeId: 'grauzahn', name: 'Grauzahn', title: 'Der Rudelvater', model: 'grauzahn', ai: 'boss', boss: true, fahl: true,
-    hp: 1450, atk: 10.5, def: 2, speed: 6.6, radius: 0.95, height: 2.25, poise: 70, xp: 150, gold: 70, loot: ['claw_alpha'],
+    hp: 4300, atk: 7.6, def: 2, speed: 6.6, poise: 70, xp: 150, gold: 70, loot: ['claw_alpha'],
     arena: 24, move: 'circle', pref: 5, rest: 0.75, voice: 'wolf_growl', deathFx: 'shadow', music: 'boss',
     intro: [{ who: 'milo', text: 'Das ist kein Wolf mehr. Das ist ein Albtraum mit Fell.' }],
     hint: 'Er springt immer in gerader Linie – weich zur Seite aus!',
@@ -1392,7 +1452,7 @@ export const BOSSES = {
       ] },
       { hpBelow: 0.6, name: 'Die Jagd', stalk: 0.3, rest: 0.65, enter: { say: null, clip: 'howl' }, patterns: [
         GZ_BISS, GZ_DOPPEL,
-        { ...GZ_SPRUNG, id: 'doppelsprung', then: { ...GZ_SPRUNG, id: 'nachsprung', windup: 0.55 }, cooldown: 6 },
+        { ...GZ_SPRUNG, id: 'doppelsprung', minRange: 1.5, first: 5, then: { ...GZ_SPRUNG, id: 'nachsprung', windup: 0.9 }, cooldown: 6 },
         { id: 'hinterhalt', kind: 'backstab', range: 16, minRange: 3, fade: 0.7, windup: 0.6, reach: 3, recover: 1.2, damage: 1.6, clip: 'bite',
           heavy: true, status: BLEED, stagger: 24, cooldown: 8, weight: 1.5 },
         { id: 'geheul', kind: 'summon', range: 30, type: 'fahlwolf', count: 2, max: 2, windup: 1.2, recover: 0.8, clip: 'howl', sfx: 'howl',
@@ -1400,12 +1460,12 @@ export const BOSSES = {
       ] },
       { hpBelow: 0.28, name: 'Blutmond', atk: 1.2, speed: 1.15, rest: 0.55, enter: { clip: 'howl', glow: 2 }, patterns: [
         GZ_BISS,
-        { id: 'zerfleischen', kind: 'melee', range: 2, reach: 2.8, arc: 1.7, windup: 0.42, gap: 0.34, recover: 1.1, cooldown: 3, step: 1.5,
+        { id: 'zerfleischen', kind: 'melee', range: 2, reach: 2.8, arc: 1.7, windup: 0.5, gap: 0.46, recover: 1.1, cooldown: 3, step: 1.5,
           hits: [{ clip: 'swipe', damage: 0.8 }, { clip: 'bite', damage: 0.9 }, { clip: 'swipe', damage: 0.8 }, { clip: 'bite', damage: 1.3, status: BLEED, stagger: 18 }] },
         { ...GZ_SPRUNG, cooldown: 3.5 },
-        { id: 'raserei', kind: 'charge', range: 15, minRange: 5, dash: 15, speed: 16, width: 2.2, windup: 0.8, recover: 1.2, damage: 1.5, heavy: true,
+        { id: 'raserei', kind: 'charge', range: 15, weight: 0.45, dash: 15, speed: 16, width: 2.2, windup: 0.95, recover: 1.2, damage: 1.5, heavy: true,
           knockback: 8, stagger: 24, runClip: 'charge', windClip: 'roar', stumble: 1.6, cooldown: 7 },
-        { id: 'hinterhalt', kind: 'backstab', range: 16, minRange: 3, fade: 0.6, windup: 0.55, reach: 3, recover: 1.1, damage: 1.6, clip: 'bite',
+        { id: 'hinterhalt', kind: 'backstab', range: 16, minRange: 3, fade: 0.6, windup: 0.6, reach: 3, recover: 1.1, damage: 1.6, clip: 'bite',
           heavy: true, status: BLEED, stagger: 24, cooldown: 9 },
       ] },
     ],
@@ -1413,9 +1473,9 @@ export const BOSSES = {
 
   moormutter: {
     id: 'moormutter', typeId: 'moormutter', name: 'Die Moormutter', title: 'Das Herz der Moorwacht', model: 'moormutter', ai: 'boss', boss: true,
-    hp: 1300, atk: 12.5, def: 6, speed: 1.7, radius: 1.0, height: 3.4, poise: 150, xp: 190, gold: 80, loot: ['weapon_t2', 'armor_t1'],
+    hp: 4600, atk: 10.2, def: 6, speed: 1.7, poise: 150, xp: 190, gold: 80, loot: ['weapon_t2', 'armor_t1'],
     arena: 22, move: 'anchor', roam: 3, pref: [0, 11], rest: 0.9, voice: 'brute_roar', deathFx: 'magic_nature', music: 'boss',
-    resist: { fire: 1.4, nature: 0.5 }, statusImmune: ['root'], knockResist: 0.95, resurface: MM_TAUCHEN,
+    resist: { fire: 1.4, nature: 0.5 }, statusImmune: { root: true }, knockResist: 0.95, resurface: MM_TAUCHEN,
     intro: [{ who: 'moormutter', text: 'Alles kehrt heim ins Moor. Auch ihr.' }],
     hint: 'Raus aus den Sporen! Und wenn sie zieht – lauf dagegen an!',
     phases: [
@@ -1426,8 +1486,8 @@ export const BOSSES = {
       ] },
       { hpBelow: 0.6, name: 'Der Sog', rest: 0.75, enter: { say: 'Kommt näher. Das Moor ist hungrig.' }, patterns: [
         MM_HIEB, MM_PEITSCHE, MM_SPOREN,
-        { id: 'sog', kind: 'gust', mode: 'pull', range: 14, minRange: 3.5, r: 14, force: 5.6, dur: 2.6, windup: 0.9, recover: 0.2, clip: 'summon',
-          fx: 'leaves', cooldown: 13, weight: 1.6,
+        { id: 'sog', kind: 'gust', mode: 'pull', range: 14, r: 14, force: 5.6, dur: 2.6, windup: 0.95, recover: 0.2, clip: 'summon',
+          fx: 'leaves', cooldown: 13, first: 3, weight: 1.6,
           then: { id: 'umschlingen', kind: 'slam', r: 5, windup: 0.9, recover: 1.6, damage: 1.9, dmgKind: 'nature', heavy: true, stagger: 34,
             knockback: 8, clip: 'slam', fx: 'splash', ringColor: 0x9fd24a } },
         { id: 'irrlichter', kind: 'summon', range: 30, type: 'irrlicht', count: 2, max: 3, windup: 1.1, recover: 0.8, clip: 'summon',
@@ -1439,9 +1499,9 @@ export const BOSSES = {
         { id: 'wurzelstern', kind: 'lines', range: 12, count: 7, fan: TAU, length: 13, width: 1.5, waves: 2, waveGap: 1.0, windup: 1.2, recover: 1.4,
           damage: 1.4, dmgKind: 'nature', status: SNARE, clip: 'roots', fx: 'magic_nature', color: 0x9fd24a, cooldown: 9 },
         { ...MM_SPOREN, count: 3, cooldown: 8 },
-        { id: 'sog', kind: 'gust', mode: 'pull', range: 14, minRange: 3.5, r: 14, force: 6.2, dur: 2.6, windup: 0.8, recover: 0.2, clip: 'summon',
-          fx: 'leaves', cooldown: 12, weight: 1.4,
-          then: { id: 'umschlingen', kind: 'slam', r: 5, windup: 0.8, recover: 1.5, damage: 1.9, dmgKind: 'nature', heavy: true, stagger: 34,
+        { id: 'sog', kind: 'gust', mode: 'pull', range: 14, r: 14, force: 6.2, dur: 2.6, windup: 0.95, recover: 0.2, clip: 'summon',
+          fx: 'leaves', cooldown: 12, first: 3, weight: 1.4,
+          then: { id: 'umschlingen', kind: 'slam', r: 5, windup: 0.9, recover: 1.5, damage: 1.9, dmgKind: 'nature', heavy: true, stagger: 34,
             knockback: 8, clip: 'slam', fx: 'splash', ringColor: 0x9fd24a } },
         { id: 'moorbrut', kind: 'summon', range: 30, types: ['moorkriecher', 'irrlicht'], count: 2, max: 3, windup: 1.1, recover: 0.8, clip: 'summon',
           sfx: 'spell_nature', cooldown: 20, first: 6 },
@@ -1451,7 +1511,7 @@ export const BOSSES = {
 
   varga: {
     id: 'varga', typeId: 'varga', name: 'Hauptmann Varga Rotdorn', title: 'Herrin der Rotdorn-Bande', model: 'varga', ai: 'boss', boss: true,
-    hp: 1800, atk: 12, def: 6, speed: 5.3, radius: 0.34, height: 1.96, poise: 75, xp: 230, gold: 110, loot: ['band_blood'],
+    hp: 6700, atk: 7.2, def: 6, speed: 5.3, poise: 75, xp: 230, gold: 110, loot: ['band_blood'],
     arena: 22, move: 'duel', rest: 0.9, voice: null, deathFx: 'dust', music: 'boss',
     guard: { power: 0.75, arc: 2.4, stamina: 60, cost: 0.9 },
     intro: [{ who: 'varga', text: 'Schöne Laterne. Die nehm ich mir – und eure Köpfe dazu.' }],
@@ -1469,8 +1529,8 @@ export const BOSSES = {
           hits: [{ clip: 'attack1', damage: 0.8 }, { clip: 'twin', damage: 0.8 }, { clip: 'attack1', damage: 0.8 }, { clip: 'twin', damage: 0.8 },
             { clip: 'thrust', damage: 1.3, arc: 1, reach: 3, stagger: 18 }] },
         VG_FINTE, VG_AUSFALL,
-        { ...VG_RAUCH, cooldown: 7, then: { ...VG_AUSFALL, id: 'nachsetzen', windup: 0.5 } },
-        { id: 'todessprung', kind: 'leap', range: 12, minRange: 4, r: 3, dash: 11, windup: 0.7, air: 0.5, recover: 1.3, damage: 1.7, heavy: true,
+        { ...VG_RAUCH, cooldown: 7, then: { ...VG_AUSFALL, id: 'nachsetzen', windup: 0.6 } },
+        { id: 'todessprung', kind: 'leap', range: 12, minRange: 4, r: 3, dash: 11, windup: 0.9, air: 0.5, recover: 1.3, damage: 1.7, heavy: true,
           stagger: 28, knockback: 6, clip: 'leap', fx: 'dust', cooldown: 8 },
         { id: 'armbrustsalve', kind: 'barrage', range: 30, count: 8, gap: 0.32, r: 1.7, warn: 0.95, mode: 'track', visual: 'bolt', damage: 1,
           stagger: 12, knockback: 2, windup: 0.6, recover: 0.4, clip: 'roar', hitSfx: 'arrow_hit', fx: 'dust', cooldown: 12, first: 4 },
@@ -1480,9 +1540,9 @@ export const BOSSES = {
 
   schlackenwaechter: {
     id: 'schlackenwaechter', typeId: 'schlackenwaechter', name: 'Der Schlackenwächter', title: 'Hüter von Tiefenhall', model: 'schlackenwaechter', ai: 'boss', boss: true,
-    hp: 1050, atk: 13.5, def: 12, speed: 2.5, radius: 1.0, height: 3.4, poise: 220, xp: 270, gold: 120, loot: ['weapon_t3', 'armor_t2'],
+    hp: 3250, atk: 10.8, def: 12, speed: 2.5, poise: 220, xp: 270, gold: 120, loot: ['weapon_t3', 'armor_t2'],
     arena: 24, move: 'chase', rest: 0.9, voice: 'golem_stomp', hitSfx: 'hit_stone', deathFx: 'rock_debris', music: 'boss',
-    resist: { fire: 0.3, frost: 1.5 }, statusImmune: ['burn', 'bleed'], knockResist: 0.97,
+    resist: { fire: 0.3, frost: 1.5 }, statusImmune: { burn: true, bleed: true }, knockResist: 0.97,
     taken: 0.5, meter: { max: 100, act: SW_HITZE, glow: 1.6 },
     intro: [{ who: 'milo', text: 'Der Schlackenhaufen da … der hat sich gerade bewegt!' }],
     hint: 'Seine Schale ist zu hart! Aber er glüht immer heller – wenn er überhitzt, schlag zu!',
@@ -1501,7 +1561,7 @@ export const BOSSES = {
 
   kreischwind: {
     id: 'kreischwind', typeId: 'kreischwind', name: 'Kreischwind', title: 'Königin der Sturmharpyien', model: 'kreischwind', ai: 'boss', boss: true,
-    hp: 620, atk: 12, def: 3, speed: 6.6, radius: 0.8, height: 3.45, poise: 85, xp: 310, gold: 130, loot: ['weapon_t3', 'armor_t2'],
+    hp: 2850, atk: 10, def: 3, speed: 6.6, poise: 85, xp: 310, gold: 130, loot: ['weapon_t3', 'armor_t2'],
     arena: 26, pref: 7, rest: 1.0, voice: 'harpy_cry', deathFx: 'feathers', music: 'boss', hover: 4.6,
     flight: { low: 0.5, groundTime: 9, crash: { time: 7, stagger: 2.4, mul: 1.4 } }, meter: { max: 100 },
     intro: [{ who: 'milo', text: 'Da oben! Oh nein, die ist ja riesig!' }],
@@ -1509,18 +1569,18 @@ export const BOSSES = {
     phases: [
       { hpBelow: 1, name: 'Die Königin', patterns: [KW_STURZ, KW_FEDERN, KW_BOE, KW_KRALLEN, KW_KREISCHEN] },
       { hpBelow: 0.6, name: 'Sturmbrut', rest: 0.9, enter: { clip: 'screech', air: true }, patterns: [
-        { ...KW_STURZ, id: 'doppelsturz', then: { ...KW_STURZ, id: 'wendesturz', windup: 0.7 }, cooldown: 6 },
+        { ...KW_STURZ, id: 'doppelsturz', then: { ...KW_STURZ, id: 'wendesturz', windup: 0.9 }, cooldown: 6 },
         KW_FEDERN, KW_BOE, KW_KRALLEN, KW_KREISCHEN,
-        { id: 'sturmbrut', kind: 'summon', when: 'air', range: 40, type: 'harpyie', count: 2, max: 2, windup: 1.1, recover: 0.8, clip: 'screech',
+        { id: 'sturmbrut', kind: 'summon', range: 40, type: 'harpyie', count: 2, max: 2, windup: 1.1, recover: 0.8, clip: 'screech',
           sfx: 'harpy_cry', cooldown: 24, first: 2 },
         { id: 'federregen', kind: 'barrage', when: 'air', range: 30, count: 8, gap: 0.28, r: 1.8, warn: 1.1, mode: 'random', spread: 6, visual: 'thorn',
           damage: 0.9, status: BLEED, windup: 0.8, recover: 0.6, clip: 'storm', fx: 'feathers', hitSfx: 'arrow_hit', cooldown: 11, gain: 20 },
       ] },
       { hpBelow: 0.3, name: 'Orkan', rest: 0.7, atk: 1.15, enter: { clip: 'screech', air: true, glow: 1.6 }, patterns: [
-        { ...KW_STURZ, id: 'doppelsturz', then: { ...KW_STURZ, id: 'wendesturz', windup: 0.65 }, cooldown: 5 },
+        { ...KW_STURZ, id: 'doppelsturz', then: { ...KW_STURZ, id: 'wendesturz', windup: 0.9 }, cooldown: 5 },
         KW_FEDERN, KW_BOE, KW_KRALLEN, KW_KREISCHEN,
         { id: 'orkan', kind: 'gust', mode: 'pull', when: 'air', range: 15, r: 15, force: 5.6, dur: 2.6, windup: 0.9, recover: 0.2, clip: 'storm',
-          fx: 'feathers', color: 0xcfe2ff, cooldown: 13, gain: 26,
+          fx: 'feathers', color: 0xcfe2ff, cooldown: 13, first: 2, gain: 26,
           then: { id: 'federsturm', kind: 'barrage', count: 9, gap: 0.12, r: 2.1, warn: 1.0, mode: 'random', spread: 5.5, visual: 'thorn', damage: 0.9,
             status: BLEED, windup: 0.4, recover: 0.8, clip: 'screech', fx: 'feathers', hitSfx: 'arrow_hit' } },
         { id: 'federregen', kind: 'barrage', when: 'air', range: 30, count: 10, gap: 0.25, r: 1.8, warn: 1.0, mode: 'random', spread: 7, visual: 'thorn',
@@ -1531,9 +1591,9 @@ export const BOSSES = {
 
   aschenvogt: {
     id: 'aschenvogt', typeId: 'aschenvogt', name: 'Der Aschenvogt', title: 'Vogt von Aldenthal', model: 'aschenvogt', ai: 'boss', boss: true, fahl: true,
-    hp: 1600, atk: 12, def: 9, speed: 3.5, radius: 0.55, height: 2.7, poise: 150, xp: 360, gold: 150, loot: ['feather_ash'],
+    hp: 6300, atk: 9, def: 9, speed: 3.5, poise: 150, xp: 360, gold: 150, loot: ['feather_ash'],
     arena: 24, move: 'chase', rest: 0.85, voice: 'brute_roar', hitSfx: 'hit_metal', deathFx: 'ash_puff', music: 'boss',
-    resist: { fire: 0.5, light: 1.3 }, statusImmune: ['burn'], knockResist: 0.9,
+    resist: { fire: 0.5, light: 1.3 }, statusImmune: { burn: true }, knockResist: 0.9,
     intro: [{ who: 'aschenvogt', text: 'Aldenthal brannte, weil ich es befahl. Kniet in seiner Asche.' }],
     hint: 'Die Aschewellen – roll hindurch, nicht davor weg!',
     death: 'Endlich … erlischt … die Glut …',
@@ -1546,7 +1606,7 @@ export const BOSSES = {
       { hpBelow: 0.6, name: 'Asche zu Asche', rest: 0.75, enter: { say: 'Erhebt euch, meine Getreuen!', summon: { type: 'aschenritter', count: 1, radius: 5 } }, patterns: [
         AV_KOLBEN, AV_STOSS,
         { ...AV_WELLE, id: 'aschesturm', count: 3, gap: 0.95, cooldown: 9 },
-        { id: 'vogtsritt', kind: 'charge', range: 16, minRange: 6, dash: 16, speed: 13.5, width: 2.2, windup: 1.0, recover: 1.3, damage: 1.6,
+        { id: 'vogtsritt', kind: 'charge', range: 16, weight: 0.45, dash: 16, speed: 13.5, width: 2.2, windup: 1.0, recover: 1.3, damage: 1.6,
           heavy: true, knockback: 8, stagger: 28, runClip: 'charge', stumble: 1.8, cooldown: 10 },
         { id: 'glutasche', kind: 'zone', range: 14, zone: FIRE_POOL, count: 4, at: 'around', spread: 6, windup: 1.0, recover: 0.9, clip: 'summon',
           sfx: 'spell_fire', cooldown: 14 },
@@ -1558,7 +1618,7 @@ export const BOSSES = {
         { ...AV_WELLE, id: 'aschesturm', count: 4, gap: 0.8, cooldown: 8 },
         { id: 'richtspruch', kind: 'slam', range: 4.5, offset: 2.6, r: 3.6, windup: 1.1, recover: 1.5, damage: 2, heavy: true, stagger: 36, knockback: 7,
           clip: 'slam', zone: FIRE_POOL, wave: { r0: 2, r1: 11, speed: 9, damage: 1, dmgKind: 'fire', color: 0xd8b49a }, fx: 'ash_puff', cooldown: 6 },
-        { id: 'vogtsritt', kind: 'charge', range: 16, minRange: 6, dash: 16, speed: 14.5, width: 2.2, windup: 0.9, recover: 1.2, damage: 1.6,
+        { id: 'vogtsritt', kind: 'charge', range: 16, weight: 0.45, dash: 16, speed: 14.5, width: 2.2, windup: 0.9, recover: 1.2, damage: 1.6,
           heavy: true, knockback: 8, stagger: 28, runClip: 'charge', stumble: 1.8, cooldown: 8 },
         { id: 'glutasche', kind: 'zone', range: 14, zone: FIRE_POOL, count: 5, at: 'around', spread: 6.5, windup: 0.9, recover: 0.8, clip: 'summon',
           sfx: 'spell_fire', cooldown: 12 },
@@ -1568,9 +1628,9 @@ export const BOSSES = {
 
   nachtweberin: {
     id: 'nachtweberin', typeId: 'nachtweberin', name: 'Die Nachtweberin', title: 'Spinnerin der Dämmerfäden', model: 'nachtweberin', ai: 'boss', boss: true, fahl: true,
-    hp: 1500, atk: 12.5, def: 4, speed: 3.8, radius: 0.5, height: 3.25, poise: 85, xp: 410, gold: 160, loot: ['weapon_t4', 'armor_t3'],
+    hp: 7000, atk: 10.6, def: 4, speed: 3.8, poise: 85, xp: 410, gold: 160, loot: ['weapon_t4', 'armor_t3'],
     arena: 24, move: 'keepaway', pref: [7, 12], rest: 0.95, voice: 'ghost_wail', deathFx: 'shadow', music: 'boss',
-    resist: { shadow: 0.4, light: 1.5 }, miloBias: 2,
+    resist: { shadow: 0.4, light: 1.5 },
     intro: [{ who: 'nachtweberin', text: 'Ein Licht, so klein … Ich webe es in meine Nacht.' }],
     hint: 'Sie will die Laterne! Wenn ihre Fäden mich haben, schlag auf sie ein!',
     death: 'Der Faden … reißt …',
@@ -1582,10 +1642,10 @@ export const BOSSES = {
         { id: 'schattenteiche', kind: 'zone', range: 20, zone: SHADOW_POOL, count: 3, spread: 4.5, windup: 0.9, recover: 0.8, clip: 'cast',
           cooldown: 10 },
         { id: 'albtraum', kind: 'summon', range: 30, type: 'schattenalb', count: 1, max: 2, windup: 1.1, recover: 0.8, clip: 'summon', cooldown: 24,
-          first: 6 },
+          first: 3 },
       ] },
       { hpBelow: 0.3, name: 'Zerrissene Fäden', rest: 0.65, atk: 1.15, enter: { say: 'GEBT MIR DAS LICHT!', glow: 2 }, patterns: [
-        NW_STICH, NW_LANZEN, { ...NW_FESSEL, cooldown: 16, first: 5, force: 2.8 },
+        NW_STICH, NW_LANZEN, { ...NW_FESSEL, cooldown: 16, first: 5, force: 3.2 },
         { ...NW_SCHLEIER, cooldown: 5, then: { id: 'nachtfaecher', kind: 'fan', projectile: 'shadow', speed: 12, count: 5, arc: 1.1, windup: 0.6,
           recover: 0.8, damage: 0.8, clip: 'cast', sfx: 'spell_shadow', color: 0x8a4dff } },
         { ...NW_STRAHL, id: 'netz', count: 3, fan: TAU / 3, sweep: 2.4, dur: 3.4, cooldown: 12 },
@@ -1599,9 +1659,9 @@ export const BOSSES = {
 
   frostkoloss: {
     id: 'frostkoloss', typeId: 'frostkoloss', name: 'Der Frostkoloss', title: 'Wächter der Fahlen Öde', model: 'frostkoloss', ai: 'boss', boss: true,
-    hp: 1400, atk: 13, def: 11, speed: 2.4, radius: 1.0, height: 4.0, poise: 260, xp: 470, gold: 180, loot: ['weapon_t4', 'armor_t3'],
+    hp: 6300, atk: 13, def: 11, speed: 2.4, poise: 260, xp: 470, gold: 180, loot: ['weapon_t4', 'armor_t3'],
     arena: 26, move: 'chase', rest: 0.95, voice: 'golem_stomp', hitSfx: 'hit_stone', deathFx: 'frost', music: 'boss',
-    resist: { frost: 0.2, fire: 1.4 }, statusImmune: ['slow', 'frozen'], knockResist: 0.97,
+    resist: { frost: 0.2, fire: 1.4 }, statusImmune: { slow: true, frozen: true }, knockResist: 0.97,
     intro: [{ who: 'milo', text: 'Sag mir bitte, dass der Eisberg nicht gerade aufgestanden ist.' }],
     hint: 'Er ist langsam! Bleib hinter ihm – und raus aus dem Eis!',
     phases: [
@@ -1621,8 +1681,8 @@ export const BOSSES = {
         FK_FAUST, FK_SCHWUNG,
         { ...FK_STAMPFER, id: 'lawinentritt', count: 3, gap: 0.9, cooldown: 9 },
         { id: 'eisstern', kind: 'lines', range: 13, count: 8, fan: TAU, length: 14, width: 1.6, waves: 2, waveGap: 1.0, windup: 1.2, recover: 1.5,
-          damage: 1.4, dmgKind: 'frost', status: CHILL, clip: 'slam', fx: 'frost', sfx: 'spell_frost', color: 0x9fd4ff, cooldown: 10 },
-        { id: 'gletscherlauf', kind: 'charge', range: 17, minRange: 6, dash: 18, speed: 12.5, width: 2.8, windup: 1.1, recover: 1.4, damage: 1.7,
+          damage: 1.4, dmgKind: 'frost', status: CHILL, clip: 'slam', fx: 'frost', sfx: 'spell_frost', color: 0x9fd4ff, cooldown: 10, first: 3 },
+        { id: 'gletscherlauf', kind: 'charge', range: 17, weight: 0.45, dash: 18, speed: 12.5, width: 2.8, windup: 1.1, recover: 1.4, damage: 1.7,
           heavy: true, knockback: 9, stagger: 30, runClip: 'charge', stumble: 2, cooldown: 9 },
         { id: 'eisregen', kind: 'barrage', range: 30, count: 9, gap: 0.28, r: 2.2, warn: 1.2, mode: 'random', spread: 8, visual: 'frost', damage: 1.2,
           dmgKind: 'frost', status: CHILL, zone: { type: 'frost', r: 1.8, dur: 6, dps: 0.3 }, windup: 1.0, recover: 0.8, clip: 'roar', fx: 'frost',
@@ -1633,9 +1693,9 @@ export const BOSSES = {
 
   vhar: {
     id: 'vhar', typeId: 'vhar', name: 'Vhar', title: 'Der Dämmerfürst', model: 'vhar', ai: 'boss', boss: true, fahl: true,
-    hp: 1500, atk: 11.5, def: 8, speed: 4.7, radius: 0.42, height: 2.55, poise: 120, xp: 800, gold: 300, loot: ['heart_dusk'],
+    hp: 5500, atk: 12, def: 8, speed: 4.7, poise: 120, xp: 800, gold: 300, loot: ['heart_dusk'],
     arena: 28, move: 'duel', rest: 0.9, voice: null, hitSfx: 'hit_metal', deathFx: 'shadow', music: 'finale',
-    resist: { shadow: 0.3, light: 1.4 }, statusImmune: ['weaken'], knockResist: 0.9,
+    resist: { shadow: 0.3, light: 1.4 }, statusImmune: { weaken: true }, knockResist: 0.9,
     guard: { power: 0.7, arc: 2.2, stamina: 70, cost: 0.9 },
     intro: [{ who: 'vhar', text: 'Ihr bringt mir die Herdglut selbst? Wie aufmerksam.' }],
     death: 'Die Flamme … sie war nie … erloschen …',
@@ -1654,7 +1714,7 @@ export const BOSSES = {
           { ...VH_FOLGE, id: 'klingenwirbel', cooldown: 3,
             hits: [{ clip: 'attack1', damage: 0.9 }, { clip: 'attack2', damage: 0.9 }, { clip: 'attack1', damage: 0.9 },
               { clip: 'thrust', damage: 1.4, arc: 1, reach: 3.3, stagger: 20, dmgKind: 'shadow' }] },
-          { ...VH_SCHRITT, cooldown: 8, then: { ...VH_STOSS, id: 'nachstoss', windup: 0.5 } },
+          { ...VH_SCHRITT, cooldown: 8, then: { ...VH_STOSS, id: 'nachstoss', windup: 0.6 } },
           { ...VH_SPIRALE, arms: 4, shots: 16, gap: 0.22, cooldown: 10 },
           { id: 'finsternis', kind: 'eclipse', range: 60, r: 40, windup: 2.8, recover: 1.6, damage: 3.2, cooldown: 21, first: 8, weight: 3 },
           { id: 'daemmerkreuz', kind: 'beam', range: 18, count: 4, fan: Math.PI / 2, sweep: 1.7, dur: 3.2, length: 20, width: 1, windup: 1.0,

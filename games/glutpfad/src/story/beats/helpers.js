@@ -238,6 +238,7 @@ export function closeModal(b, R, value) {
   b.open = false;
   R.releaseStage(b);
   if (G.state === 'dialogue') R.setState('playing');
+  else if (G.state === 'paused' && G.game?.resumeTo === 'dialogue') G.game.resumeTo = 'playing';
   if (b.alive) b.onClose(b, R, value);
 }
 

@@ -1,11 +1,14 @@
-// Creature zoo driver: node tools/dev-creatures.mjs [task …]   (server: node tools/serve.mjs 8110)
-// Tasks: rows, info, smoke, row:<name>:<id,id,…>[:clip[:t[:camYaw[:dist]]]], strip:<id>:<clip>[:camYaw[:t,t,…]],
+// Creature zoo driver: node tools/dev-creatures.mjs [task …]   (server: node tools/serve.mjs 8133, or PORT=<n>)
+// Tasks: rows, info, smoke, audit (ground contact, snapping joints, sliding feet), row:<name>:<id,id,…>[:clip[:t[:camYaw[:dist]]]], strip:<id>:<clip>[:camYaw[:t,t,…]],
 //        pose:<id>:<clip>:<t>[:camYaw[:dist[:phase]]], js:<name>:<script file>, live
+//        designs:<name>[:<group,group,…>]  contact sheets of all models inside the real game (biome, sky, post effects):
+//                                          close front, close three-quarter and game camera distance per group
 //        (default: rows info smoke live)
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { openGame } from './dev-core-lib.mjs';
 
 const chromium = await import('playwright').then((m) => m.chromium, () => {
   const req = createRequire(import.meta.url);
@@ -15,6 +18,7 @@ const chromium = await import('playwright').then((m) => m.chromium, () => {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dev/out');
 fs.mkdirSync(out, { recursive: true });
+const PORT = Number(process.env.PORT || 8133);
 const tasks = process.argv.slice(2);
 const want = (t) => tasks.length === 0 || tasks.includes(t);
 
@@ -30,12 +34,91 @@ const ROWS = {
   npc2: ['elf_guard', 'elf_sage', 'dwarf_smith', 'dwarf_guard', 'ghost'],
 };
 
+/** Groups of the design sheets: the chapter whose biome and light the models are seen in, and `id[@phase][!elite]`. */
+const SHEETS = {
+  helden: ['ch01', ['elf', 'dwarf', 'human', 'halfling']],
+  wichte: ['ch01', ['wicht', 'wicht!', 'wicht_speer', 'wicht_schamane', 'haeuptling']],
+  woelfe: ['ch02', ['fahlwolf', 'fahlwolf!', 'grauzahn']],
+  moor: ['ch03', ['moorkriecher', 'irrlicht', 'schrat', 'moormutter']],
+  raeuber: ['ch04', ['raeuber', 'raeuber_schuetze', 'raeuber_schlaeger', 'varga']],
+  mine: ['ch05', ['russling', 'steinling', 'schlackenwaechter']],
+  berg: ['ch06', ['harpyie', 'kreischwind']],
+  asche: ['ch07', ['aschenritter', 'aschenschuetze', 'aschenmagier', 'aschenvogt']],
+  hain: ['ch08', ['schattenalb', 'nachtweberin']],
+  eis: ['ch09', ['eisbrut', 'frostgaenger', 'frostkoloss']],
+  zitadelle: ['ch10', ['daemmergarde', 'vhar', 'vhar@2', 'vhar@3']],
+  volk: ['ch01', ['villager_m', 'villager_f', 'villager_elder', 'merchant', 'ranger', 'prisoner']],
+  wachen: ['ch08', ['elf_guard', 'elf_sage', 'dwarf_smith', 'dwarf_guard', 'ghost']],
+};
+
+/** Line a group up in the running game in front of the camera and photograph it from three distances / angles. */
+async function designSheet(browser, name, group) {
+  const [chapter, ids] = SHEETS[group];
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+  try {
+    await openGame(page, `http://localhost:${PORT}/`, { quality: 'medium' });
+    await page.evaluate(async ([ch, ids]) => {
+      const g = window.__glut, G = g.G;
+      await g.start('human', ch, { god: true });
+      await g.settle();
+      g.teleport('arena');
+      await g.step(1 / 30, 45);
+      g.killAll();
+      await g.step(1 / 30, 90);
+      g.killAll();
+      await g.step(1 / 30, 90);
+      document.getElementById('ui').style.opacity = '0';
+      const { buildCharacter } = await import('/src/entities/characters.js');
+      const c = G.level.pos('arena'), made = ids.map((ref) => {
+        const [, id, phase, elite] = /^(\w+?)(?:@(\d))?(!)?$/.exec(ref);
+        const m = buildCharacter(id);
+        if (phase) m.setPhase?.(Number(phase));
+        if (elite) m.setElite?.(true);
+        return m;
+      });
+      const w = made.map((m) => Math.max(1.05, m.radius * 2 + 0.75)), total = w.reduce((a, b) => a + b, 0);
+      let x = c.x + total / 2;
+      made.forEach((m, i) => {
+        x -= w[i] / 2;
+        m.group.position.set(x, G.level.heightAt(x, c.z), c.z);
+        m.group.rotation.y = Math.PI;
+        x -= w[i] / 2;
+        G.scene.add(m.group);
+      });
+      g.teleport(c.x + total * 0.25, c.z - 3.2);   // Milo's lantern lights the group as it would light a fight
+      await g.step(1 / 30, 2);
+      for (const a of G.actors) a.group.traverse((o) => { if (o.isMesh) o.visible = false; });
+      for (let i = 0; i < 40; i++) for (const m of made) m.anim.update(1 / 30);
+      const tall = Math.max(...made.map((m) => m.height + (m.height > 1.9 ? 0.45 : 0) + (m.phase >= 3 ? 1.3 : 0))), fov = G.camera.fov, y = G.level.heightAt(c.x, c.z);
+      window.__sheet = (yaw, dist, pitch) => {
+        const cam = G.camera, fit = Math.max(tall * 1.22 / (2 * Math.tan(fov * Math.PI / 360)), total * 1.12 / (2 * Math.tan(fov * Math.PI / 360) * cam.aspect));
+        const d = dist || fit;
+        for (const m of made) m.group.rotation.y = Math.PI - yaw;
+        cam.position.set(c.x, y + tall * 0.5 + Math.sin(pitch) * d, c.z - Math.cos(pitch) * d);
+        cam.position.y = Math.max(cam.position.y, G.level.heightAt(cam.position.x, cam.position.z) + 0.3);
+        cam.lookAt(c.x, y + tall * 0.48, c.z);
+        cam.updateMatrixWorld();
+        for (let i = 0; i < 2; i++) { for (const m of made) m.anim.update(1 / 60); G.renderer.render(1 / 60); }
+      };
+    }, [chapter, ids]);
+    const shots = [];
+    for (const [yaw, dist, pitch] of [[0, 0, 0.06], [0.75, 0, 0.12], [2.5, 0, 0.12], [0.4, 10, 0.27]]) {
+      await page.evaluate(([y, d, p]) => window.__sheet(y, d, p), [yaw, dist, pitch]);
+      shots.push((await page.screenshot({ type: 'png' })).toString('base64'));
+    }
+    await page.setViewportSize({ width: 1688, height: 780 });
+    await page.setContent(`<body style="margin:0;display:grid;grid-template-columns:844px 844px;background:#000">${shots.map((b) => `<img src="data:image/png;base64,${b}">`).join('')}</body>`);
+    await page.screenshot({ path: path.join(out, `designs-${name}-${group}.png`) });
+    console.log('sheet', `designs-${name}-${group}.png`, ids.join(' '));
+  } finally { await page.close(); }
+}
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const problems = [];
 page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('GPU stall')) problems.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => problems.push('[pageerror] ' + e.message + '\n' + (e.stack ?? '')));
-await page.goto('http://localhost:8110/dev/creatures.html?manual=1');
+await page.goto(`http://localhost:${PORT}/dev/creatures.html?manual=1`);
 await page.waitForFunction(() => window.__zooReady === true, null, { timeout: 30000 }).catch(() => {});
 const shot = async (name) => { await page.screenshot({ path: path.join(out, `creatures-${name}.png`) }); console.log('shot', name); };
 const run = (fn, arg) => page.evaluate(fn, arg);
@@ -74,6 +157,10 @@ try {
     if (r !== undefined) console.log(name, JSON.stringify(r));
     await shot('js-' + name);
   }
+  for (const t of tasks.filter((x) => x.startsWith('designs:'))) {
+    const [, name, groups] = t.split(':');
+    for (const group of groups ? groups.split(',') : Object.keys(SHEETS)) await designSheet(browser, name, group);
+  }
   if (want('info')) {
     const info = await run(() => __zoo.info(__zoo.MODELS));
     let worstCalls = 0;
@@ -90,10 +177,14 @@ try {
     const bad = await run(() => __zoo.MODELS.flatMap((id) => __zoo.smoke(id)));
     console.log('SMOKE', bad.length ? bad : 'all clips ok');
   }
+  if (tasks.includes('audit')) {
+    const ids = await page.evaluate(() => __zoo.MODELS);
+    for (const id of ids) console.log((await run((x) => __zoo.audit(x), id)).join('\n'));
+  }
   if (want('live')) {
     // the interactive zoo: a turntable that cycles through every clip of a model
     for (const id of ['grauzahn', 'vhar', 'irrlicht']) {
-      await page.goto(`http://localhost:8110/dev/creatures.html?c=${id}`);
+      await page.goto(`http://localhost:${PORT}/dev/creatures.html?c=${id}`);
       await page.waitForFunction(() => window.__zooReady === true, null, { timeout: 30000 });
       await page.click('#cycle');
       await page.click('#phase');

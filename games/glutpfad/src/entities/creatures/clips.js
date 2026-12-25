@@ -365,13 +365,14 @@ const FLOAT_LEGS = [[JOINT.thighL, JOINT.shinL, JOINT.footL, 0], [JOINT.thighR, 
 /**
  * @param {Object<string,object>} clips  humanoid clips (e.g. HUMANOID plus extras)
  * @param {number} lift  hover height in hip heights
- * @returns {Object<string,object>} new clip table; 'death' sinks to the ground, everything else floats
+ * @returns {Object<string,object>} new clip table; 'death' sinks to the ground, 'down' lies there, everything else floats
  */
 export function floatClips(clips, lift = 0.3) {
   const out = {};
   for (const name in clips) {
     const def = clips[name];
-    const sinking = name === 'death' || name === 'down';
+    if (name === 'down') { out[name] = def; continue; }   // a loop: the crossfade sets the body down
+    const sinking = name === 'death';
     out[name] = { ...def, fn: (ch, t, A) => {
       def.fn(ch, t, A);
       const k = sinking ? 1 - smoothstep(0.05, 0.6, t) : 1;
@@ -380,11 +381,11 @@ export function floatClips(clips, lift = 0.3) {
       const ik = ch[IK];
       ch[IK] = ik * (1 - k);
       ch[HIP + 1] = ch[HIP + 1] * (sinking ? 1 : 0.45) + (lift + bob) * k;
-      const sway = 6 * drift + 10 * clamp01(A.move) * 1.5;
+      const sway = 3 * drift + 9 * clamp01(A.move);
       for (let i = 0; i < 2; i++) {
         const th = FLOAT_LEGS[i][0], off = FLOAT_LEGS[i][3], a = th * 3, b = FLOAT_LEGS[i][1] * 3, c = FLOAT_LEGS[i][2] * 3;
-        ch[a] += ((4 + sway + off) * DEG - ch[a]) * k; ch[a + 1] *= 1 - k; ch[a + 2] += (3 * DEG * (th === JOINT.thighR ? -1 : 1) - ch[a + 2]) * k;
-        ch[b] += ((14 + off) * DEG - ch[b]) * k; ch[b + 1] *= 1 - k; ch[b + 2] *= 1 - k;
+        ch[a] += ((sway + off * 0.5 - 2) * DEG - ch[a]) * k; ch[a + 1] *= 1 - k; ch[a + 2] += (3 * DEG * (th === JOINT.thighR ? -1 : 1) - ch[a + 2]) * k;
+        ch[b] += ((5 + off * 0.6) * DEG - ch[b]) * k; ch[b + 1] *= 1 - k; ch[b + 2] *= 1 - k;
         ch[c] += (52 * DEG - ch[c]) * k; ch[c + 1] *= 1 - k; ch[c + 2] *= 1 - k;
       }
     } };

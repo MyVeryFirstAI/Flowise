@@ -6,14 +6,16 @@ import { clamp, clamp01, damp, dampAngle, angleDiff, yawOf, resolveText } from '
 import { HERO_NAMES } from '../story/schema.js';
 import { Actor } from './actor.js';
 import { Navigator, burstAt, ageThreats, threatAt } from './enemy.js';
-import { hazardAt } from './bosses.js';
+import { hazardAt, beamAt } from './bosses.js';
 import { LEVEL_SCALE } from './enemyTypes.js';
 
 const BASE_HP = 70;
 const RUN_SPEED = 5.8, WALK_SPEED = 3.4;
 const FOLLOW_BACK = -0.9, FOLLOW_SIDE = 1.5;      // anchor beside and a step ahead of the hero: in view of the follow
                                                   // camera and clear of the touch buttons in the lower screen corners
-const TELEPORT_DIST = 35;
+const TELEPORT_DIST = 35;            // m to the hero at which he catches up in a puff of embers
+const LOST_TIME = 6;                 // s without a way forward after which he does the same
+const HIDE_RANGE = 28;               // m the hero may walk away before a Milo sent into cover comes after him
 const THREAT_RADIUS = 14, COWER_RADIUS = 7, FLEE_RADIUS = 4.5;
 const TASK_REACH = 1.9;
 const DOWN_TIME = { story: 25, normal: 18, hard: 12 };
@@ -21,11 +23,15 @@ const REVIVE_HP = 0.5, REVIVE_IFRAMES = 2.5;
 const REGEN_DELAY = 8, REGEN_RATE = 0.03;
 const GLUT_RADIUS = 12, GLUT_HEAL = 0.35, GLUT_SLOWMO = 0.3, GLUT_SLOWMO_TIME = 0.45;
 const EMBER_PER_KILL = 5, EMBER_PER_ELITE = 10, EMBER_PER_BOSS = 30, EMBER_DAMAGE = 9, EMBER_BOSS_DAMAGE = 60;
-const LIGHT_COLOR = 0xffb060, LIGHT_INTENSITY = 16, LIGHT_RANGE = 13;
-const BARK_GAP = 5.5;
+const LIGHT_COLOR = 0xffb060, LIGHT_INTENSITY = 20, LIGHT_RANGE = 18, LIGHT_DECAY = 1.05;
+const DARK_BOOST = 1.9;             // the lantern carries further where little else shines
+const BARK_GAP = 12;                 // s between two lines; only answers and warnings may cut in
 const GRAZE = 0.35;                  // share of the damage Milo takes from blows that were meant for somebody else
 const TASK_CLIPS = { ignite: 'interact', unlock: 'interact', read: 'talk', pray: 'revive', repair: 'interact' };
-const DARK_PRESETS = { night: true, cave: true, gloom: true, blizzard: true, storm: true };
+const DARK_PRESETS = { night: true, twilight: true, cave: true, gloom: true, blizzard: true, storm: true };
+
+/** Is it a dark place or weather (the script may change the mood within a chapter)? */
+const inTheDark = () => DARK_PRESETS[(G.script?.env ?? G.chapter?.env)?.preset] === true;
 
 /** Announced circular attack over a point (lanes and cones are left by running, not by choosing another spot). */
 function circleThreat(x, z) {
@@ -213,16 +219,17 @@ export class Halfling extends Actor {
     this.wx = 0; this.wz = 0; this.mvx = 0; this.mvz = 0;
     this.side = 1; this._sideT = 0; this._followYaw = this.yaw; this._moving = false; this._cower = false;
     this._lostT = 0; this._lastHeroD = 0;
+    this._sentToHide = false;              // hides on the player's order (not the story's)
     this._scanT = 0; this._clock = 0; this._hurtT = 99; this._hitT = 0; this._regenT = 0; this._actT = 0;
     this._idleT = 30 + Math.random() * 20; this._calmT = 0;
     this._pebbleT = 6; this._throw = { t: 0, target: null };
-    this._slow = 0; this._failed = false; this._clip = null; this._lightK = 1; this._emberInt = 0;
+    this._slow = 0; this._failed = false; this._clip = null; this._lightK = 1; this._emberInt = 0; this._darkK = inTheDark() ? DARK_BOOST : 1;
     this._barkAt = {}; this._barkLast = {}; this._barkFree = 0; this._seen = new Set();
     this._prev = this.pos.clone();
     this._onPebbleHit = (t) => t.distract?.(this, 1.3);
 
     /** The lantern: the signature warm light of the game. */
-    this.light = new THREE.PointLight(LIGHT_COLOR, LIGHT_INTENSITY, LIGHT_RANGE, 1.6);
+    this.light = new THREE.PointLight(LIGHT_COLOR, LIGHT_INTENSITY, LIGHT_RANGE, LIGHT_DECAY);
     this.light.castShadow = false;
     const socket = this.sockets?.lantern;
     if (socket) socket.add(this.light);
@@ -236,7 +243,7 @@ export class Halfling extends Actor {
       ev.on('combat:start', () => { this._calmT = 0; this._bark('fightStart', 30); }),
       ev.on('combat:end', () => { if (!this.downed) this._bark((G.player?.hp01 ?? 1) < 0.35 ? 'heroLow' : 'afterFight', 22); }),
       ev.on('chapter:loaded', () => this.refreshLevel()),
-      ev.on('boss:start', () => this._bark('boss', 60, true)),
+      ev.on('boss:start', () => this._bark('boss', 60)),
     ];
   }
 
@@ -266,7 +273,7 @@ export class Halfling extends Actor {
     if (mode !== 'follow' && mode !== 'stay' && mode !== 'hide') return;
     this._endJob(false);
     this.mode = mode;
-    this._settled = false; this.cover = null; this._moving = false; this._cower = false;
+    this._settled = false; this.cover = null; this._moving = false; this._cower = false; this._sentToHide = false;
     if (mode === 'stay') { this.hold.x = pos?.x ?? this.pos.x; this.hold.z = pos?.z ?? this.pos.z; }
     if (mode === 'hide') this._pickCover(pos ?? this.pos);
   }
@@ -306,7 +313,8 @@ export class Halfling extends Actor {
     this.mode = 'task';
     this._settled = false;
     return new Promise((resolve) => {
-      this.job = { kind: 'walk', pts: points.map((p) => ({ x: p.x, z: p.z })), i: 0, speed: clamp(speed, 0.5, RUN_SPEED), resolve };
+      this.job = { kind: 'walk', pts: points.map((p) => ({ x: p.x, z: p.z })), i: 0, speed: clamp(speed, 0.5, RUN_SPEED), best: Infinity,
+        stallT: 0, resolve };
     });
   }
 
@@ -328,14 +336,15 @@ export class Halfling extends Actor {
     if (this.downed) return;
     if (this.mode === 'task') { this._bark('busy', 4, true); return; }
     if (this.mode === 'hide') { this.setMode('follow'); this._bark('follow', 2, true); }
-    else { this.setMode('hide'); this._bark('hide', 2, true); }
+    else { this.setMode('hide'); this._sentToHide = true; this._bark('hide', 2, true); }
     G.audio?.playSfx?.('ui_click', { vol: 0.5 });
   }
 
   // ───────────────────────────── barks ─────────────────────────────
 
-  /** Say a line right now (subtitle bark). */
+  /** Say a line right now (subtitle bark). Dialogue and cutscenes are never talked over. */
   say(text) {
+    if (G.state === 'dialogue' || G.state === 'cutscene') return;
     const cls = G.profile?.classId ?? G.player?.classId;
     G.ui?.bark?.({ who: 'milo', text: resolveText(text, cls, HERO_NAMES[cls] ?? '') });
     this._barkFree = this._clock + BARK_GAP;
@@ -411,7 +420,7 @@ export class Halfling extends Actor {
     if (G.timeScale >= 0.5) { G.timeScale = GLUT_SLOWMO; this._slow = GLUT_SLOWMO_TIME; }
     this.anim?.play('cheer', { fade: 0.1, loop: false, restart: true, speed: 1.5 });
     this._actT = 1; this._clip = null;
-    this._bark('glut', 5, true);
+    this._bark('glut', 5);
     return true;
   }
 
@@ -493,6 +502,7 @@ export class Halfling extends Actor {
     // The story may place Milo directly (teleports, anti-softlock): forget paths and cloth motion.
     if (this._prev.distanceToSquared(this.pos) > 9) { this.nav.reset(); this.rig?.resetMotion?.(); this._moving = false; this.cover = null; this._settled = false; }
 
+    ageThreats(dt);
     if (this.downed) {
       this.downedTimer -= dt;
       if (this.downedTimer <= 0 && !this._failed) { this._failed = true; this.downedTimer = 0; G.game?.failChapter?.('milo'); }
@@ -500,7 +510,6 @@ export class Halfling extends Actor {
       if (G.state === 'playing' && G.input?.pressed?.('command')) this._toggleCommand();
       this._scan(dt);
       this._timers(dt);
-      ageThreats(dt);
       if (!this.canAct) { this.wx = 0; this.wz = 0; }
       else if (this._evade(dt)) { /* running out of an announced attack */ }
       else if (this.job) this._updateJob(dt);
@@ -576,10 +585,10 @@ export class Halfling extends Actor {
   // Get out of an area an enemy has marked for its next attack (not while he works on a task: that is the player's job).
   _evade(dt) {
     if (this.job?.kind === 'channel' && this.job.arrived) return false;
-    const p = this.pos, th = threatAt(p.x, p.z, this.radius + 0.5);
-    if (!th) return false;
+    const p = this.pos, th = threatAt(p.x, p.z, this.radius + 0.5), beam = th ? null : beamAt(p.x, p.z, 1.2);
+    if (!th && !beam) return false;
     let ex, ez;
-    if (th.shape === 'line') {                             // sideways out of the lane
+    if (beam) { ex = beam.nx; ez = beam.nz; } else if (th.shape === 'line') {                             // sideways out of the lane
       const fx = Math.sin(th.yaw), fz = Math.cos(th.yaw), side = (p.x - th.x) * fz - (p.z - th.z) * fx >= 0 ? 1 : -1;
       ex = fz * side; ez = -fx * side;
     } else {
@@ -588,7 +597,10 @@ export class Halfling extends Actor {
       if (l > 0.2) { ex /= l; ez /= l; } else { ex = Math.sin(this.yaw + 2.2); ez = Math.cos(this.yaw + 2.2); }
     }
     const L = G.level;
-    if (L?.isWalkable && !L.isWalkable(p.x + ex * 1.5, p.z + ez * 1.5, this.radius)) { ex = -ex; ez = -ez; }
+    const free = (x, z) => !L?.isWalkable || L.isWalkable(p.x + x * 1.5, p.z + z * 1.5, this.radius);
+    if (!free(ex, ez)) {                                   // a wall in the way: along it, or back through
+      if (free(ez, -ex)) [ex, ez] = [ez, -ex]; else if (free(-ez, ex)) [ex, ez] = [-ez, ex]; else { ex = -ex; ez = -ez; }
+    }
     this.wx = ex * RUN_SPEED; this.wz = ez * RUN_SPEED;
     this._moving = true; this._settled = false;
     return true;
@@ -600,9 +612,10 @@ export class Halfling extends Actor {
     if (!hero) { this._halt(); return; }
     const hp = hero.pos, th = this.threat, p = this.pos;
     const dHero = this.distanceTo(hero);
-    if (dHero > 12 && dHero >= this._lastHeroD - 0.01) this._lostT += dt; else this._lostT = 0;
+    const lost = dHero > 3 && (this.nav.blocked || (dHero > 9 && dHero >= this._lastHeroD - 0.01));
+    if (lost) this._lostT += dt; else this._lostT = Math.max(0, this._lostT - 2 * dt);
     this._lastHeroD = dHero;
-    if (dHero > TELEPORT_DIST || this._lostT > 5) { this._catchUp(hero); return; }
+    if (dHero > TELEPORT_DIST || this._lostT > LOST_TIME) { this._catchUp(hero); return; }
 
     const heroSpeed = Math.hypot(hero.vel.x, hero.vel.z);
     let ax, az;
@@ -626,10 +639,9 @@ export class Halfling extends Actor {
         if (Math.abs(s) > 0.5) this.side = s > 0 ? 1 : -1;
       }
       ax = hp.x - fx * FOLLOW_BACK + rx * this.side * FOLLOW_SIDE; az = hp.z - fz * FOLLOW_BACK + rz * this.side * FOLLOW_SIDE;
-      const L = G.level;
-      if (L?.isWalkable && !L.isWalkable(ax, az, this.radius)) {
+      if (!this._besideHero(ax, az)) {                      // narrow path, gate, bridge: other side, else single file
         ax = hp.x - fx * FOLLOW_BACK - rx * this.side * FOLLOW_SIDE; az = hp.z - fz * FOLLOW_BACK - rz * this.side * FOLLOW_SIDE;
-        if (!L.isWalkable(ax, az, this.radius)) { ax = hp.x - fx * 1.5; az = hp.z - fz * 1.5; }
+        if (!this._besideHero(ax, az)) { ax = hp.x - fx * 1.5; az = hp.z - fz * 1.5; }
       }
     }
     const pool = hazardAt(ax, az, 0.8) ?? circleThreat(ax, az);
@@ -657,23 +669,43 @@ export class Halfling extends Actor {
     }
   }
 
+  // Can he stand there, on the hero's side of every wall and railing?
+  _besideHero(x, z) {
+    const L = G.level;
+    return (!L?.isWalkable || L.isWalkable(x, z, this.radius)) && (!L?.walkableLine || L.walkableLine(G.player.pos, { x, z }));
+  }
+
   // Left far behind (or stuck): reappear next to the hero in a puff of embers.
   _catchUp(hero) {
-    const L = G.level, hp = hero.pos;
-    burstAt(this, 'ember', 16, 1.2);
+    const hp = hero.pos;
     let x = hp.x, z = hp.z;
     for (let i = 0; i < 8; i++) {
       const ang = hero.yaw + Math.PI + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.7;
       const cx = hp.x + Math.sin(ang) * 2.6, cz = hp.z + Math.cos(ang) * 2.6;
-      if (!L?.isWalkable || L.isWalkable(cx, cz, this.radius)) { x = cx; z = cz; break; }
+      if (this._besideHero(cx, cz)) { x = cx; z = cz; break; }
     }
-    this.teleport(x, z, hero.yaw);
+    this._puffTo(x, z, hero.yaw);
+    this._bark('catchUp', 25);
+  }
+
+  _puffTo(x, z, yaw) {
+    burstAt(this, 'ember', 16, 1.2);
+    this.teleport(x, z, yaw);
     this._prev.copy(this.pos);
     this.nav.reset(); this.rig?.resetMotion?.();
     this._lostT = 0; this._moving = false; this.mvx = 0; this.mvz = 0;
     burstAt(this, 'ember', 16, 1.2);
     G.audio?.playSfx?.('spell_cast', { pos: this.pos, vol: 0.4 });
-    this._bark('catchUp', 25);
+  }
+
+  // On an errand: true once he has not come closer to the spot for LOST_TIME; he then steps there in a puff.
+  _stuckOnWay(job, x, z, d, dt) {
+    if (d < job.best - 0.05) { job.best = d; job.stallT = 0; } else job.stallT += dt;
+    if (job.stallT < LOST_TIME) return false;
+    const spot = G.level?.nearestWalkable?.(x, z, 6);
+    job.stallT = 0; job.best = Infinity;
+    if (spot) this._puffTo(spot.x, spot.z);
+    return true;
   }
 
   _updateStay(dt) {
@@ -684,6 +716,7 @@ export class Halfling extends Actor {
   // Hide: run to the best cover, crouch there; move on when an enemy comes too close.
   _updateHide(dt) {
     const th = this.threat;
+    if (this._sentToHide && G.player && this.distanceTo(G.player) > HIDE_RANGE) { this.setMode('follow'); this._bark('follow', 2); return; }
     if (!this.cover || (th.near && th.nearD < 3 && this._coverT <= 0)) this._pickCover(this.pos);
     const d = Math.hypot(this.cover.x - this.pos.x, this.cover.z - this.pos.z);
     if (d > 0.6) { this._settled = false; this._go(this.cover.x, this.cover.z, RUN_SPEED, dt); }
@@ -729,16 +762,19 @@ export class Halfling extends Actor {
       this._cower = false;
       const pt = j.pts[j.i];
       const d = this._go(pt.x, pt.z, j.speed, dt);
-      if (d < 0.7 && ++j.i >= j.pts.length) { this._halt(); this._endJob(true); this._stayHere(); }
+      if (d < 0.7) {
+        j.best = Infinity; j.stallT = 0;
+        if (++j.i >= j.pts.length) { this._halt(); this._endJob(true); this._stayHere(); }
+      } else this._stuckOnWay(j, pt.x, pt.z, d, dt);
       return;
     }
     const d = Math.hypot(j.x - p.x, j.z - p.z);
     if (!j.arrived) {
       // The object itself may stand on the spot: close enough also counts when he cannot get any nearer.
-      if (d < j.best - 0.05) { j.best = d; j.stallT = 0; } else j.stallT += dt;
+      if (this._stuckOnWay(j, j.x, j.z, d, dt)) return;
       if (d > TASK_REACH && !(j.stallT > 1.2 && d < 5)) { this._go(j.x, j.z, d > 8 ? RUN_SPEED : WALK_SPEED + 0.6, dt); return; }
       j.arrived = true;
-      this._bark(`task_${j.task}`, 20, true);
+      this._bark(`task_${j.task}`, 20);
     } else if (d > Math.max(TASK_REACH, j.best) + 1.6) { j.arrived = false; j.best = Infinity; j.stallT = 0; return; }
     this._halt();
     this.faceTowards(j.x, j.z, dt, 8);
@@ -753,7 +789,7 @@ export class Halfling extends Actor {
     if (j.t >= j.dur) {
       this._endJob(true);
       this._stayHere();
-      this._bark('taskDone', 10, true);
+      this._bark('taskDone', 10);
     }
   }
 
@@ -802,7 +838,7 @@ export class Halfling extends Actor {
     this._idleT -= dt;
     if (this._idleT > 0) return;
     this._idleT = 45 + Math.random() * 35;
-    const dark = DARK_PRESETS[G.chapter?.env?.preset] === true;
+    const dark = inTheDark();
     this._bark(dark && Math.random() < 0.5 ? 'dark' : 'idle', 40);
   }
 
@@ -840,7 +876,8 @@ export class Halfling extends Actor {
     const flick = 1 + Math.sin(t * 11.3) * 0.035 + Math.sin(t * 23.7 + 1.3) * 0.025 + Math.sin(t * 5.1 + 0.4) * 0.03;
     const full = e01 >= 1 ? 0.25 + 0.2 * Math.sin(t * 6) : 0;
     const k = this._lightK;
-    this.light.intensity = LIGHT_INTENSITY * (1 + 0.7 * e01 + full) * k * flick;
+    this._darkK = damp(this._darkK, inTheDark() ? DARK_BOOST : 1, 1, dt);
+    this.light.intensity = LIGHT_INTENSITY * this._darkK * (1 + 0.7 * e01 + full) * k * flick;
     this.light.distance = (LIGHT_RANGE + 6 * e01) * (0.55 + 0.45 * k);
     this.visual?.setGlow?.((0.9 + 1.3 * e01 + full * 2) * k * flick);
   }

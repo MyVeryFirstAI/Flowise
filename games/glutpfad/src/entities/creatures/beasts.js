@@ -20,7 +20,7 @@ const WK = channelKit(WOLF_JOINTS);
 
 /**
  * Wolf blueprint, facing +z, shoulder height ≈ 0.86 m at scale 1.
- * o: { fur, dark, belly, eye, hackles, maneLen, scars, spikes, tornEar }
+ * o: { fur, dark, belly, eye, maneLen, scars, tornEar, ridgeLen }
  */
 function buildWolf(o) {
   const s = new Sculpt();
@@ -63,22 +63,26 @@ function buildWolf(o) {
     shard(s, [sx * 0.024, 1.04, 1.05], [sx * 0.026, 1.078, 1.058], 0.009, { color: FAHL.bone, mat: 'bone', w: 'jaw' });
     // eyes under a heavy brow
     s.ball([sx * 0.062, 1.135, 0.885], [0.024, 0.014, 0.02], { color: (o.blind && sx < 0) ? shade(o.eye, 0.25) : o.eye, mat: 'eyeglow', w: 'head', rot: [0, 0, sx * 0.5] });
-    s.slab([sx * 0.02, 1.16, 0.9], [sx * 0.1, 1.165, 0.85], 0.03, 0.016, { color: dark, mat: 'fur', w: 'head', axes: 'zy' });
+    s.slab([sx * 0.024, 1.158, 0.905], [sx * 0.1, 1.18, 0.83], 0.026, 0.01, { color: mixColor(fur, dark, 0.4), mat: 'fur', w: 'head', axes: 'zy' });
     // ears
     const torn = o.tornEar && sx > 0;
-    shard(s, [sx * 0.075, 1.18, 0.76], torn ? [sx * 0.1, 1.25, 0.73] : [sx * 0.115, 1.345, 0.71], 0.045, { color: dark, mat: 'fur', w: 'head' });
+    shard(s, [sx * 0.075, 1.18, 0.76], torn ? [sx * 0.1, 1.25, 0.73] : [sx * 0.2, 1.28, 0.66], 0.055, { color: dark, mat: 'fur', w: 'head' });
     // cheek ruff
     for (let i = 0; i < 3; i++) shard(s, [sx * 0.09, 1.09 - i * 0.03, 0.76], [sx * (0.2 + i * 0.01), 1.04 - i * 0.055, 0.66 - i * 0.02], 0.04, { color: mixColor(fur, dark, i / 3), mat: 'fur', w: 'head' });
   }
-  // hackles from the skull to the rump: tall over the shoulders
-  const nh = o.hackles ?? 11;
-  for (let i = 0; i < nh; i++) {
-    const t = i / (nh - 1), z = lerp(0.72, -0.52, t);
-    const top = z > 0.46 ? lerp(1.02, 1.2, (z - 0.46) / 0.3) : z > 0.1 ? 1.02 : lerp(0.97, 1.0, clamp01((z + 0.5) / 0.6));
-    const len = (o.maneLen ?? 1) * (0.07 + 0.16 * Math.exp(-Math.pow((z - 0.36) / 0.3, 2))) * (0.85 + rng() * 0.3);
-    const bone = z > 0.6 ? 'head' : z > 0.44 ? 'neck' : z > 0.1 ? 'chest' : z > -0.24 ? 'spine' : 'hips';
-    const x = (rng() - 0.5) * 0.06;
-    shard(s, [x, top - 0.05, z], [x * 2, top + len, z - 0.08 - len * 0.5], 0.05, { color: mixColor(dark, fur, rng() * 0.4), mat: 'fur', w: bone });
+  // shaggy ash mantle over neck and shoulders: broad overlapping locks combed backwards
+  for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) {
+    const a = ((i + (r % 2) * 0.5) / 5.5 - 0.5) * 2.5, z = 0.64 - r * 0.15, R = (o.maneLen ?? 1) * (0.15 + 0.035 * Math.sin(r * 1.2)), y0 = lerp(0.98, 0.86, r / 3);
+    const b = [Math.sin(a) * R, y0 + Math.cos(a) * R * 0.95, z], L = (0.15 + 0.05 * rng()) * (o.maneLen ?? 1);
+    shard(s, b, [b[0] * 1.35, b[1] - 0.03 - 0.09 * Math.abs(Math.sin(a)), z - L], 0.055, { color: mixColor(fur, r % 2 ? belly : dark, rng() * 0.45), mat: 'fur', w: z > 0.55 ? 'neck' : z > 0.2 ? 'chest' : { chest: 0.5, spine: 0.5 }, axes: 'xy' });
+  }
+  // ridge of pale light: one unbroken comb of overlapping glassy fins from the nape to the root of the tail
+  const nr = 16, c = o.crack ?? FAHL.crack;
+  for (let i = 0; i < nr; i++) {
+    const t = i / (nr - 1), z = lerp(0.62, -0.58, t), y = z > 0.46 ? 1.1 : z > 0.1 ? 1.03 : 0.98;
+    const H = (o.ridgeLen ?? 1) * (0.05 + 0.075 * Math.sin(Math.PI * Math.min(1, 0.25 + t * 0.85)) + 0.02 * (i % 2)), w = z > 0.44 ? 'neck' : z > 0.1 ? 'chest' : z > -0.24 ? 'spine' : 'hips';
+    s.tube({ seg: 4, sq: 2, mat: [0.3, 0, 0.42], color: c, w, noise: 0.05, cap: ['flat', 'flat'], axes: [[1, 0, 0], [0, 0, 1]],
+      rings: [{ p: [0, y - 0.07, z], rx: 0.02, rz: 0.06, c: shade(c, 0.5) }, { p: [0, y + H * 0.4, z - 0.03], rx: 0.013, rz: 0.05, c: shade(c, 0.8) }, { p: [0, y + H, z - 0.12], rx: 0.002, rz: 0.008 }] });
   }
   // chest ruff
   for (let i = 0; i < 5; i++) {
@@ -88,7 +92,7 @@ function buildWolf(o) {
   // tail
   s.tube({ seg: 6, axes: 'xy', color: fur, mat: 'fur', noise: 0.12, cap: ['none', 'round'],
     rings: [{ p: [0, 0.84, -0.6], r: 0.05, w: 'hips' }, { p: [0, 0.8, -0.74], r: 0.075, w: 'tail1' }, { p: [0, 0.73, -0.9], r: 0.08, w: { tail1: 0.4, tail2: 0.6 } },
-      { p: [0, 0.62, -1.06], r: 0.06, w: 'tail2', c: dark }, { p: [0, 0.54, -1.16], r: 0.015, w: 'tail2', c: dark }] });
+      { p: [0, 0.62, -1.06], r: 0.06, w: 'tail2', c: dark }, { p: [0, 0.54, -1.16], r: 0.015, w: 'tail2', c: o.crack ?? FAHL.crack, m: 'glow' }] });
 
   for (const [S, sx] of SIDES) {
     const F = { up: [sx * 0.15, 0.8, 0.36], lo: [sx * 0.16, 0.48, 0.27], paw: [sx * 0.16, 0.11, 0.32] };
@@ -124,17 +128,12 @@ function buildWolf(o) {
     s.rod([-0.105, 1.19, 0.86], [-0.03, 1.09, 0.97], 0.008, 0.004, { color: o.crack, mat: 'glow', w: 'head' });
     s.rod([-0.085, 1.19, 0.82], [-0.012, 1.1, 0.93], 0.006, 0.003, { color: o.crack, mat: 'glow', w: 'head' });
   }
-  if (o.spikes) {
-    // broken spears of old hunts
-    s.rod([0.07, 0.98, 0.16], [0.26, 1.42, 0.02], 0.014, 0.012, { color: 0x3a2c20, mat: 'wood', w: 'chest' });
-    s.rod([-0.05, 0.97, -0.16], [-0.2, 1.3, -0.34], 0.014, 0.012, { color: 0x3a2c20, mat: 'wood', w: 'spine' });
-    shard(s, [0.26, 1.42, 0.02], [0.3, 1.5, 0.0], 0.02, { color: 0x1c1612, mat: 'wood', w: 'chest' });
-    s.rod([0.02, 0.98, -0.34], [0.12, 1.22, -0.5], 0.012, 0.01, { color: 0x3a2c20, mat: 'wood', w: 'hips' });
-  }
   return makeBlueprint({ sculpt: s, bones, joints: WOLF_JOINTS,
     sockets: [{ name: 'head', bone: 'head', pos: [0, 1.12, 0.84] }, { name: 'chest', bone: 'chest', pos: [0, 0.82, 0.3] }, { name: 'back', bone: 'spine', pos: [0, 1.0, -0.06] },
       { name: 'mouth', bone: 'head', pos: [0, 1.06, 1.1] }],
-    dims: { hipsY: 0.8, legLen: 0.8 }, height: 1.3, radius: 0.55 });
+    dims: { hipsY: 0.8, legLen: 0.8, contacts: [...SIDES.flatMap(([S]) => [{ bone: 'fPaw' + S, off: [0, -0.075, 0.055], r: 0.035 }, { bone: 'hFoot' + S, off: [0, -0.245, 0.085], r: 0.035 },
+      { bone: 'fLower' + S, off: [0, 0, 0], r: 0.05 }, { bone: 'hFoot' + S, off: [0, 0, 0], r: 0.035 }, { bone: 'hLower' + S, off: [0, 0, 0], r: 0.06 }]),
+    { bone: 'hips', off: [0, 0, 0], r: 0.15 }, { bone: 'chest', off: [0, -0.02, 0.05], r: 0.18 }, { bone: 'head', off: [0, 0.02, 0.1], r: 0.1 }] }, height: 1.3, radius: 0.55 });
 }
 
 /** Pose object for the wolf: f/h = crouch of front / hind legs in degrees, everything else merged in. */
@@ -188,7 +187,7 @@ function wolfLoco(ch, A, low = 0) {
   WK.set(ch, 'jaw', 3 + 5 * run + low * 14 + Math.max(0, Math.sin(t * 6.5)) * 3 * (1 - w) + Math.max(0, Math.sin(t * 0.31 + A.seed)) * 5);
   WK.set(ch, 'tail1', 8 + 34 * run * w + low * 20, 0, 0);
   WK.set(ch, 'tail2', 4 + 18 * run * w, 0, 0);
-  ch[WK.ROOT + 1] = -0.02 * w + Math.sin(2 * TAU * p) * 0.012 * w * (1 - run) + bound * 0.06 * run * w + Math.sin(t * 2.3 + A.seed) * 0.004 - low * 0.03;
+  ch[WK.ROOT + 1] = -0.02 * w + Math.sin(2 * TAU * p) * 0.012 * w * (1 - run) - 0.06 * run * w + Math.max(0, bound) * 0.03 * run * w + Math.sin(t * 2.3 + A.seed) * 0.004 - low * 0.03;
   wolfLife(ch, A, 1 - 0.6 * run);
 }
 
@@ -374,7 +373,8 @@ function buildCrawler(o) {
   return makeBlueprint({ sculpt: s, bones, joints: CRAWL_JOINTS,
     sockets: [{ name: 'head', bone: 'head', pos: [0, 0.38, 0.56] }, { name: 'chest', bone: 'body', pos: [0, 0.36, 0] }, { name: 'back', bone: 'body', pos: [0, 0.56, -0.05] },
       { name: 'mouth', bone: 'head', pos: [0, 0.3, 0.7] }],
-    dims: { hipsY: 0.34, legLen: 0.6 }, height: o.height ?? 0.8, radius: o.radius ?? 0.62 });
+    dims: { hipsY: 0.34, legLen: 0.6, contacts: [{ bone: 'body', off: [0, 0.03, 0], r: 0.17 }, { bone: 'jaw', off: [0, -0.02, 0.2], r: 0.03 },
+      ...LEG_Z.flatMap((z, i) => SIDES.map(([S, sx]) => ({ bone: `b${i}${S}`, off: [sx * 0.14, -0.56, z * 0.25], r: 0 })))] }, height: o.height ?? 0.8, radius: o.radius ?? 0.62 });
 }
 
 /** Crawler pose: legs(i, side) -> [aY, aZ, bZ] in degrees (aY + = swept back, aZ + = lifted), rest merged in. */
@@ -454,10 +454,10 @@ const CRAWL_CLIPS = {
   death: clipDef(1.4, CK.keyframes([
     [0, cp()],
     [0.22, cp({ root: [0, 0.3, -0.1], body: [-20, 0, 70], head: [-10, 0, 0], jaw: [40, 0, 0] }, () => [0, 30, 10]), 'out'],
-    [0.46, cp({ root: [0.1, -0.1, -0.14], body: [0, 0, 178], head: [-16, 0, 0], jaw: [44, 0, 0], tail1: [-20, 0, 0] }, () => [0, 14, 20]), 'in'],
-    [0.6, cp({ root: [0.1, -0.13, -0.14], body: [0, 0, 180], head: [-12, 0, 0], jaw: [30, 0, 0], tail1: [-20, 0, 0] }, (i) => [(i - 1) * -12, 34, 40])],
-    [0.74, cp({ root: [0.1, -0.13, -0.14], body: [0, 0, 180], head: [-14, 0, 0], jaw: [36, 0, 0], tail1: [-24, 0, 0] }, (i) => [(i - 1) * -16, 20, 20])],
-    [1, cp({ root: [0.1, -0.13, -0.14], body: [0, 0, 180], head: [-10, 0, 0], jaw: [16, 0, 0], tail1: [-26, 0, 0] }, (i) => [(i - 1) * -20, 50, 78])],
+    [0.46, cp({ root: [0.1, -0.1, -0.14], body: [0, 0, 178], head: [-16, 0, 0], jaw: [44, 0, 0], tail1: [-20, 0, 0] }, () => [0, 10, -8]), 'in'],
+    [0.6, cp({ root: [0.1, -0.13, -0.14], body: [0, 0, 180], head: [-12, 0, 0], jaw: [30, 0, 0], tail1: [-20, 0, 0] }, (i) => [(i - 1) * -12, 14, 14])],
+    [0.74, cp({ root: [0.1, -0.13, -0.14], body: [0, 0, 180], head: [-14, 0, 0], jaw: [36, 0, 0], tail1: [-24, 0, 0] }, (i) => [(i - 1) * -16, 18, -22])],
+    [1, cp({ root: [0.1, -0.13, -0.14], body: [0, 0, 180], head: [-10, 0, 0], jaw: [16, 0, 0], tail1: [-26, 0, 0] }, (i) => [(i - 1) * -20, 24, -46])],
   ]), { after: null }),
 };
 const CRAWL_ALIASES = { bite: 'attack1', leap: 'attack2', pounce: 'attack2', spit: 'special1', burst: 'special1', roar: 'special1', taunt: 'special1', heavy: 'attack2' };
@@ -592,13 +592,13 @@ function wispHook(rig, state) {
 // registration
 // ---------------------------------------------------------------------------------------------------------------------
 const WOLVES = {
-  fahlwolf: { scale: 1, look: { fur: 0x767e86, dark: 0x3c4046, belly: 0x9aa2a8, eye: FAHL.eye, crack: FAHL.crack, seed: 7 }, clips: WOLF_CLIPS },
-  grauzahn: { scale: 1.72, look: { fur: 0x5d6168, dark: 0x25272c, belly: 0x8a8e94, eye: 0xe8f6ff, crack: 0xbfe2ff, seed: 11, hackles: 17, maneLen: 1.7, scars: true, spikes: true, tornEar: true, blind: true },
+  fahlwolf: { scale: 1, look: { fur: 0xaaa199, dark: 0x5e5552, belly: 0xd0c8be, eye: FAHL.eye, crack: FAHL.crack, seed: 7 }, clips: WOLF_CLIPS },
+  grauzahn: { scale: 1.72, look: { fur: 0x8c8480, dark: 0x4a4240, belly: 0xb4aca4, eye: 0xe8f6ff, crack: 0xbfe2ff, seed: 11, ridgeLen: 1.5, maneLen: 1.25, scars: true, tornEar: true, blind: true },
     clips: slowed(WOLF_CLIPS, 1.22) },
 };
 const CRAWLERS = {
-  moorkriecher: { scale: 1, look: { kind: 'moor', shell: 0x4a4636, dark: 0x25261c, belly: 0x5a5a40, leg: 0x34352a, eye: 0xc8f08a, seed: 3, height: 0.8, radius: 0.62 } },
-  eisbrut: { scale: 0.74, look: { kind: 'ice', shell: 0x9cc4d8, dark: 0x2a3c4c, belly: 0x49657a, leg: 0x7fa9c2, eye: 0xd6f4ff, seed: 9, height: 0.86, radius: 0.6 } },
+  moorkriecher: { scale: 1, look: { kind: 'moor', shell: 0x7a7450, dark: 0x3c3c2a, belly: 0x8a8a5c, leg: 0x55563c, eye: 0xc8f08a, seed: 3, height: 0.8, radius: 0.62 } },
+  eisbrut: { scale: 0.74, look: { kind: 'ice', shell: 0x9cc4d8, dark: 0x34506a, belly: 0x54789a, leg: 0x7fa9c2, eye: 0xd6f4ff, seed: 9, height: 0.86, radius: 0.6 } },
 };
 
 /** Register the wolf, crawler and wisp models. */

@@ -22,6 +22,14 @@ const CFG = {
   groundClearance: 0.4,
   groundNormal: 0.6, groundBoom: 0.7,   // hits on ground flatter than this keep at least this fraction of the boom
   closeLift: 0.5,            // extra height when the boom is squeezed short, to look over the hero's shoulder
+  // No room behind the hero (wall, tower, mine shaft): the camera climbs above him instead of closing in.
+  comfort: 3.2,              // boom length that counts as enough room
+  riseStep: 0.16, riseMax: 1.36, riseLambda: 5, riseBack: 1.8,
+  riseAhead: 0.6, riseFov: 7, // look this far in front of the hero from up there, through a wider lens
+  slipDelay: 0.6, slipLambda: 1.5, // … and the view slips sideways around slim obstacles when the player lets it
+  // Tall opponents: keep head and hero in frame together (shares of the vertical field of view around the centre).
+  frameTop: 0.29, frameBottom: 0.46, frameLambda: 4, frameReach: 20,
+  tallFrom: 2.2, tallDist: 0.5, tallDistMax: 2, pitchTall: 0.13,
   recentreDelay: 2.2, recentreLambda: 1.15, recentreMinSpeed: 1.2,
   lockYawLambda: 5, lockMaxDist: 28, lockFocusShift: 0.22, lockFocusMax: 2.2,
   fovWide: 50, fovNarrow: 58, fovAim: -7,
@@ -32,6 +40,9 @@ const CFG = {
 
 /** Yaw offsets tried by snapBehind, nearest to the wanted direction first. */
 const SNAP_OFFSETS = [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI];
+
+/** Yaw offsets tried when an obstacle sits right behind the hero. */
+const SLIP_OFFSETS = [0.35, -0.35, 0.7, -0.7];
 
 const EASES = {
   linear: (t) => t,
@@ -61,6 +72,9 @@ export function createCameraController() {
   let shoulder = CFG.shoulder;
   let colFrac = 1;                          // collision pull-in as a fraction of the desired boom length
   let lift = 0;                             // extra height to stay above terrain
+  let boom = CFG.dist;                      // length of the boom probed last (see roomFor)
+  let rise = 0;                             // extra pitch while there is no room behind the hero
+  let tilt = 0;                             // extra view elevation that keeps a tall opponent's head in frame
   let lookIdle = 0;
   let aimBlend = 0;
   let bossActive = false;
@@ -91,7 +105,7 @@ export function createCameraController() {
     lockTarget: null,
     /** 'follow' | 'cinematic' */
     mode: 'follow',
-    /** Current distance between pivot and camera after collision (others may fade the hero when very close). */
+    /** Current distance between pivot and camera after collision. */
     distance: CFG.dist,
 
     /** Follow this actor ({pos, yaw, height}); snaps behind it. */
@@ -112,7 +126,7 @@ export function createCameraController() {
     /** Drop all smoothing (after teleports): the next update starts exactly at the target. */
     snap() {
       hasPivot = false;
-      colFrac = 1; lift = 0; lookIdle = 0;
+      colFrac = 1; lift = 0; lookIdle = 0; tilt = 0;
       ahead.set(0, 0, 0); lockShift.set(0, 0, 0);
       blend.t = 1;
     },
@@ -250,6 +264,59 @@ export function createCameraController() {
     return best;
   }
 
+  /**
+   * Free boom length behind the hero for a view direction, measured from vOrigin toward the shoulder camera.
+   * Leaves the unit direction in vDir and the wanted length in `boom`.
+   */
+  function roomFor(yaw, pitch, length) {
+    const sy = Math.sin(yaw), cy = Math.cos(yaw), cp = Math.cos(pitch);
+    vDir.set(-cy * shoulder - sy * cp * length, Math.sin(pitch) * length, sy * shoulder - cy * cp * length);
+    boom = vDir.length();
+    vDir.multiplyScalar(1 / boom);
+    const hit = G.level?.raycast?.(vOrigin, vDir, boom + CFG.collisionMargin);
+    if (!hit) return boom;
+    const free = clamp(hit.dist - CFG.collisionMargin, CFG.minDist, boom);
+    // Gently rising ground behind the hero: ride up over it (terrain lift) instead of zooming into the hero.
+    return hit.normal?.y > CFG.groundNormal ? Math.max(free, boom * CFG.groundBoom) : free;
+  }
+
+  /** Extra pitch that gives the boom enough room, 0 when the wanted view has it (the best available otherwise). */
+  function riseNeeded(need) {
+    let best = roomFor(cam.yaw, cam.pitch, dist), extra = 0;
+    for (let p = Math.max(cam.pitch, 0); best < need && p < CFG.riseMax;) {
+      p = Math.min(p + CFG.riseStep, CFG.riseMax);
+      const room = roomFor(cam.yaw, p, dist);
+      if (room > best + 0.1) { best = room; extra = p - cam.pitch; }
+    }
+    return extra;
+  }
+
+  /** The opponent to keep in frame: the lock target, else a boss fought in front of the camera. */
+  function framedFoe(t, lt) {
+    if (lt || !bossActive) return lt;
+    for (const e of G.enemies) {
+      if (!e.isBoss || !e.alive) continue;
+      const dx = e.pos.x - t.pos.x, dz = e.pos.z - t.pos.z;
+      if (Math.hypot(dx, dz) < CFG.frameReach && Math.abs(angleDiff(cam.yaw, yawOf(dx, dz))) < 0.8) return e;
+    }
+    return null;
+  }
+
+  /** Raise vLook until the opponent's head is below the HUD strip, as far as the hero's feet stay in frame. */
+  function frameFoe(foe, tp, dt) {
+    const flat = Math.max(0.2, Math.hypot(vLook.x - vPos.x, vLook.z - vPos.z));
+    const centre = Math.atan2(vLook.y - vPos.y, flat);
+    let want = 0;
+    if (foe) {
+      const fov = THREE.MathUtils.degToRad(fovNow || CFG.fovWide);
+      const head = Math.atan2(foe.pos.y + (foe.height ?? 2) - vPos.y, Math.max(1, Math.hypot(foe.pos.x - vPos.x, foe.pos.z - vPos.z)));
+      const feet = Math.atan2(tp.y - vPos.y, Math.max(0.3, Math.hypot(tp.x - vPos.x, tp.z - vPos.z)));
+      want = Math.max(0, Math.min(head - fov * CFG.frameTop, feet + fov * CFG.frameBottom) - centre);
+    }
+    tilt = damp(tilt, want, CFG.frameLambda, dt);
+    if (tilt > 0.001) vLook.y = vPos.y + Math.tan(centre + tilt) * flat;
+  }
+
   function unhide() {
     if (hidden) { hidden.visible = true; hidden = null; }
   }
@@ -285,7 +352,8 @@ export function createCameraController() {
 
     // --- target motion (from position deltas: works for every kind of actor)
     let vx = 0, vz = 0;
-    if (!hasPivot || tp.distanceToSquared(lastTargetPos) > CFG.teleportDist * CFG.teleportDist) {
+    const fresh = !hasPivot || tp.distanceToSquared(lastTargetPos) > CFG.teleportDist * CFG.teleportDist;
+    if (fresh) {
       pivot.set(tp.x, tp.y + height * CFG.pivotHeight, tp.z);
       ahead.set(0, 0, 0); lockShift.set(0, 0, 0);
       colFrac = 1; lift = 0;
@@ -299,12 +367,14 @@ export function createCameraController() {
 
     // --- lock-on framing / gentle auto-recentre
     const lt = validateLock(t);
+    const foe = framedFoe(t, lt);
+    const tall = foe ? Math.max(0, (foe.height ?? 2) - CFG.tallFrom) : 0;
     let sep = 0;
     if (lt) {
       const dx = lt.pos.x - tp.x, dz = lt.pos.z - tp.z;
       sep = Math.hypot(dx, dz);
       if (sep > 0.3) cam.yaw = dampAngle(cam.yaw, yawOf(dx, dz), CFG.lockYawLambda, dt);
-      if (lookIdle > 1) cam.pitch = damp(cam.pitch, CFG.pitchDefault, 1.2, dt);
+      if (lookIdle > 1) cam.pitch = damp(cam.pitch, lerp(CFG.pitchDefault, CFG.pitchTall, clamp01(tall / 2)), 1.2, dt);
       const shift = Math.min(sep * CFG.lockFocusShift, CFG.lockFocusMax) / Math.max(sep, 0.001);
       lockShift.x = damp(lockShift.x, dx * shift, 3, dt);
       lockShift.z = damp(lockShift.z, dz * shift, 3, dt);
@@ -338,32 +408,32 @@ export function createCameraController() {
     else if (lt) wantDist = CFG.distLock + Math.min(sep * 0.12, 1.6);
     else if (bossActive) wantDist = CFG.distBoss;
     else if (G.combat?.inCombat) wantDist = CFG.distCombat;
+    if (!aiming) wantDist += Math.min(tall * CFG.tallDist, CFG.tallDistMax);
     dist = damp(dist, wantDist, aiming ? 7 : 2.4, dt);
     shoulder = lerp(CFG.shoulder, CFG.shoulderAim, aimBlend);
 
-    // --- desired camera position on the orbit
-    const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
-    const sp = Math.sin(cam.pitch), cp = Math.cos(cam.pitch);
-    const rx = -cy, rz = sy;                                   // flat right vector
+    // --- room for the boom: climb above the hero when a wall is right behind him, slip around slim obstacles
     vOrigin.set(pivot.x + ahead.x, pivot.y, pivot.z + ahead.z);
-    vPos.set(vOrigin.x + rx * shoulder - sy * cp * dist, vOrigin.y + sp * dist, vOrigin.z + rz * shoulder - cy * cp * dist);
-
-    // --- collision: one ray from the pivot to the camera; pull in fast, ease back out slowly
-    vDir.subVectors(vPos, vOrigin);
-    const boom = vDir.length();
-    vDir.multiplyScalar(1 / boom);
-    const level = G.level;
-    let allowed = 1;
-    const hit = level?.raycast ? level.raycast(vOrigin, vDir, boom + CFG.collisionMargin) : null;
-    if (hit) {
-      allowed = clamp((hit.dist - CFG.collisionMargin) / boom, CFG.minDist / boom, 1);
-      // Gently rising ground behind the hero: ride up over it (terrain lift below) instead of zooming into the hero.
-      if (hit.normal && hit.normal.y > CFG.groundNormal) allowed = Math.max(allowed, CFG.groundBoom);
+    const need = Math.min(dist, CFG.comfort);
+    const wantRise = riseNeeded(need);
+    if (wantRise > 0 && !lt && !aiming && lookIdle > CFG.slipDelay) {
+      for (const off of SLIP_OFFSETS) {
+        if (roomFor(cam.yaw + off, cam.pitch, dist) < need) continue;
+        cam.yaw = dampAngle(cam.yaw, cam.yaw + off, CFG.slipLambda, dt);
+        break;
+      }
     }
-    colFrac = damp(colFrac, allowed, allowed < colFrac ? CFG.pullIn : CFG.easeOut, dt);
+    rise = fresh ? wantRise : damp(rise, wantRise, wantRise > rise ? CFG.riseLambda : CFG.riseBack, dt);
+    const high = clamp01(rise / 0.9);
+
+    // --- camera position on the orbit: pull in fast on contact, ease back out slowly
+    const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
+    const rx = -cy, rz = sy;                                   // flat right vector
+    const allowed = roomFor(cam.yaw, cam.pitch + rise, dist) / boom;
+    colFrac = fresh ? allowed : damp(colFrac, allowed, allowed < colFrac ? CFG.pullIn : lerp(CFG.easeOut, 6, high), dt);
     if (allowed < colFrac && colFrac - allowed < 0.02) colFrac = allowed;
-    vPos.copy(vOrigin).addScaledVector(vDir, boom * colFrac);
     cam.distance = boom * colFrac;
+    vPos.copy(vOrigin).addScaledVector(vDir, cam.distance);
     // A boom squeezed against a wall would put the camera inside the hero: hide the model instead of showing its insides.
     const body = t.group;
     if (body) {
@@ -374,8 +444,8 @@ export function createCameraController() {
     vPos.y += close * CFG.closeLift;
 
     // --- stay above the terrain
-    if (level?.heightAt) {
-      const ground = level.heightAt(vPos.x, vPos.z);
+    if (G.level?.heightAt) {
+      const ground = G.level.heightAt(vPos.x, vPos.z);
       const need = Number.isFinite(ground) ? Math.max(0, ground + CFG.groundClearance - vPos.y) : 0;
       lift = need > lift ? need : damp(lift, need, 4, dt);
       vPos.y += lift;
@@ -383,8 +453,10 @@ export function createCameraController() {
 
     // --- orientation: aim slightly above the pivot on the shoulder side
     // (the lock-on shift moves only the point looked at: the boom stays anchored to the hero, who must stay in frame)
-    vLook.set(vOrigin.x + lockShift.x + rx * shoulder, vOrigin.y + CFG.lookRaise + close * CFG.closeLift * 0.4,
-      vOrigin.z + lockShift.z + rz * shoulder);
+    const front = high * CFG.riseAhead;
+    vLook.set(vOrigin.x + lockShift.x + rx * shoulder + sy * front, vOrigin.y + CFG.lookRaise + close * CFG.closeLift * 0.4,
+      vOrigin.z + lockShift.z + rz * shoulder + cy * front);
+    frameFoe(foe, tp, dt);
     camera.position.copy(vPos);
     camera.lookAt(vLook);
 
@@ -456,7 +528,7 @@ export function createCameraController() {
       kick = kickAmp * kickFalloff();
       if (kickT >= kickDur) kickAmp = 0;
     }
-    const want = base + (cine.active ? 0 : CFG.fovAim * aimBlend) + kick;
+    const want = base + (cine.active ? 0 : CFG.fovAim * aimBlend + CFG.riseFov * clamp01(rise / 0.9)) + kick;
     if (Math.abs(want - fovNow) > 0.01) {
       fovNow = want;
       camera.fov = want;

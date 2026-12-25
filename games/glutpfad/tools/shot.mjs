@@ -9,6 +9,7 @@
 //   --top [--height 70]         map view from above instead of the follow camera
 //   --mobile                    844x390 touch context instead of 960x540 desktop
 //   --quality <low|medium|high> render tier (default medium)   --wait <s> simulated seconds before the shot (default 1.5)
+//   --enemies wicht:3,schrat:1  spawn enemies in front of the hero (after moving him)   --boss <id>  a boss fight there
 //   --nohud                     hide the HUD overlay           --autopilot <s> let the bot play that long first
 // Starts its own server on a free port. Exit code 1 on console errors.
 import { parseArgs, startServer, openBrowser, openGame, outPath } from './dev-core-lib.mjs';
@@ -48,6 +49,18 @@ try {
       await page.evaluate(([px, pz]) => window.__glut.teleport(px, pz), [x, z]);
     }
     if (args.yaw !== undefined) await page.evaluate(([y, p]) => window.__glut.look(y, p), [Number(args.yaw), Number(args.pitch ?? 0.3)]);
+    if (args.enemies || args.boss) {
+      await page.evaluate(([list, boss]) => {
+        const { G } = window.__glut, p = G.player.pos, yaw = G.cam.yaw;
+        const spot = (side, ahead) => {
+          const x = p.x + Math.sin(yaw) * ahead + Math.cos(yaw) * side, z = p.z + Math.cos(yaw) * ahead - Math.sin(yaw) * side;
+          return G.level.nearestWalkable(x, z, 8) ?? { x, z };
+        };
+        const types = list.flatMap(([type, n]) => Array(n).fill(type));
+        types.forEach((type, i) => { const s = spot((i - (types.length - 1) / 2) * 2.4, 6 + (i % 2) * 2.5); G.game.spawnEnemy(type, s.x, s.z, { aggro: 'hunt' }); });
+        if (boss) { const s = spot(0, 8), b = G.game.spawnBoss(boss, s.x, s.z); G.ui.bossBar(b, b.name, b.title); }
+      }, [String(args.enemies ?? '').split(',').filter((e) => e && e !== 'true').map((e) => { const [type, n] = e.split(':'); return [type, Number(n ?? 1)]; }), args.boss ?? null]);
+    }
     await page.evaluate((n) => window.__glut.step(1 / 30, n), Math.max(1, Math.round(Number(args.wait ?? 1.5) * 30)));
     if (args.nohud || args.top) await page.evaluate(() => { document.getElementById('ui').style.opacity = '0'; });
     if (args.top) {

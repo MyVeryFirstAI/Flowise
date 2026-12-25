@@ -3,9 +3,17 @@
 // The runner talks to the rest of the game only through G.* (see docs/ARCHITECTURE.md).
 import { G } from '../core/ctx.js';
 import { TAU, clamp, distSq2D, makeRng, resolveText, yawOf } from '../core/util.js';
-import { HERO_NAMES } from './schema.js';
+import { BOSS_SPEAKERS, HERO_NAMES } from './schema.js';
 import { HANDLERS } from './beats/index.js';
 import { noop } from './beats/helpers.js';
+
+/** Sound of an interactive object that changes state silently; all other types play their own in setState(). */
+const OBJECT_SFX = { beacon: 'beacon_ignite', brazier: 'spell_fire', campfire: 'spell_fire', shrine: 'heal' };
+
+/** Track that plays from the moment a beacon burns until the next 'music' beat. */
+const BEACON_MUSIC = 'hope';
+/** Seconds after the start in which object changes are scene dressing: no sound, no music. */
+const SCENE_SETUP = 0.5;
 
 /** Instant beats one thread may chain within a single update before yielding to the next frame. */
 const BEATS_PER_UPDATE = 64;
@@ -304,12 +312,15 @@ class ScriptRunner {
   /** The profile checkpoint if it can be resumed in this chapter; a checkpoint saved in another chapter is ignored. */
   usableCheckpoint(cp) {
     if (!cp || !Number.isInteger(cp.beat) || cp.beat <= 0) return null;
+    // The script may have changed since the save: the checkpoint's id finds its beat again.
+    const script = this.chapter.script, named = cp.id ? script.findIndex((b) => b?.do === 'checkpoint' && b.id === cp.id) : -1;
+    if (named < 0 && cp.beat >= script.length) return null;
     const places = Object.keys(cp.flags ?? {}).filter((key) => key.startsWith('_cp:'));
     if (places.length && !places.includes(`_cp:${this.chapter.id}`)) {
       console.warn(`[script] ${this.chapter.id}: checkpoint belongs to another chapter – starting from the beginning`);
       return null;
     }
-    return cp;
+    return named >= 0 && named !== cp.beat ? { ...cp, beat: named } : cp;
   }
 
   /** Drop this chapter's bookkeeping flags and, when resuming, bring every flag back to the checkpoint snapshot. */
@@ -430,7 +441,20 @@ class ScriptRunner {
   setObject(id, patch, path) {
     const o = this.object(id, path);
     if (!o || !patch) return;
-    if (typeof o.setState === 'function') o.setState(patch); else o.state = { ...o.state, ...patch };
+    o.setState?.(patch);
+    if (o.type === 'beacon' && patch.lit) this.music = BEACON_MUSIC;
+  }
+
+  /**
+   * Change an object in play: the new state, the sound of the types that have none of their own, and the hopeful
+   * theme when a beacon starts to burn. Changes during the first moment of a chapter only dress the scene.
+   */
+  useObject(o, patch) {
+    const changes = Object.keys(patch).some((key) => patch[key] && o.state?.[key] !== patch[key]);
+    o.setState?.(patch);
+    if (!changes || this.time < SCENE_SETUP) return;
+    if (OBJECT_SFX[o.type]) G.audio?.playSfx?.(OBJECT_SFX[o.type], { pos: o });
+    if (o.type === 'beacon' && patch.lit) this.setBaseMusic(BEACON_MUSIC);
   }
 
   // ───────────────────────────────────────────── text ─────────────────────────────────────────────
@@ -442,7 +466,7 @@ class ScriptRunner {
     if (!who || who === 'narrator') return '';
     if (who === 'milo') return 'Milo';
     if (who === 'hero') return this.heroName;
-    return this.npcNames.get(who) ?? this.npcs.get(who)?.name ?? '';
+    return this.npcNames.get(who) ?? this.npcs.get(who)?.name ?? BOSS_SPEAKERS[who] ?? '';
   }
 
   /** Resolve dialogue lines to [{who, name, text, dur}]; `autoDur` fills in a reading time for barks. */
@@ -590,8 +614,12 @@ class ScriptRunner {
     if (patch.weather) G.weather?.set?.(patch.weather, patch.weatherIntensity ?? 1);
   }
 
-  /** 'give' beat: hand the reward to the game and announce it. */
-  grant(def) {
+  /** 'give' beat: hand the reward to the game and announce it. A retry does not pay a second time. */
+  grant(def, path) {
+    if (G.game?.claimReward?.(path) === false) {
+      if (/\.o\d+\./.test(path)) G.ui?.toast?.('Diese Belohnung hast du schon erhalten.');
+      return;
+    }
     const reward = { xp: def.xp ?? 0, gold: def.gold ?? 0, potions: def.potions ?? 0, item: def.item ?? null };
     let result = null;
     if (G.game?.grant) result = G.game.grant(reward);
@@ -644,21 +672,28 @@ class ScriptRunner {
     if (!p) return;
     if (actor) {
       this.snapActor(actor, p.x, p.z);
-      if (def.yaw !== undefined) actor.yaw = def.yaw;
+      if (def.yaw !== undefined) actor.yaw = actor.homeYaw = def.yaw;
+      if (def.ally !== undefined) actor.setAlly?.(def.ally);
+      if (def.wander !== undefined) actor.wander = def.wander === true ? 4 : +def.wander;
+      if (def.order) actor.setOrder?.(def.order);
       return;
     }
     let spawned = null;
-    try { spawned = G.game?.spawnNpc?.(def.id, p.x, p.z, { name: def.name, model: def.model, yaw: def.yaw ?? 0 }) ?? null; } catch (err) {
+    try { spawned = G.game?.spawnNpc?.(def.id, p.x, p.z, { name: def.name, model: def.model, yaw: def.yaw ?? 0, wander: def.wander, ally: def.ally }) ?? null; } catch (err) {
       this.warn(path, `spawnNpc("${def.id}") failed: ${err?.message ?? err}`);
     }
     if (!spawned) return;
     spawned.npcId ??= def.id;
+    if (def.order) spawned.setOrder?.(def.order);
     this.npcs.set(def.id, spawned);
   }
 
-  setMiloMode(def, path) {
+  /** 'milo' beat: behaviour and, optionally, the strength of his lantern (`light`, 1 = normal). */
+  setMilo(def, path) {
     const m = G.halfling;
-    if (typeof m?.setMode !== 'function') return;
+    if (!m) return;
+    if (def.light !== undefined) m.lightLevel = clamp(def.light, 0, 1.5);
+    if (!def.mode) return;
     const p = def.at ? this.pos(def.at, path) : null;
     if (p) m.setMode(def.mode, p); else m.setMode(def.mode);
   }
@@ -679,6 +714,7 @@ class ScriptRunner {
     actor.pos.x = px; actor.pos.z = pz;
     actor.pos.y = L?.heightAt?.(px, pz) ?? actor.pos.y;
     actor.vel?.set?.(0, 0, 0);
+    actor.setOrder?.(actor.order);           // an NPC's post moves along, or he would walk back to the old one
   }
 
   /** Move hero and Milo to (x,z). */

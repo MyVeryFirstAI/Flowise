@@ -387,10 +387,23 @@ function neutral(pattern, lo = 0.7, drift = 0.06, seed = 3) {
 }
 const heightOnly = (hfn) => (u, v, o) => { o.h = clamp01(hfn(u, v)); };
 
+/** Overlapping pointed leaves, one per lattice cell, stacked in random order; gaps stay dark. */
 const leafPattern = heightOnly((u, v) => {
-  worley(u, v, 9, 31);
-  const body = smoothstep(0.02, 0.3, W.f2 - W.f1);
-  return body * (0.45 + W.id * 0.55) * (0.75 + fbm(u, v, 40, 40, 2, 33) * 0.4);
+  const N = 9, x = u * N, y = v * N, xi = Math.floor(x), yi = Math.floor(y);
+  let order = -1, h = 0.04;
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      const cx = xi + i, cy = yi + j, wx = wrap(cx, N), wy = wrap(cy, N), rank = hash2(wx, wy, 35);
+      if (rank < order) continue;
+      const a = hash2(wx, wy, 33) * TAU, dx = x - cx - 0.2 - 0.6 * hash2(wx, wy, 31), dy = y - cy - 0.2 - 0.6 * hash2(wx, wy, 32);
+      const along = (dx * Math.cos(a) + dy * Math.sin(a)) / 0.95, across = Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) / 0.42;
+      const width = 1 - along * along;
+      if (width <= 0 || across > width) continue;
+      order = rank;
+      h = (0.42 + 0.5 * rank) * (0.72 + 0.28 * along) * (0.7 + 0.3 * smoothstep(0, 0.12, across)) + 0.1 * (1 - across / width);
+    }
+  }
+  return h;
 });
 const needlePattern = heightOnly((u, v) => {
   const a = ridge(fbm(u + v, v, 90, 8, 2, 41)), b = ridge(fbm(u - v, v, 90, 8, 2, 43));
@@ -441,21 +454,21 @@ const MATERIAL_DEFS = {
       o.h = h;
     },
   },
-  leaf: { size: 256, pattern: neutral(leafPattern, 0.52, 0.1), params: { color: 0x3d5c30, roughness: 0.82, side: THREE.DoubleSide } },
+  leaf: { size: 256, pattern: neutral(leafPattern, 0.36, 0.1), params: { color: 0x3d5c30, roughness: 0.82, side: THREE.DoubleSide } },
   pine: { size: 256, pattern: neutral(needlePattern, 0.5, 0.07), params: { color: 0x27442e, roughness: 0.86, side: THREE.DoubleSide } },
-  rock: { size: 256, normal: 2.0, pattern: rock({ dark: 0x35332f, mid: 0x6a6862, light: 0x938f86, seed: 211 }), params: { roughness: 0.93 } },
+  rock: { size: 256, normal: 1.3, pattern: rock({ dark: 0x514f4b, mid: 0x74726d, light: 0x94918a, cracks: 0.3, seed: 211 }), params: { roughness: 0.96 } },
   stone_wall: {
-    size: 256, normal: 2.4, params: { roughness: 0.92 },
-    pattern: tiles({ stone: 0x77726a, stoneB: 0x5d5a55, gap: 0x2b2926, nx: 4, ny: 8, offset: 0.5, bevel: 0.1, wear: 0.9, seed: 221 }),
+    size: 256, normal: 0.9, params: { roughness: 0.97 },
+    pattern: tiles({ stone: 0x827e78, stoneB: 0x6c6965, gap: 0x46433f, nx: 4, ny: 8, offset: 0.5, bevel: 0.1, wear: 0.9, seed: 221 }),
   },
-  wood: { size: 256, normal: 1.4, pattern: planks({ dark: 0x3a2818, mid: 0x6b4e33, light: 0x8a6a48, seed: 231 }), params: { roughness: 0.86 } },
+  wood: { size: 256, normal: 1.2, pattern: planks({ dark: 0x4a3826, mid: 0x755a40, light: 0x927454, seed: 231 }), params: { roughness: 0.86 } },
   thatch: { size: 256, normal: 1.8, pattern: thatch({ dark: 0x4a3c20, mid: 0x8a7444, light: 0xb09a62, seed: 241 }), params: { roughness: 0.97 } },
   metal: { size: 128, pattern: neutral(brushedPattern, 0.72, 0.03), params: { color: 0x9a9da3, roughness: 0.42, metalness: 0.6 } },
   dark_metal: { size: 128, pattern: neutral(brushedPattern, 0.6, 0.05, 9), params: { color: 0x3c3e45, roughness: 0.58, metalness: 0.55 } },
   cloth: { size: 128, pattern: neutral(weavePattern, 0.68, 0.04), params: { color: 0x5a4a44, roughness: 0.95, side: THREE.DoubleSide } },
   leather: { size: 128, pattern: neutral(leatherPattern, 0.62, 0.06), params: { color: 0x5c4028, roughness: 0.78 } },
   skin: { size: 128, pattern: neutral(skinPattern, 0.86, 0.05), params: { color: 0xc79a7a, roughness: 0.72 } },
-  snow: { size: 256, pattern: snow({ white: 0xf2f6fb, shade: 0xb9c6d8, seed: 251 }), params: { roughness: 0.88 } },
+  snow: { size: 256, pattern: snow({ white: 0xbec4cb, shade: 0x919dae, seed: 251 }), params: { roughness: 0.88 } },
   ice: {
     size: 256, normal: 1.2, pattern: ice({ base: 0xb5d6ea, deep: 0x6f9fc0, crack: 0xf2fbff, seed: 261 }),
     params: { roughness: 0.16, metalness: 0.1, emissive: 0x16303f, emissiveIntensity: 0.5 },
@@ -520,7 +533,7 @@ const gravel = (stone, stoneB, bed, seed, freq = 18) => cobble({ stone, stoneB, 
 /** biome → { base, path, cliff } pattern factories (built lazily so unused biomes cost nothing). */
 const BIOME_DEFS = {
   meadow: () => ({
-    base: grass({ dark: 0x1e2a14, mid: 0x34441f, light: 0x4d5c2b, dry: 0x6a6234, dryAmount: 0.55, seed: 301 }),
+    base: grass({ dark: 0x2a3818, mid: 0x445626, light: 0x637336, dry: 0x84773e, dryAmount: 0.55, seed: 301 }),
     path: blend(soil({ dark: 0x362a1e, mid: 0x5a4634, light: 0x77624a, freq: 6, seed: 303 }),
       gravel(0x7a7062, 0x5a5248, 0x3e3226, 305), { freq: 6, lo: 0.52, hi: 0.6, seed: 307 }),
     cliff: rock({ dark: 0x2c2823, mid: 0x5a5347, light: 0x7d7566, strata: 5, seed: 309 }),
@@ -541,46 +554,47 @@ const BIOME_DEFS = {
   highland: () => ({
     base: blend(grass({ dark: 0x2c2a1c, mid: 0x55512f, light: 0x7a7444, seed: 341 }),
       soil({ dark: 0x2a1f28, mid: 0x4f3a4a, light: 0x77586c, freq: 9, grain: 0.55, seed: 343 }), { freq: 5, lo: 0.46, hi: 0.56, seed: 345 }),
-    path: gravel(0x857c70, 0x625a52, 0x453d35, 347, 20),
+    path: blend(soil({ dark: 0x4a433e, mid: 0x6b625b, light: 0x887e75, freq: 7, grain: 0.5, seed: 346 }),
+      gravel(0x8a8178, 0x777069, 0x625a53, 347, 22), { freq: 6, lo: 0.5, hi: 0.62, seed: 348 }),
     cliff: rock({ dark: 0x35332f, mid: 0x65625c, light: 0x8d8980, freq: 3, strata: 3, seed: 349 }),
   }),
   mine: () => ({
-    base: rock({ dark: 0x121110, mid: 0x2a2826, light: 0x45423e, freq: 5, cracks: 0.8, seed: 351 }),
-    path: gravel(0x55504a, 0x3c3834, 0x221f1c, 353, 22),
-    cliff: rock({ dark: 0x100f11, mid: 0x26252a, light: 0x47444a, freq: 3, strata: 4, cracks: 0.9, seed: 355 }),
+    base: rock({ dark: 0x26221f, mid: 0x46413c, light: 0x686058, freq: 5, cracks: 0.7, seed: 351 }),
+    path: gravel(0x7a7064, 0x5a5148, 0x38302a, 353, 22),
+    cliff: rock({ dark: 0x26221f, mid: 0x4c4642, light: 0x766c64, freq: 3, strata: 4, cracks: 0.9, seed: 355 }),
   }),
   mountain: () => ({
-    base: snow({ white: 0xe9eef5, shade: 0xa9b8cc, seed: 361 }),
-    path: blend(snow({ white: 0xc9d2dc, shade: 0x8c9aac, seed: 363 }),
+    base: snow({ white: 0xaab3bd, shade: 0x7b899c, seed: 361 }),
+    path: blend(snow({ white: 0x919ba6, shade: 0x677483, seed: 363 }),
       rock({ dark: 0x35373a, mid: 0x5f6468, light: 0x868c90, freq: 5, seed: 365 }), { freq: 6, lo: 0.5, hi: 0.58, seed: 367 }),
     cliff: blend(rock({ dark: 0x1f2124, mid: 0x44484d, light: 0x6c7278, freq: 3, strata: 4, seed: 369 }),
-      snow({ white: 0xe4eaf2, shade: 0xb0bccc, seed: 371 }), { freq: 4, lo: 0.52, hi: 0.6, settle: 0.8, seed: 373 }),
+      snow({ white: 0xa9b1bb, shade: 0x828e9d, seed: 371 }), { freq: 4, lo: 0.52, hi: 0.6, settle: 0.8, seed: 373 }),
   }),
   ruins: () => ({
-    base: blend(soil({ dark: 0x2d281f, mid: 0x554c3c, light: 0x7a6e58, freq: 6, grain: 0.45, seed: 381 }),
-      grass({ dark: 0x2a2c1a, mid: 0x4c4a2a, light: 0x6e6638, seed: 383 }), { freq: 5, lo: 0.52, hi: 0.62, seed: 385 }),
-    path: cobble({ stone: 0x79736a, stoneB: 0x56524c, mortar: 0x2e2a24, freq: 7, seed: 387 }),
+    base: blend(soil({ dark: 0x33353a, mid: 0x5c5f66, light: 0x868991, freq: 6, grain: 0.45, seed: 381 }),
+      grass({ dark: 0x2e322f, mid: 0x51564f, light: 0x777b72, seed: 383 }), { freq: 5, lo: 0.52, hi: 0.62, seed: 385 }),
+    path: cobble({ stone: 0x807c76, stoneB: 0x625e5a, mortar: 0x3a3733, freq: 11, seed: 387 }),
     cliff: blend(tiles({ stone: 0x6d675e, stoneB: 0x504c46, gap: 0x24221f, nx: 3, ny: 6, offset: 0.5, bevel: 0.1, wear: 1.2, seed: 389 }),
       rock({ dark: 0x2a2824, mid: 0x55514a, light: 0x777268, seed: 391 }), { freq: 3, lo: 0.48, hi: 0.56, seed: 393 }),
   }),
   grove: () => ({
     base: grass({ dark: 0x2c3d3a, mid: 0x556c64, light: 0x86a096, dry: 0xaab4c2, dryAmount: 0.4, seed: 401 }),
-    path: blend(cobble({ stone: 0x8a9088, stoneB: 0x6a726c, mortar: 0x3a463c, freq: 6, seed: 403 }), moss(405),
+    path: blend(cobble({ stone: 0x949a9a, stoneB: 0x747c7c, mortar: 0x46544c, freq: 10, seed: 403 }), moss(405),
       { freq: 6, lo: 0.5, hi: 0.6, settle: -0.9, seed: 407 }),
     cliff: blend(rock({ dark: 0x3d4244, mid: 0x777e80, light: 0xa4aaa8, freq: 3, strata: 3, seed: 409 }), moss(411),
       { freq: 5, lo: 0.52, hi: 0.62, seed: 413 }),
   }),
   waste: () => ({
-    base: blend(soil({ dark: 0x4b515a, mid: 0x7b828c, light: 0xa0a8b2, freq: 6, grain: 0.4, seed: 421 }),
-      snow({ white: 0xcdd6e2, shade: 0x97a5b8, seed: 423 }), { freq: 9, lo: 0.44, hi: 0.62, settle: -0.4, seed: 425 }),
-    path: ice({ base: 0x9dbdd0, deep: 0x567c98, crack: 0xe6f4fb, freq: 4, seed: 427 }),
+    base: blend(soil({ dark: 0x444a52, mid: 0x6e757e, light: 0x8e959e, freq: 6, grain: 0.4, seed: 421 }),
+      snow({ white: 0xb0b8c2, shade: 0x828e9e, seed: 423 }), { freq: 9, lo: 0.44, hi: 0.62, settle: -0.4, seed: 425 }),
+    path: ice({ base: 0x88a6b8, deep: 0x4a6d86, crack: 0xcfdfe8, freq: 4, seed: 427 }),
     cliff: blend(rock({ dark: 0x0f1114, mid: 0x262a30, light: 0x444a52, freq: 3, strata: 5, cracks: 0.9, seed: 429 }),
       ice({ base: 0x9ec2d8, deep: 0x5a86a4, crack: 0xeaf6fc, freq: 6, seed: 431 }), { freq: 4, lo: 0.56, hi: 0.62, seed: 433 }),
   }),
   citadel: () => ({
-    base: tiles({ stone: 0x232328, stoneB: 0x18181c, gap: 0x08080a, nx: 4, ny: 4, bevel: 0.05, wear: 0.5, seed: 441 }),
-    path: tiles({ stone: 0x3a3a41, stoneB: 0x2c2c32, gap: 0x101013, nx: 4, ny: 8, offset: 0.5, bevel: 0.06, wear: 0.8, seed: 443 }),
-    cliff: rock({ dark: 0x09090b, mid: 0x1c1c21, light: 0x34343b, freq: 3, strata: 8, cracks: 0.9, seed: 445 }),
+    base: tiles({ stone: 0x45434c, stoneB: 0x35333c, gap: 0x1a191f, nx: 4, ny: 4, bevel: 0.05, wear: 0.5, seed: 441 }),
+    path: tiles({ stone: 0x5e5b66, stoneB: 0x4c4954, gap: 0x26242c, nx: 4, ny: 8, offset: 0.5, bevel: 0.06, wear: 0.8, seed: 443 }),
+    cliff: tiles({ stone: 0x4a4752, stoneB: 0x35333c, gap: 0x18171d, nx: 3, ny: 6, offset: 0.5, bevel: 0.07, wear: 0.9, seed: 445 }),
   }),
 };
 

@@ -2,15 +2,18 @@
 // is the expressive generic builder used for enemies and NPCs. One skinned mesh (one draw call) per character,
 // weapons and gear are embedded into that mesh.
 import * as THREE from '../three.js';
-import { buildHumanoidBlueprint, Rig } from './rig.js';
+import { buildHumanoidBlueprint, Rig, HERO_FILL } from './rig.js';
 import { Animator, solveArm } from './anim.js';
 import { weaponAttachment } from './weapons.js';
 import { smoothstep } from '../core/util.js';
+import './creatures/heroes.js';
 
 const registry = new Map();
 const blueprintCache = new Map();
 const specCache = new WeakMap();
 const _v = new THREE.Vector3();
+/** Aura colour of elites: hot red-orange that no regular enemy light uses. */
+export const ELITE_AURA = 0xff4a1e;
 
 /**
  * Register a model builder so buildCharacter(id, opts) resolves it. builder(opts, id) must return the character object
@@ -54,7 +57,7 @@ const SLOT_SIDE = { handR: 'R', armR: 'R', handL: 'L', armL: 'L', lantern: 'L' }
  *   holds: {L?, R?} arm poses (default: from the weapons), posture: name|pose, dodge: 'roll'|'step', runSpeed, glow, scale.
  * @param {object} [opts] { scale, cacheKey, seed }
  * @returns {{id:string, group:THREE.Group, rig:Rig, anim:Animator, sockets:object, height:number, radius:number,
- *   weapons:object, bow:object|null, setWeaponVisible:Function, stowWeapon:Function, setGlow:Function, flash:Function, dispose:Function}}
+ *   weapons:object, bow:object|null, setWeaponVisible:Function, stowWeapon:Function, setGlow:Function, setElite:Function, flash:Function, dispose:Function}}
  */
 export function buildHumanoid(spec, opts = {}) {
   let bp = opts.cacheKey ? blueprintCache.get(opts.cacheKey) : specCache.get(spec);
@@ -64,7 +67,7 @@ export function buildHumanoid(spec, opts = {}) {
     bp.cached = true;
     if (opts.cacheKey) blueprintCache.set(opts.cacheKey, bp); else specCache.set(spec, bp);
   }
-  const rig = new Rig(bp, { seed: opts.seed });
+  const rig = new Rig(bp, { seed: opts.seed, dusk: spec.dusk, fill: spec.fill });
   const scale = (opts.scale ?? 1) * (spec.scale ?? 1);
   const group = new THREE.Group();
   group.name = 'character:' + (opts.id ?? spec.id ?? 'humanoid');
@@ -122,6 +125,8 @@ export function buildHumanoid(spec, opts = {}) {
     },
     setGlow(v) { rig.setGlow(v); },
     flash(color, strength, dur) { rig.flash(color, strength, dur); },
+    /** Elite look: pulsing coloured aura around the silhouette; false removes it. */
+    setElite(on = true, color = ELITE_AURA) { rig.setAura(on ? color : null); },
     dispose() { rig.dispose(); group.removeFromParent(); },
   };
   return character;
@@ -136,68 +141,79 @@ export function disposeCharacterCache() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The party
 // ---------------------------------------------------------------------------------------------------------------------
-/** Sylwen Nachtlaub – elven ranger: dark green hooded cloak, leather armour, silver-blonde braid, longbow, quiver. */
+/**
+ * Sylwen Nachtlaub – elven ranger: brown skin, sage-green braid, rust and moss layered cloaks cut on the slant, a cape of
+ * leaf scales over the bow shoulder, tall recurve bow with a drop of lantern glass.
+ */
 export const SPEC_ELF = {
-  id: 'elf', height: 1.85, legRatio: 0.53, shoulderWidth: 0.37, bulk: 0.86, headScale: 0.97, neck: 1.25, armScale: 1.03, bust: 0.5, footScale: 0.92,
-  colors: { skin: 0xd8bfae, hair: 0xd8d0b0, eye: 0x1c2a20, torso: 0x5a4430, sleeve: 0x36473a, legs: 0x2e2e26, boots: 0x3c2c1e, belt: 0x2a1e14,
-    cloak: 0x2a4634, lining: 0x16241b, trim: 0xb7a468, metal: 0x8c8f8a, accent: 0x5a6b3a },
-  face: { jaw: 0.84, nose: 0.75, ears: 'long', earSize: 1.0, brow: 0.0, browSize: 0.8, eyeSize: 1.16, lips: 0x9c5548 },
-  hair: { style: 'braid', side: 'R', beads: 10, volume: 1.15, fringe: true, tie: 0x5a6b3a },
-  outfit: [['boots', { height: 0.86, cuff: 0x4a3826 }], ['skirt', { length: 0.3, color: 0x5a4430, mat: 'leather', flare: 0.28, trim: 0x2f2318 }],
-    ['belt', { buckleColor: 0xb7a468 }], ['pouch', { side: 'L' }], ['strap', { side: 'R' }],
-    ['bracers', { mat: 'leather', color: 0x3c2c1c }], ['cloak', { length: 0.66, clasp: 0xb7a468 }], ['hood', { up: false }],
-    ['quiver', { at: 'hip', fletch: 0xd9d2bf }]],
-  weapons: [{ id: 'bow', slot: 'handL', opts: { length: 1.5 } }],
+  id: 'elf', fill: HERO_FILL, height: 1.85, legRatio: 0.53, shoulderWidth: 0.38, bulk: 0.9, headScale: 0.96, neck: 1.15, armScale: 1.03, bust: 0.5, footScale: 0.95,
+  colors: { skin: 0xa87850, hair: 0xa8a878, brow: 0x6a6440, eye: 0xb87820, torso: 0x7d8a5a, sleeve: 0xd2c4a0, legs: 0x66583f, boots: 0x7a4c2c, belt: 0x4a3020,
+    cloak: 0x66793f, lining: 0x33401f, trim: 0xd0a24e, metal: 0x9c9f94, accent: 0xb5582a, glow: 0xffb054 },
+  face: { jaw: 0.86, nose: 0.75, ears: 'long', earSize: 0.85, brow: 0.04, browSize: 0.8, eyeSize: 1.15, lips: 0x7c3f30, cheeks: 0.35 },
+  hair: { style: 'braid', side: 'R', beads: 10, volume: 1.35, fringe: true, tie: 0xb5582a, rings: 0xb5582a },
+  outfit: [['boots', { height: 0.9, cuff: 0xb5582a }], ['skirt', { length: 0.36, color: 0x7d8a5a, mat: 'leather', flare: 0.34, split: 'front', trim: 0xb5582a }],
+    ['vest', { color: 0x9a5430, mat: 'leather', gap: 0.12 }], ['belt', { buckleColor: 0xd0a24e, width: 1.3 }], ['pouch', { side: 'L' }], ['strap', { side: 'R', color: 0x4a3020 }],
+    ['bracers', { mat: 'leather', color: 0x8a5230 }],
+    ['cloak', { length: 0.74, color: 0x66793f, mantle: false, sides: [1.1, 0.55], slant: 0.3, tattered: true, bones: 3 }],
+    ['cloak', { id: 'capeB', length: 0.42, color: 0xb5582a, lining: 0x5a2a16, mantle: false, sides: [0.35, 1.2], slant: -0.24, tattered: true, bones: 2, out: 0.03, seed: 7 }],
+    ['hood', { up: false, color: 0x66793f }], ['leafcape', { side: 'L', vein: 0xffb054 }], ['quiver', { at: 'hip', fletch: 0xe8ddc0, color: 0x7a4c2c }]],
+  weapons: [{ id: 'bow', slot: 'handL', opts: { length: 1.62, color: 0x8a5a34, tips: 0xe6d9b4, grip: 0xb5582a, charm: 0xffb054 } }],
   dodge: 'roll',
 };
 
-/** Dagna Erzhand – dwarven rune warrior: copper braids, mail, rune-engraved plates, bearded axe and round shield. */
+/**
+ * Dagna Erzhand – dwarven rune smith: copper braids in brass rings, forge apron of rune plates over a quilted ochre coat,
+ * broad bearded axe, round rune shield.
+ */
 export const SPEC_DWARF = {
-  id: 'dwarf', height: 1.35, legRatio: 0.41, shoulderWidth: 0.56, bulk: 1.5, headScale: 1.14, neck: 0.5, armScale: 1.12, belly: 0.25, bust: 0.35,
+  id: 'dwarf', fill: HERO_FILL, height: 1.35, legRatio: 0.41, shoulderWidth: 0.56, bulk: 1.46, headScale: 1.16, neck: 0.6, armScale: 1.12, belly: 0.25, bust: 0.35,
   handScale: 1.12, footScale: 1.18,
-  colors: { skin: 0xcfa088, hair: 0xb4551f, eye: 0x1c1410, torso: 0x70747c, sleeve: 0x666a72, legs: 0x392e27, boots: 0x281e17, belt: 0x3a2618,
-    metal: 0x8b8e96, trim: 0xb8862f, cloak: 0x4a3524, glow: 0x6ccfff, accent: 0x7a2e22 },
-  mats: { torso: 'mail', sleeve: 'mail' },
-  face: { width: 1.08, jaw: 1.14, nose: 1.3, cheeks: 0.5, browSize: 1.15, brow: 0.02, eyeSize: 1.05 },
-  hair: { style: 'braids2', volume: 1.25, beads: 7, tie: 0xb8862f },
-  outfit: [['boots', { height: 0.72, cuff: 0x4a3524 }], ['greaves', {}], ['skirt', { length: 0.3, color: 0x666a72, mat: 'mail', flare: 0.22, trim: 0xb8862f }],
-    ['belt', { width: 1.5 }], ['tassets', {}], ['breastplate', { rune: 0x6ccfff, trim: 0xb8862f }],
-    ['pauldrons', { style: 'layered', size: 1.22, trim: 0xb8862f, rune: 0x6ccfff }], ['bracers', { rune: 0x6ccfff }],
-    ['collar', { color: 0x3a2a1e, size: 1.15 }], ['helmet', { style: 'circlet', color: 0xb8862f, gem: 0x6ccfff }]],
-  weapons: [{ id: 'axe', slot: 'handR', opts: { rune: 0x6ccfff, head: 1.12, length: 0.92 } },
-    { id: 'shield_round', slot: 'armL', opts: { radius: 0.31, rune: 0x6ccfff, color: 0x4a3626 } }],
+  colors: { skin: 0xd0977c, hair: 0xc8622a, eye: 0x2f6d7c, torso: 0xc29a52, sleeve: 0xc29a52, legs: 0x5b4a40, boots: 0x5a3c28, belt: 0x4a2e1e,
+    metal: 0x9a9ea8, trim: 0xd09a3c, cloak: 0x5a3c28, glow: 0x6ccfff, accent: 0x8e3626 },
+  face: { width: 1.08, jaw: 1.12, nose: 1.25, cheeks: 0.5, browSize: 1.1, brow: 0.02, eyeSize: 1.05, lips: 0x8c4636 },
+  hair: { style: 'braids2', volume: 1.3, beads: 9, tie: 0xd09a3c, rings: 0xe0ac48 },
+  outfit: [['boots', { height: 0.72, cuff: 0x8e3626 }], ['greaves', { color: 0x7f828c }], ['skirt', { length: 0.42, color: 0x8e3626, flare: 0.28, trim: 0xd09a3c }],
+    ['runeapron', { plate: 0x9a9ea8, rune: 0x6ccfff, trim: 0xd09a3c }], ['belt', { width: 1.5 }], ['tassets', { color: 0x7f828c }],
+    ['pauldrons', { style: 'layered', size: 1.12, trim: 0xd09a3c, side: 'R', rune: 0x6ccfff }], ['pauldrons', { size: 0.95, trim: 0xd09a3c, side: 'L' }],
+    ['bracers', { color: 0x7f828c, rune: 0x6ccfff }], ['collar', { color: 0x7a5636, size: 1.05 }], ['helmet', { style: 'circlet', color: 0xd09a3c, gem: 0x6ccfff }]],
+  weapons: [{ id: 'axe', slot: 'handR', opts: { rune: 0x6ccfff, head: 1.2, length: 0.92 } },
+    { id: 'shield_round', slot: 'armL', opts: { radius: 0.31, rune: 0x6ccfff, color: 0x8e3626, rim: 0xd09a3c } }],
   dodge: 'step',
 };
 
-/** Kael Rabenmark – human blade mage: dark blue-grey coat, light plates, long sword, glowing rune glove on the off hand. */
+/**
+ * Kael Rabenmark – human blade mage: long slate officer's coat with a burnt, still smouldering hem and pale facings, one
+ * heavy gauntlet with ember-orange runes, straight sword, a white lock in his dark hair.
+ */
 export const SPEC_HUMAN = {
-  id: 'human', height: 1.8, legRatio: 0.5, shoulderWidth: 0.47, bulk: 1.08, neck: 1,
-  colors: { skin: 0xc09a80, hair: 0x221c18, eye: 0x14100c, torso: 0x3f5068, sleeve: 0x3f5068, legs: 0x2a2d35, boots: 0x241e1a, belt: 0x2a2018,
-    metal: 0x8b929c, trim: 0x9a8a5c, cloak: 0x3f5068, glow: 0xff8c32, glove: 0x1a181e, accent: 0x6a2a24 },
-  face: { jaw: 1.06, nose: 1.0, brow: 0.06 },
-  hair: { style: 'short', volume: 1, fringe: true },
+  id: 'human', fill: HERO_FILL, height: 1.8, legRatio: 0.51, shoulderWidth: 0.46, bulk: 1.04, neck: 1,
+  colors: { skin: 0xc99b7a, hair: 0x4a3a32, eye: 0x5a4634, torso: 0x6c7a88, sleeve: 0x6c7a88, legs: 0x8a8272, boots: 0x4a3a32, belt: 0x5a3c28,
+    metal: 0x9aa0aa, trim: 0xc9a24a, cloak: 0x6c7a88, glow: 0xff8c32, accent: 0x8a3a2a },
+  face: { jaw: 1.04, nose: 1.0, brow: 0.05 },
+  hair: { style: 'short', volume: 1.15, fringe: true, streak: 0xe6ddd0 },
   beard: { style: 'stubble' },
-  hands: 'gloveL',
-  outfit: [['boots', { height: 0.78 }], ['greaves', { knee: true }], ['skirt', { length: 0.46, split: 'front', flare: 0.2, trim: 0x26303e }],
-    ['belt', {}], ['pouch', { side: 'R' }], ['breastplate', { color: 0x7c848f, trim: 0x9a8a5c, high: 0.62 }], ['pauldrons', { side: 'R', style: 'layered', size: 1.0 }],
-    ['bracers', { side: 'R' }], ['runeGlove', { side: 'L' }], ['collar', { fur: false, color: 0x33415a, size: 0.9 }], ['strap', { side: 'L', color: 0x2a2018 }],
-    ['cloak', { length: 0.5, color: 0x2f3c4e, mantle: false, width: 0.82, bones: 2 }]],
-  weapons: [{ id: 'sword', slot: 'handR', opts: { length: 0.9 } }],
+  outfit: [['boots', { height: 0.84, cuff: 0x6a5040 }], ['skirt', { length: 0.82, split: 'front', flare: 0.42, color: 0x6c7a88, inner: 0xa8977a, singe: 0xe0591a, rows: 6 }],
+    ['coat', { color: 0x6c7a88, facing: 0xcfbf9c }], ['belt', { width: 1.4, color: 0x5a3c28 }], ['pouch', { side: 'R' }], ['cuffs', { side: 'R', color: 0xcfbf9c }],
+    ['pauldrons', { side: 'R', style: 'layered', size: 0.86, trim: 0xc9a24a }], ['runeGlove', { side: 'L' }], ['strap', { side: 'L', color: 0x5a3c28 }]],
+  weapons: [{ id: 'sword', slot: 'handR', opts: { length: 0.92 } }],
   dodge: 'roll',
 };
 
-/** Milo Distelkamm – halfling lamp-warden's apprentice: curly brown hair, mustard waistcoat, patched cloak, bare feet, lantern. */
+/**
+ * Milo Distelkamm – halfling apprentice of the lamp wardens: chestnut curls with a stubborn tuft, mustard waistcoat, oil-vial
+ * bandolier, a thistle on the breast, plum cloak with bright patches, bare feet and the onion-shaped brass lamp.
+ */
 export const SPEC_HALFLING = {
-  id: 'halfling', height: 1.05, legRatio: 0.4, shoulderWidth: 0.32, bulk: 1.2, headScale: 1.22, neck: 0.6, belly: 0.75, footScale: 1.5, handScale: 1.05,
+  id: 'halfling', fill: HERO_FILL, height: 1.05, legRatio: 0.4, shoulderWidth: 0.32, bulk: 1.2, headScale: 1.2, neck: 0.6, belly: 0.75, footScale: 1.4, handScale: 1.05,
   feet: 'bare', legwear: 'short', lantern: 'handL',
-  colors: { skin: 0xdbb298, hair: 0x5b3a22, eye: 0x1c120c, torso: 0xd5c6a4, sleeve: 0xd5c6a4, legs: 0x4a3626, belt: 0x4a3420, trim: 0xb8923a,
-    cloak: 0x47583a, lining: 0x2a3524, accent: 0xc2952c, glow: 0xffb054 },
-  face: { width: 1.08, jaw: 0.94, nose: 1.1, cheeks: 1, eyeSize: 1.3, brow: -0.24, browSize: 0.9 },
-  hair: { style: 'curly', volume: 1.05, count: 24 },
-  outfit: [['vest', { color: 0xc2952c, buttons: 0x7a5a28 }], ['belt', { width: 0.9, color: 0x4a3420 }], ['pouch', { side: 'R' }],
-    ['scarf', { color: 0x8a3a2a, side: 'R', length: 0.24 }],
-    ['cloak', { length: 0.56, tattered: true, bones: 3, patches: [[-0.45, 0.45, 0x7a5a3a], [0.4, 0.68, 0x5a3f52], [0.05, 0.28, 0x8a7a4a]], clasp: 0xb8923a }]],
-  weapons: [{ id: 'lantern', slot: 'lantern', opts: { size: 0.86 } }],
+  colors: { skin: 0xdba27e, hair: 0x9a5a2e, eye: 0x4a7a4a, torso: 0xe6d8b4, sleeve: 0xe6d8b4, legs: 0x4f6a72, belt: 0x5a3c24, trim: 0xd0a24e,
+    cloak: 0x74486a, lining: 0x3c2438, accent: 0xd6a032, glow: 0xffb054 },
+  face: { width: 1.08, jaw: 0.94, nose: 1.1, cheeks: 1.2, eyeSize: 1.25, brow: -0.24, browSize: 0.9 },
+  hair: { style: 'curly', volume: 1.05, count: 26, tuft: 5 },
+  outfit: [['vest', { color: 0xd6a032, buttons: 0x7a4a28 }], ['belt', { width: 0.9, color: 0x5a3c24 }], ['oilbelt', { side: 'R' }], ['pouch', { side: 'R' }],
+    ['scarf', { color: 0x5f8f86, tail: false }], ['thistle', { side: 'L' }],
+    ['cloak', { length: 0.58, tattered: true, bones: 3, mantle: false, patches: [[-0.45, 0.45, 0xd6a032], [0.4, 0.66, 0x5f8f86], [0.05, 0.26, 0xc9654a]] }]],
+  weapons: [{ id: 'lantern', slot: 'lantern', opts: { size: 1.0 } }],
   holds: { L: 'lantern' },
   posture: 'timid', dodge: 'step',
 };

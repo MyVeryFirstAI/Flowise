@@ -1,9 +1,9 @@
 // Outfit pieces and weapons that only the creatures use. Everything is emitted into the character's single skinned
 // mesh (rig.js Sculpt). registerParts() adds them to the shared registries; it is called from registerCreatures().
 import * as THREE from '../../three.js';
-import { registerOutfit, shade, mixColor } from '../rig.js';
+import { registerOutfit, shade, mixColor, chainWeights, onTorso, onHead } from '../rig.js';
 import { registerWeapon } from '../weapons.js';
-import { TAU, clamp, clamp01, lerp, makeRng } from '../../core/util.js';
+import { TAU, clamp01, lerp, makeRng } from '../../core/util.js';
 import { FAHL, POLE_HOLD } from './kit.js';
 
 const FRONT = Math.PI / 2;
@@ -28,21 +28,6 @@ export function shard(s, base, tip, r, o = {}) {
   const mid = [lerp(base[0], tip[0], 0.3), lerp(base[1], tip[1], 0.3), lerp(base[2], tip[2], 0.3)];
   return s.tube({ seg: 4, cap: ['flat', 'flat'], noise: 0.08, ...o, axes,
     rings: [{ p: base, r: r * 0.55, tw: o.tw ?? 0.6 }, { p: mid, r, tw: o.tw ?? 0.6 }, { p: tip, r: 0.002, tw: o.tw ?? 0.6 }] });
-}
-
-/** Skin weights along a bone chain (same blend as rig.js uses for capes and braids). */
-function chainWeights(d, pivots, names, parent) {
-  if (d <= 0) return { [parent]: 0.5, [names[0]]: 0.5 };
-  for (let k = 0; k < names.length; k++) {
-    const d0 = pivots[k], d1 = k + 1 < pivots.length ? pivots[k + 1] : Infinity;
-    if (d < d1 || k === names.length - 1) {
-      const t = d1 === Infinity ? 0.5 + Math.min(0.5, (d - d0) / 0.2) : (d - d0) / (d1 - d0);
-      if (t <= 0.5) return { [k === 0 ? parent : names[k - 1]]: 0.5 - t, [names[k]]: 0.5 + t };
-      if (k === names.length - 1) return names[k];
-      return { [names[k]]: 1.5 - t, [names[k + 1]]: t - 0.5 };
-    }
-  }
-  return names[names.length - 1];
 }
 
 /**
@@ -75,19 +60,6 @@ export function ribbon(k, prefix, parent, start, dir, len, side, o = {}) {
   s.tube({ seg: o.seg ?? 4, sq: o.sq ?? 2, mat: o.mat ?? 'cloth', color: col, rings, axes: [side, normal], cap: ['flat', 'flat'], noise: o.noise ?? 0.08 });
   return names;
 }
-
-/** Point on the torso surface at height y and angle th (PI/2 = front) with its skin weights. */
-function onTorso(k, y, th, off = 0) {
-  const t = k.torsoAt(y);
-  return { p: [Math.cos(th) * (t.rx + off), y, t.cz + Math.sin(th) * (t.rz + off)], w: t.w };
-}
-
-/** Point on the skull at normalised head height y and angle th. */
-function onHead(k, y, th, off = 0) {
-  const { hy, h, at } = k.head, c = at(y);
-  return [Math.cos(th) * (c.rx + off), hy + y * h, c.cz + Math.sin(th) * (c.rz + off)];
-}
-
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Outfit pieces
@@ -171,44 +143,6 @@ PIECES.rags = (k, o) => {
         rings: [{ p: [sd * D.sw * 0.8, D.shoulderY + 0.02, p.p[2] * 0.4], rx: 0.008, rz: 0.05 * D.u, w: 'chest' }, { p: p.p, rx: 0.008, rz: 0.07 * D.u, w: p.w },
           { p: q.p, rx: 0.008, rz: 0.05 * D.u, w: q.w }] });
     }
-  }
-};
-
-/** Long bone mask with glowing sockets and antler prongs (Wichtschamane). o: { color, glow, prongs } */
-PIECES.bonemask = (k, o) => {
-  const { s } = k;
-  const { h, hy, w, d, zc, eyeY, at } = k.head;
-  const col = o.color ?? FAHL.bone, glow = o.glow ?? FAHL.eye;
-  const rows = [[-0.42, 0.16, 0.5], [-0.2, 0.42, 0.78], [0.05, 0.74, 0.98], [0.3, 1.02, 1.07], [0.52, 1.1, 1.1], [0.74, 1.08, 1.08], [0.92, 0.78, 0.86], [1.04, 0.3, 0.5]];
-  s.tube({ seg: 8, mat: 'bone', color: col, w: 'head', arc: [FRONT - 1.35, FRONT + 1.35], inner: shade(col, 0.35), thick: 0.012, noise: 0.08,
-    grad: [0.75, 1.1],
-    rings: rows.map(([y, kx, kz]) => { const c = at(clamp(y, 0, 0.94)); return { p: [0, hy + y * h, c.cz + 0.004 + (y < 0 ? -y * d * 0.5 : 0)], rx: Math.max(c.rx, w * 0.5) * kx + 0.008, rz: Math.max(c.rz, d * 0.6) * kz + 0.012 }; }) });
-  const ez = zc + d * 1.02;
-  for (const sd of [1, -1]) {
-    s.ball([sd * w * 0.42, eyeY, ez], [w * 0.2, h * 0.075, d * 0.08], { color: 0x050505, mat: 'cloth', w: 'head', seg: 6, rows: 4, noise: 0, rot: [0, sd * 0.35, sd * 0.25] });
-    s.ball([sd * w * 0.42, eyeY, ez + d * 0.03], [w * 0.075, h * 0.03, d * 0.05], { color: glow, mat: 'eyeglow', w: 'head', seg: 6, rows: 4, noise: 0 });
-    for (let i = 0; i < (o.prongs ?? 2); i++) {
-      const b = [sd * w * (0.55 + i * 0.3), hy + h * (0.95 - i * 0.1), zc + d * 0.3];
-      const m = [b[0] + sd * w * 0.5, b[1] + h * (0.5 - i * 0.1), b[2] - d * 0.3];
-      s.tube({ seg: 5, mat: 'bone', color: shade(col, 0.9), w: 'head', cap: ['none', 'round'], axes: 'zx', grad: [0.8, 1.15],
-        rings: [{ p: b, r: w * 0.13 }, { p: m, r: w * 0.09 }, { p: [m[0] + sd * w * 0.1, m[1] + h * (0.55 - i * 0.2), m[2] + d * 0.3], r: 0.004 }] });
-    }
-  }
-  for (let i = -2; i <= 2; i++) {
-    const c = at(0.06);
-    s.rod([i * w * 0.13, hy - h * 0.02, c.cz + c.rz * 0.92 + 0.018], [i * w * 0.11, hy - h * 0.3, c.cz + c.rz * 0.7 + 0.012], 0.006, 0.004, { color: 0x1a1612, mat: 'cloth', w: 'head', seg: 3, noise: 0 });
-  }
-};
-
-/** Necklace of teeth / finger bones. o: { color, count } */
-PIECES.necklace = (k, o) => {
-  const { s, D } = k;
-  const n = o.count ?? 7, col = o.color ?? FAHL.bone, y = D.neckBaseY - 0.035 * D.u;
-  for (let i = 0; i < n; i++) {
-    const th = FRONT + (i - (n - 1) / 2) * (1.9 / n);
-    const drop = 1 - Math.abs(i - (n - 1) / 2) / n;
-    const a = onTorso(k, y - 0.03 * D.u * drop, th, 0.012), L = (0.045 + 0.03 * (i % 2)) * D.u;
-    s.rod(a.p, [a.p[0] * 0.96, a.p[1] - L, a.p[2] + 0.008], 0.011 * D.u, 0.002, { color: shade(col, 0.85 + 0.2 * (i % 3)), mat: 'bone', w: 'chest', seg: 4, cap: ['round', 'round'] });
   }
 };
 
@@ -315,11 +249,11 @@ PIECES.smoke = (k, o) => {
   }
 };
 
-/** Boulder hide of the stone folk. o: { color, dark, seam (glow colour|null), crystal (colour|null), furnace, stacks, size } */
+/** Boulder hide of the stone folk. o: { color, dark, seam (glow colour|null), crystal (colour|null), furnace, stacks, size, mat, head (false: another piece makes the head) } */
 PIECES.rockhide = (k, o) => {
   const { s, D, J } = k;
   const col = o.color ?? 0x6b6a66, dark = o.dark ?? shade(col, 0.6), z = o.size ?? 1, u = D.u;
-  const rnd = makeRng(o.seed ?? 31), mat = 'stone';
+  const rnd = makeRng(o.seed ?? 31), mat = o.mat ?? 'stone';
   const rock = (type, p, size, w, c) => facet(s, type, p, size, [rnd.range(-0.6, 0.6), rnd.range(0, 3), rnd.range(-0.6, 0.6)], { color: c ?? mixColor(dark, col, rnd()), mat, w, noise: 0.14 });
   for (const [S, sd] of [['L', 1], ['R', -1]]) {
     const sh = J['upperArm' + S], ax = sh[0], ey = J['foreArm' + S][1], wy = J['hand' + S][1], hx = J['thigh' + S][0];
@@ -330,7 +264,7 @@ PIECES.rockhide = (k, o) => {
     rock('dodeca', [ax, wy - 0.07 * D.hs, 0.01], [0.075 * D.hs * z, 0.085 * D.hs * z, 0.08 * D.hs * z], 'hand' + S, dark);
     rock('icosa', [hx + sd * D.thR * 0.25, D.legLen - (D.legLen - D.kneeY) * 0.45, 0.01], [D.thR * 1.45, (D.legLen - D.kneeY) * 0.5, D.thR * 1.45], 'thigh' + S);
     rock('dodeca', [hx, D.kneeY - (D.kneeY - D.ankleY) * 0.5, 0], [D.caR * 1.7, (D.kneeY - D.ankleY) * 0.52, D.caR * 1.7], 'shin' + S);
-    rock('dodeca', [hx, D.ankleY * 0.6, D.footLen * 0.25], [D.footLen * 0.42, D.ankleY * 0.95, D.footLen * 0.62], 'foot' + S, dark);
+    facet(s, 'dodeca', [hx, D.ankleY * 0.92, D.footLen * 0.25], [D.footLen * 0.44, D.ankleY, D.footLen * 0.66], [0, rnd.range(0, 3), 0], { color: dark, mat, w: 'foot' + S, noise: 0.14 });
   }
   const c1 = k.torsoAt(D.chestY + 0.03), c0 = k.torsoAt(D.spineY);
   rock('dodeca', [0, D.shoulderY - 0.02 * u, c1.cz - c1.rz * 0.55], [c1.rx * 1.05, 0.16 * u * z, c1.rz * 1.1], 'chest');
@@ -338,7 +272,7 @@ PIECES.rockhide = (k, o) => {
   rock('icosa', [c1.rx * 0.5, D.chestY + 0.04, c1.cz + c1.rz * 0.5], [c1.rx * 0.62, 0.13 * u, c1.rz * 0.75], 'chest');
   rock('dodeca', [0, D.spineY - 0.02, c0.cz + c0.rz * 0.2], [c0.rx * 1.08, 0.12 * u, c0.rz * 1.15], { spine: 0.6, hips: 0.4 }, dark);
   rock('dodeca', [0, D.legLen + 0.02, 0], [D.pelvisX * 1.1, 0.1 * u, D.pelvisZ * 1.2], 'hips');
-  if (k.head) {
+  if (o.head !== false) {
     const { h, hy, w, d, zc } = k.head;
     rock('dodeca', [0, hy + h * 0.62, zc - d * 0.2], [w * 1.35, h * 0.52, d * 1.3], 'head');
     s.box([0, hy + h * 0.62, zc + d * 0.86], [w * 2.3, h * 0.2, d * 0.5], { color: dark, mat, w: 'head', rot: [0.25, 0, 0], noise: 0.12 });
@@ -438,6 +372,11 @@ PIECES.mosshide = (k, o) => {
     const y = D.shoulderY - rnd.range(0.0, 0.14) * u, t = k.torsoAt(y), a = FRONT + rnd.range(-1.1, 1.1);
     clump([Math.cos(a) * t.rx * 0.92, y, t.cz + Math.sin(a) * t.rz * 0.95], [0.1 * u * z, 0.06 * u * z, 0.07 * u * z], t.w);
   }
+  for (let i = 0; i < (o.coat ?? 0); i++) {   // shaggy moss coat: hanging tufts all around the trunk
+    const row = i % 4, y = lerp(D.legLen + 0.06 * u, D.shoulderY - 0.06 * u, (row + 0.5) / 4), t = k.torsoAt(y), a = i * 2.39996, c = Math.cos(a), n = Math.sin(a);
+    if (n > 0.8 && row > 1) continue;
+    s.ball([c * t.rx * 0.98, y, t.cz + n * t.rz * 0.98], [0.1 * u, 0.15 * u, 0.1 * u], { color: mixColor(moss, 0x4a6228, rnd()), mat: 'fur', w: t.w, seg: 6, rows: 5, noise: 0.35, rot: [n * 0.25, 0, -c * 0.25] });
+  }
   const hip = k.torsoAt(D.legLen + 0.03);
   clump([0, D.legLen + 0.01, hip.cz], [hip.rx * 1.12, 0.1 * u, hip.rz * 1.2], 'hips', shade(bark, 0.85));
   if (k.head) {
@@ -524,6 +463,12 @@ PIECES.harpyparts = (k, o) => {
     // feathered thighs
     s.ball([hx, D.legLen - (D.legLen - D.kneeY) * 0.4, -0.01], [D.thR * 1.5, (D.legLen - D.kneeY) * 0.62, D.thR * 1.6], { color: shade(feather, 1.1), mat: 'fur', w: 'thigh' + S, seg: 6, rows: 5, noise: 0.22 });
   }
+  // skirt of overlapping feathers around the hips
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 10; i++) {
+    const a = ((i + r * 0.5) / 10) * TAU, y = D.legLen + (0.1 - r * 0.07) * D.u, t = k.torsoAt(Math.max(y, D.legLen + 0.01)), b = [Math.cos(a) * t.rx * 0.95, y, t.cz + Math.sin(a) * t.rz * 0.95];
+    s.tube({ seg: 4, sq: 2, axes: [[-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), 0, Math.sin(a)]], mat: 'fur', color: shade(feather, 0.85 + 0.25 * (i % 2)), w: 'hips', cap: ['flat', 'flat'], noise: 0.1,
+      rings: [{ p: b, rx: 0.045 * D.u, rz: 0.016 * D.u }, { p: [b[0] * 1.28, y - 0.09 * D.u, b[2] * 1.28], rx: 0.055 * D.u, rz: 0.012 * D.u }, { p: [b[0] * 1.42, y - 0.19 * D.u, b[2] * 1.42], rx: 0.012 * D.u, rz: 0.005 * D.u, c: tip }] });
+  }
   // tail fan
   const n = o.tail ?? 5;
   for (let i = 0; i < n; i++) {
@@ -553,32 +498,6 @@ PIECES.harpyparts = (k, o) => {
   }
 };
 
-/** Crown of horns / spikes around the brow. o: { color, count, length, style: 'horns'|'spikes', mat, band, glow } */
-PIECES.horncrown = (k, o) => {
-  const { s } = k;
-  const { h, hy, at } = k.head;
-  const n = o.count ?? 7, col = o.color ?? FAHL.bone, spikes = o.style === 'spikes', L = (o.length ?? 0.8) * h;
-  const yb = o.y ?? 0.7, c = at(yb), mat = o.mat ?? (spikes ? 'metal' : 'bone');
-  if (o.band !== false) {
-    const rings = [];
-    for (let i = 0; i <= 12; i++) { const a = (i / 12) * TAU; rings.push({ p: [Math.cos(a) * (c.rx + 0.012), hy + yb * h, c.cz + Math.sin(a) * (c.rz + 0.014)], r: h * 0.045 }); }
-    s.tube({ seg: 5, mat: o.bandMat ?? mat, color: o.bandColor ?? shade(col, 0.6), axes: 'y', w: 'head', rings, cap: ['none', 'none'], sq: 3 });
-  }
-  for (let i = 0; i < n; i++) {
-    const a = FRONT + ((i + 0.5) / n) * TAU, cs = Math.cos(a), sn = Math.sin(a);
-    const front = Math.max(0, sn), len = L * (spikes ? 0.7 + 0.5 * front : 0.75 + 0.45 * Math.abs(cs));
-    const b = [cs * (c.rx + 0.01), hy + (yb + 0.03) * h, c.cz + sn * (c.rz + 0.012)];
-    if (spikes) {
-      shard(s, b, [b[0] * 1.12, b[1] + len, b[2] + sn * len * 0.12], h * 0.055, { color: col, mat, w: 'head' });
-    } else {
-      s.tube({ seg: 5, mat, color: col, w: 'head', cap: ['none', 'round'], grad: [0.7, 1.2], noise: 0.08,
-        rings: [{ p: b, r: h * 0.1 }, { p: [b[0] + cs * len * 0.42, b[1] + len * 0.38, b[2] + sn * len * 0.42], r: h * 0.075 },
-          { p: [b[0] + cs * len * 0.52, b[1] + len * 0.82, b[2] + sn * len * 0.5], r: h * 0.04 }, { p: [b[0] + cs * len * 0.36, b[1] + len * 1.12, b[2] + sn * len * 0.36], r: 0.003 }] });
-    }
-  }
-  if (o.glow != null) s.ball([0, hy + (yb + 0.02) * h, c.cz + c.rz + 0.02], [h * 0.05, h * 0.07, h * 0.03], { color: o.glow, mat: 'glow', w: 'head', seg: 6, rows: 4, noise: 0 });
-};
-
 /** Thorns along shoulders, collar and forearms (Varga Rotdorn). o: { color, count } */
 PIECES.thorns = (k, o) => {
   const { s, D, J } = k;
@@ -604,25 +523,6 @@ PIECES.thorns = (k, o) => {
     if (i % 2) shard(s, a.p, [a.p[0] * 1.08, a.p[1] + 0.02, a.p[2] + 0.05 * D.u], 0.01 * D.u, { color: col, mat: 'wood', w: a.w });
   }
   s.tube({ seg: 4, mat: 'wood', color: shade(col, 0.7), cap: ['round', 'round'], axes: 'z', rings: pts.map((a) => ({ p: a.p, r: 0.011 * D.u, w: a.w })) });
-};
-
-/** Tiny lights sewn into the cloak made by the 'cloak' piece (must come after it and use the same length/width/bones). */
-PIECES.stars = (k, o) => {
-  const { s, D } = k;
-  const col = o.color ?? 0xdfe8ff, rnd = makeRng(o.seed ?? 13), nb = o.bones ?? 3, width = o.width ?? 1;
-  const topY = D.shoulderY + 0.012 * D.u, botY = Math.max(0.06, D.shoulderY - (o.length ?? 0.7) * D.shoulderY), total = topY - botY;
-  const backZ = -D.chestZ - 0.03 * D.u;
-  const names = [], piv = [];
-  for (let i = 0; i < nb; i++) { names.push('cape' + (i + 1)); piv.push((i / nb) * total * 0.92); }
-  for (let i = 0; i < (o.count ?? 26); i++) {
-    const v = lerp(0.12, 0.97, rnd()), uu = rnd.range(-0.92, 0.92), y = lerp(topY - 0.02, botY, v);
-    const half = lerp(1.25, 1.05, v) * (0.75 + 0.25 * width), th = -FRONT + uu * half;
-    const rx = (D.sw + D.uaR * 0.9) * lerp(0.96, 1.22 * width, Math.pow(v, 0.8)) + 0.012, rz = (D.chestZ + 0.05 * D.u) * lerp(0.9, 1.5, v) + 0.012;
-    const cz = backZ + (rz - 0.012) * 0.55 - 0.02 * v;
-    const r = (rnd() < 0.2 ? 0.016 : 0.009) * D.u;
-    facet(s, 'octa', [Math.cos(th) * rx, y, cz + Math.sin(th) * rz], [r, r * 1.5, r * 0.6], [0, -th + FRONT, rnd.range(0, 1)],
-      { color: col, mat: [0.4, 0, 0.6 + 0.9 * rnd()], w: chainWeights(topY - 0.03 - y, piv, names, 'chest'), noise: 0 });
-  }
 };
 
 /** Mass of roots replacing the legs, with tendrils creeping over the ground (Moormutter). o: { color, radius, tendrils } */
@@ -652,7 +552,7 @@ PIECES.rootskirt = (k, o) => {
   }
 };
 
-/** Lure stalks with glowing bulbs arcing over the head (Moormutter). Adds socket 'lure'. o: { count, color, glow } */
+/** Lure stalks with glowing bulbs arcing over the head (Moormutter). Adds socket 'lure'. o: { count, color, glow, sockets (false: no hollow eye sockets) } */
 PIECES.lures = (k, o) => {
   const { s, D } = k;
   const { h, hy, w, d, zc } = k.head;
@@ -676,6 +576,7 @@ PIECES.lures = (k, o) => {
     for (const sd of [1, -1]) s.slab([bulb[0], bulb[1], bulb[2] - 0.04 * D.u], [bulb[0] + sd * 0.03 * D.u, bulb[1] + 0.03 * D.u, bulb[2] - 0.11 * D.u], 0.004, 0.022 * D.u, { color: shade(col, 1.4), mat: 'skin', w: names[2], seg: 4, axes: 'xy', taper: 0.3 });
     if (i === Math.floor(n / 2)) k.sockets.push({ name: 'lure', bone: names[2], pos: bulb });
   }
+  if (o.sockets === false) return;
   // knot-hole face: hollow sockets under the hood of reeds
   for (const sd of [1, -1]) s.ball([sd * w * 0.42, hy + h * 0.5, zc + d * 0.95], [w * 0.24, h * 0.1, d * 0.08], { color: 0x070605, mat: 'cloth', w: 'head', seg: 6, rows: 4, noise: 0, rot: [0, sd * 0.4, sd * 0.3] });
 };
@@ -726,6 +627,138 @@ PIECES.weaver = (k, o) => {
   }
 };
 
+/** Wide robe sleeves hanging from the forearms. o: { color, cuff } */
+PIECES.bellsleeves = (k, o) => {
+  const { s, D, J } = k, col = o.color ?? k.C.sleeve, u = D.u;
+  for (const S of ['L', 'R']) {
+    const ax = J['upperArm' + S][0], ey = J['foreArm' + S][1], wy = J['hand' + S][1];
+    s.tube({ seg: 10, mat: o.mat ?? 'wool', color: col, inner: shade(col, 0.3), thick: 0.01, cap: ['none', 'none'], ripple: (th, t) => 0.05 * Math.sin(th * 6) * t, lift: (th, t) => (t > 0.9 ? 0.05 * u * Math.sin(th) : 0),
+      rings: [{ p: [ax, ey + D.uaLen * 0.35, 0], r: D.uaR * 1.12, w: 'upperArm' + S }, { p: [ax, ey, -0.01 * u], r: D.elR * 1.6, w: { ['upperArm' + S]: 0.5, ['foreArm' + S]: 0.5 } }, { p: [ax, lerp(ey, wy, 0.55), -0.03 * u], rx: D.foR * 1.7, rz: D.foR * 2.3, w: 'foreArm' + S },
+        { p: [ax, wy + 0.03 * u, -0.05 * u], rx: D.foR * 1.9, rz: D.foR * 2.9, w: 'foreArm' + S, c: shade(col, 0.85) }, { p: [ax, wy + 0.01 * u, -0.055 * u], rx: D.foR * 1.95, rz: D.foR * 3.0, w: 'foreArm' + S, c: o.cuff ?? shade(col, 0.6) }] });
+  }
+};
+
+/**
+ * Head of the ashen host: a fired-clay urn with narrow burning slits and embers smouldering in its open mouth.
+ * o: { color, trim, glow, slits (count), tall (height factor), flare (width of the mouth), rim (height of the mouth), coals (count), handles }
+ */
+PIECES.urnhelm = (k, o) => {
+  const { s } = k, { h, hy, w, d, zc } = k.head;
+  const col = o.color ?? 0xa59c92, trim = o.trim ?? shade(col, 0.6), glow = o.glow ?? FAHL.ember, tall = o.tall ?? 1, flare = o.flare ?? 1, R = Math.max(w, d);
+  const at = (y) => [0, hy + y * h * tall, zc], top = o.rim ?? 1.12;
+  s.tube({ seg: 14, mat: 'stone', color: col, w: 'head', noise: 0.12, cap: ['flat', 'none'],
+    rings: [{ p: at(-0.12), r: R * 0.62, c: trim }, { p: at(-0.04), r: R * 0.74, c: trim }, { p: at(0.08), r: R * 0.98 }, { p: at(0.42), r: R * 1.26, c: shade(col, 1.1) }, { p: at(0.7), r: R * 1.16 }, { p: at(0.9), r: R * 0.82, c: shade(col, 0.85) },
+      { p: at(1.0), r: R * 0.8 * flare, c: trim }, { p: at(top), r: R * 1.08 * flare, c: shade(trim, 1.3) }, { p: at(top + 0.03), r: R * 0.9 * flare, c: shade(trim, 0.5) }, { p: at(top - 0.1), r: R * 0.6 * flare, c: 0x14100e }] });
+  s.tube({ seg: 14, mat: 'metal', color: trim, w: 'head', cap: ['none', 'none'], rings: [{ p: at(0.69), r: R * 1.2 }, { p: at(0.75), r: R * 1.14 }] });
+  const n = o.slits ?? 4;   // burning slits, the two in the middle are the gaze
+  for (let i = 0; i < n; i++) {
+    const a = FRONT + (i - (n - 1) / 2) * 0.42, mid = Math.abs(i - (n - 1) / 2) < 1, H = mid ? 0.13 : 0.075, r = R * 1.245, x = Math.cos(a) * r, z = zc + Math.sin(a) * r, y = hy + 0.44 * h * tall;
+    s.ball([x, y, z], [w * 0.13, H * h * tall * 1.25, d * 0.06], { color: 0x120b08, mat: 'cloth', w: 'head', seg: 6, rows: 6, noise: 0, rot: [0, FRONT - a, 0] });
+    s.ball([x * 1.02, y, zc + (z - zc) * 1.025], [w * 0.07, H * h * tall, d * 0.05], { color: mid ? mixColor(glow, 0xffe0a0, 0.45) : glow, mat: mid ? 'eyeglow' : 'glow', w: 'head', seg: 6, rows: 6, noise: 0, rot: [0, FRONT - a, 0] });
+  }
+  const rnd = makeRng(o.seed ?? 6), m = o.coals ?? 7;
+  s.ball(at(top - 0.06), [R * 0.62 * flare, h * 0.08, R * 0.62 * flare], { color: glow, mat: [0.6, 0, 0.8], w: 'head', seg: 8, rows: 4, noise: 0.4 });
+  for (let i = 0; i < m; i++) {
+    const a = (i / m) * TAU, r = R * 0.45 * flare * (i ? 1 : 0), z = h * rnd.range(0.1, 0.18) * flare;
+    facet(s, 'icosa', [Math.cos(a) * r, hy + (top + 0.02) * h * tall, zc + Math.sin(a) * r], z, [rnd(), rnd() * 3, rnd()], { color: i % 3 ? 0x3a2f2b : glow, mat: i % 3 ? 'stone' : [0.6, 0, 1.2], w: 'head' });
+  }
+  if (o.flames) for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU, r = i ? R * 0.42 * flare : 0, L = h * tall * (i ? rnd.range(0.35, 0.55) : 0.8), b = [Math.cos(a) * r, hy + top * h * tall, zc + Math.sin(a) * r];
+    s.tube({ seg: 5, mat: [0.4, 0, 1.3], color: glow, w: 'head', noise: 0, cap: ['none', 'round'], rings: [{ p: b, r: h * 0.12, c: 0xffd890 }, { p: [b[0] * 1.15, b[1] + L * 0.45, b[2] - L * 0.06], r: h * 0.11 }, { p: [b[0] * 0.8, b[1] + L, b[2] - L * 0.22], r: 0.004, c: shade(glow, 0.5) }] });
+  }
+  if (o.handles) for (const sd of [1, -1]) {
+    const pts = [[1.1, 0.28], [1.62, 0.42], [1.66, 0.72], [1.0, 0.8]].map(([x, y]) => ({ p: [sd * R * x, hy + y * h * tall, zc], r: h * 0.05 }));
+    s.tube({ seg: 5, axes: 'z', mat: 'stone', color: trim, w: 'head', rings: pts });
+  }
+};
+
+/** Hollow helm of the dusk guard: two tall half shells that stand apart, violet light burns in the gap. o: { color, trim, glow } */
+PIECES.splithelm = (k, o) => {
+  const { s } = k, { h, hy, w, d, zc } = k.head, col = o.color ?? k.C.metal, trim = o.trim ?? k.C.trim, glow = o.glow ?? FAHL.violet, R = Math.max(w, d);
+  const rows = [[-0.16, 0.92, 0.1], [0.05, 1.12, 0.04], [0.4, 1.24, 0], [0.75, 1.16, -0.06], [1.02, 0.86, -0.2], [1.24, 0.5, -0.42], [1.42, 0.16, -0.7]];
+  for (const sd of [1, -1]) {
+    s.tube({ seg: 9, mat: 'metal', color: col, w: 'head', inner: 0x0e0b14, thick: 0.014, grad: [0.8, 1.2], arc: sd > 0 ? [-FRONT + 0.1, FRONT - 0.2] : [FRONT + 0.2, FRONT * 3 - 0.1],
+      rings: rows.map(([y, r, cz], i) => ({ p: [sd * w * (0.06 + 0.05 * i), hy + y * h, zc + cz * d], rx: R * r, rz: R * r * 1.06 })) });
+    s.tube({ seg: 4, mat: 'gold', color: trim, w: 'head', axes: 'x', cap: ['round', 'round'],
+      rings: rows.map(([y, r, cz], i) => ({ p: [sd * (w * (0.06 + 0.05 * i) + R * r * Math.sin(0.2)), hy + y * h, zc + cz * d + R * r * 1.06 * Math.cos(0.2)], r: h * 0.022 })) });
+  }
+  s.tube({ seg: 6, sq: 3, mat: [0.5, 0, 1.15], color: glow, w: 'head', cap: ['round', 'round'], noise: 0.1,
+    rings: rows.slice(0, 6).map(([y, r, cz], i) => ({ p: [0, hy + y * h, zc + cz * d + R * r * 0.62], rx: w * (0.1 + 0.02 * i), rz: R * r * 0.32, c: shade(glow, i === 2 ? 1.15 : 0.65) })) });
+  s.ball([0, hy + h * 0.46, zc + R * 1.2], [w * 0.1, h * 0.15, d * 0.08], { color: 0xf2ecff, mat: 'eyeglow', w: 'head', seg: 6, rows: 6, noise: 0 });
+};
+
+/** Head of ice: a lower block and a tall leaning berg, light burns in the dark split between them. o: { size, lean, color, dark } */
+PIECES.icehead = (k, o) => {
+  const { s } = k, { h, hy, w, d, zc } = k.head, z = o.size ?? 1, col = o.color ?? FAHL.frost, deep = o.dark ?? FAHL.frostDeep, ice = [0.16, 0.08, 0.14], R = Math.max(w, d) * z, H = h * z, lean = (o.lean ?? 0.2) * H;
+  s.tube({ seg: 6, mat: 'stone', color: 0x16303f, w: 'head', cap: ['flat', 'flat'], rings: [{ p: [0, hy - H * 0.1, zc], r: R * 0.95 }, { p: [lean * 0.6, hy + H * 0.7, zc], r: R * 0.98 }] });
+  facet(s, 'dodeca', [0, hy + H * 0.1, zc + R * 0.12], [R * 1.42, H * 0.34, R * 1.36], [0.1, 0.4, 0], { color: mixColor(deep, col, 0.4), mat: ice, w: 'head' });
+  const berg = [[0.1, 0.86, 0.0, 1.34, 0.36, 1.3, 0.75], [0.35, 1.12, -0.2, 0.95, 0.42, 0.95, 1], [-0.62, 0.98, -0.2, 0.7, 0.34, 0.75, 0.5], [0.85, 1.36, -0.32, 0.5, 0.5, 0.5, 0.9]];
+  for (const [x, y, zz, rx, ry, rz, m] of berg) facet(s, 'dodeca', [x * R * 0.5 + y * lean, hy + y * H, zc + zz * R], [rx * R, ry * H, rz * R], [0.15, x * 2 + 0.3, -(o.lean ?? 0.2)], { color: mixColor(deep, mixColor(col, 0xffffff, 0.45), m), mat: ice, w: 'head' });
+  shard(s, [lean * 1.3, hy + H * 1.3, zc - R * 0.3], [lean * 2.4, hy + H * 1.95, zc - R * 0.75], R * 0.36, { color: 0xeaf7ff, mat: ice, w: 'head' });
+  for (const [x, r] of [[-0.46, 0.8], [0.4, 1.25]]) {
+    s.ball([lean * 0.5 + x * R, hy + H * 0.47, zc + R * 1.02 * Math.sqrt(1 - x * x)], [R * 0.24 * r, H * 0.06 * r, R * 0.1], { color: o.eye ?? FAHL.eye, mat: 'eyeglow', w: 'head', seg: 6, rows: 4, noise: 0, rot: [0, x, 0] });
+  }
+};
+
+/** A small cold sun that shines behind ribs of ice in the chest (Frostkoloss). o: { color, rib } */
+PIECES.swallowedsun = (k, o) => {
+  const { s, D } = k, u = D.u, y = lerp(D.spineY, D.chestY, 0.75), t = k.torsoAt(y), w = { chest: 0.6, spine: 0.4 }, rib = o.rib ?? 0xdff4ff, col = o.color ?? 0xffd9a0;
+  s.ball([0, y, t.cz + t.rz * 0.86], [t.rx * 0.6, t.rx * 0.6, t.rz * 0.3], { color: col, mat: [0.5, 0, 1.0], w, seg: 10, rows: 6, noise: 0.08,
+    colorFn: (x, yy) => mixColor(shade(col, 0.4), col, clamp01(1.25 - Math.hypot(x, yy - y) / (t.rx * 0.6))) });
+  for (const sd of [1, -1]) for (let i = 0; i < 3; i++) {
+    const yy = y + (1 - i) * 0.1 * u;
+    s.tube({ seg: 5, axes: 'yz', mat: [0.18, 0.1, 0.25], color: rib, w, cap: ['round', 'round'], noise: 0.12,
+      rings: [{ p: [sd * t.rx * 1.02, yy + 0.05 * u, t.cz + t.rz * 0.3], r: 0.05 * u }, { p: [sd * t.rx * 0.72, yy + 0.01 * u, t.cz + t.rz * 1.12], r: 0.04 * u }, { p: [sd * t.rx * 0.16, yy - 0.05 * u, t.cz + t.rz * 1.32], r: 0.01 * u }] });
+  }
+};
+
+/** Bristling soot coat with glowing tips, one big and one small ember eye, jagged glowing grin (Rußling). o: { color, tip, count, length } */
+PIECES.sootcoat = (k, o) => {
+  const { s, D } = k, { h, hy, w, d, zc } = k.head, rnd = makeRng(o.seed ?? 3), col = o.color ?? 0x57504c, tip = o.tip ?? 0xff8a30, L0 = (o.length ?? 0.24) * D.u;
+  const bristle = (p, dir, L, w0, hot) => {
+    const l = Math.hypot(...dir), e = p.map((v, i) => v + (dir[i] / l) * L), m = p.map((v, i) => lerp(v, e[i], 0.68));
+    s.tube({ seg: 4, mat: 'fur', color: shade(col, rnd.range(0.7, 1.15)), w: w0, cap: ['none', 'round'], axes: Math.abs(dir[1]) / l > 0.6 ? 'xz' : Math.abs(dir[2]) > Math.abs(dir[0]) ? 'xy' : 'zy', noise: 0.15,
+      rings: [{ p, r: L * 0.17 }, { p: m, r: L * 0.09 }, { p: e, r: L * 0.02, c: hot ? tip : undefined, m: hot ? 'glow' : undefined }] });
+  };
+  const face = (th, y, rx, ry, c, mat, r = 1) => { const a = FRONT + th, e = Math.sqrt(Math.max(0, 1 - Math.pow((y - 0.45) / 0.62, 2))); s.ball([Math.cos(a) * w * e * r, hy + y * h, zc + Math.sin(a) * d * e * r], [rx * w, ry * h, d * 0.12], { color: c, mat, w: 'head', seg: 8, rows: 6, noise: 0, rot: [0, -th, 0] }); };
+  face(0.42, 0.52, 0.4, 0.2, 0x1a1210, 'cloth'); face(0.42, 0.52, 0.29, 0.145, 0xffc060, 'eyeglow', 1.06);
+  face(-0.5, 0.6, 0.22, 0.11, 0x1a1210, 'cloth'); face(-0.5, 0.6, 0.14, 0.07, tip, 'eyeglow', 1.06);
+  for (let i = -3; i <= 3; i++) face(i * 0.2 - 0.05, 0.2 + 0.012 * i * i, 0.1, i % 2 ? 0.075 : 0.035, 0xff9a40, [0.5, 0, 0.8], 1.04);
+  for (let i = 0; i < (o.count ?? 34); i++) {
+    const y = lerp(0.35, 1.02, rnd()), a = -FRONT + rnd.range(-1.75, 1.75) * (y > 0.75 ? 1.7 : 1), r = Math.sqrt(Math.max(0, 1 - Math.pow((y - 0.45) / 0.62, 2))), dir = [Math.cos(a) * r, 0.35 + y * 0.5, Math.sin(a) * r];
+    bristle([Math.cos(a) * w * r * 0.92, hy + y * h, zc + Math.sin(a) * d * r * 0.92], dir, L0 * rnd.range(0.8, 1.35), 'head', i % 2 === 0);
+  }
+  for (let i = 0; i < 14; i++) {
+    const y = lerp(D.legLen + 0.02, D.shoulderY, rnd()), a = -FRONT + rnd.range(-1.5, 1.5), t = k.torsoAt(y);
+    bristle([Math.cos(a) * t.rx * 0.95, y, t.cz + Math.sin(a) * t.rz * 0.95], [Math.cos(a), 0.3, Math.sin(a)], L0 * rnd.range(0.8, 1.2), t.w, i % 3 === 0);
+  }
+};
+
+/** Wide mouth like a rotten hollow trunk: under jaw with root teeth, dim glow in the throat (Moorschrat). o: { bark, glow } */
+PIECES.bogmaw = (k, o) => {
+  const { s, D, J } = k, { h, hy, w, d, zc } = k.head, bark = o.bark ?? 0x8a7458, glow = o.glow ?? 0xb9e07a, rnd = makeRng(12);
+  s.tube({ seg: 10, mat: 'wood', color: bark, w: 'head', arc: [FRONT - 1.5, FRONT + 1.5], inner: 0x1a120c, thick: 0.03, noise: 0.16,
+    rings: [{ p: [0, hy - h * 0.3, zc + d * 0.2], rx: w * 1.0, rz: d * 1.0, c: shade(bark, 0.7) }, { p: [0, hy - h * 0.12, zc + d * 0.3], rx: w * 1.7, rz: d * 1.5 }, { p: [0, hy + h * 0.14, zc + d * 0.3], rx: w * 1.85, rz: d * 1.62, c: shade(bark, 1.15) }] });
+  s.ball([0, hy + h * 0.1, zc + d * 0.7], [w * 1.2, h * 0.13, d * 0.7], { color: glow, mat: [0.6, 0, 0.5], w: 'head', seg: 8, rows: 5, noise: 0.3 });
+  for (let i = 0; i < 9; i++) {
+    const a = FRONT + (i - 4) * 0.3, b = [Math.cos(a) * w * 1.76, hy + h * 0.1, zc + d * 0.3 + Math.sin(a) * d * 1.54], L = h * rnd.range(0.16, 0.34);
+    shard(s, b, [b[0] * 0.97, b[1] + L, b[2] - 0.01], h * 0.06, { color: 0xb8a884, mat: 'wood', w: 'head' });
+  }
+  // stump feet hide the humanoid ones
+  for (const S of ['L', 'R']) {
+    const hx = J['thigh' + S][0], fl = D.footLen;
+    s.tube({ seg: 8, level: true, mat: 'wood', color: bark, w: 'foot' + S, noise: 0.18, cap: ['none', 'flat'], ripple: (th, t) => 0.16 * Math.sin(th * 5) * t, rings: [{ p: [hx, D.kneeY, 0], r: D.knR * 1.3, w: 'shin' + S }, { p: [hx, lerp(D.ankleY, D.kneeY, 0.4), 0], r: D.anR * 2.1, w: 'shin' + S }, { p: [hx, D.ankleY, fl * 0.2], rx: fl * 0.44, rz: fl * 0.62 }, { p: [hx, 0.012, fl * 0.42], rx: fl * 0.56, rz: fl * 0.98, c: shade(bark, 0.6) }] });
+  }
+};
+
+/** Pale lacquer mask over half of the face with a single lit eye. o: { color, glow, side } */
+PIECES.halfmask = (k, o) => {
+  const { s } = k, { h, hy, w, d, zc, at } = k.head, col = o.color ?? 0xd8d0e8, sd = o.side === 'L' ? 1 : -1;
+  s.tube({ seg: 7, mat: [0.35, 0.05, 0], color: col, w: 'head', inner: shade(col, 0.3), thick: 0.008, noise: 0.05, arc: sd > 0 ? [FRONT - 1.35, FRONT + 0.12] : [FRONT - 0.12, FRONT + 1.35],
+    rings: [[-0.06, 0.55], [0.12, 0.98], [0.34, 1.07], [0.6, 1.1], [0.82, 1.06], [0.95, 0.9]].map(([y, f]) => { const c = at(Math.max(0, Math.min(y, 0.94))); return { p: [0, hy + y * h, c.cz + 0.003], rx: c.rx * f + 0.007, rz: c.rz * f + 0.009 }; }) });
+  s.ball([sd * w * 0.44, hy + h * 0.5, zc + d * 0.98], [w * 0.2, h * 0.026, d * 0.09], { color: o.glow ?? 0xe8dcff, mat: 'eyeglow', w: 'head', seg: 6, rows: 4, noise: 0, rot: [0, sd * 0.42, sd * 0.22] });
+};
+
 /** Extra pairs of small glowing eyes on the face (veiled or masked things). o: { color, rows: [[dy, dx, size], …] } */
 PIECES.manyeyes = (k, o) => {
   const { s } = k;
@@ -742,7 +775,7 @@ PIECES.manyeyes = (k, o) => {
 /** Burnt banner on a pole strapped to the back (Aschenvogt). Adds a cloth chain. o: { color, ember, height } */
 PIECES.banner = (k, o) => {
   const { s, D } = k;
-  const col = o.color ?? 0x5c3c34, ember = o.ember ?? FAHL.ember, x = -D.sw * 0.3, z = -D.chestZ - 0.07 * D.u;
+  const col = o.color ?? 0x8a4a34, ember = o.ember ?? FAHL.ember, x = -D.sw * 0.3, z = -D.chestZ - 0.07 * D.u;
   const yT = D.H + (o.height ?? 0.75) * D.u, yB = D.spineY - 0.05;
   s.rod([x, yB, z], [x, yT, z - 0.03], 0.016 * D.u, 0.013 * D.u, { color: 0x2a221c, mat: 'wood', w: 'chest', seg: 5 });
   shard(s, [x, yT, z - 0.03], [x, yT + 0.16 * D.u, z - 0.03], 0.03 * D.u, { color: 0x4a4a50, mat: 'metal', w: 'chest' });
@@ -755,7 +788,7 @@ PIECES.banner = (k, o) => {
   for (let i = 0; i <= rows; i++) {
     const t = i / rows;
     rings.push({ p: [x, yC - t * len, z - 0.04 - 0.02 * t], rx: half * (1 - 0.12 * t), rz: 0.006, w: chainWeights(t * len, piv, names, 'chest'),
-      c: t > 0.86 ? mixColor(col, ember, 0.75) : mixColor(col, 0x0c0a0a, t * 0.7), m: t > 0.86 ? 'glow' : undefined });
+      c: t > 0.86 ? mixColor(col, ember, 0.75) : mixColor(col, 0x1c1412, t * 0.6), m: t > 0.86 ? 'glow' : undefined });
   }
   s.tube({ seg: 8, sq: 6, mat: 'wool', color: col, rings, cap: ['flat', 'flat'], noise: 0.14, ripple: (th, t) => (t > 0.7 ? Math.sin(th * 9) * 0.5 * (t - 0.7) : 0) });
   // emblem: a hollow ring (the dead sun of Aldenthal)
@@ -764,78 +797,10 @@ PIECES.banner = (k, o) => {
   s.tube({ seg: 4, axes: 'z', mat: 'cloth', color: 0x8a7a66, rings: ring, cap: ['none', 'none'], w: chainWeights(0.3 * len, piv, names, 'chest') });
 };
 
-/** Dark eclipse disc with a pale corona floating behind the head (Vhar). o: { radius, glow, y } */
-PIECES.eclipse = (k, o) => emitEclipse(k.s, [0, (k.head.hy + k.head.h * (o.y ?? 0.75)), k.head.zc - k.head.d * 1.5], (o.radius ?? 1.3) * k.head.h, o.glow ?? 0xe8ecff, 'head', o);
-
-function emitEclipse(s, c, R, glow, w, o = {}) {
-  const wopt = w ? { w } : {};
-  // black disc
-  s.tube({ seg: 20, axes: 'xy', mat: [0.9, 0, 0], color: 0x030304, cap: ['flat', 'flat'], noise: 0, ...wopt,
-    rings: [{ p: [c[0], c[1], c[2] - 0.012], r: R * 0.9 }, { p: [c[0], c[1], c[2] + 0.012], r: R * 0.9 }] });
-  // thin bright limb + corona rays
-  const ring = [];
-  for (let i = 0; i <= 24; i++) { const a = (i / 24) * TAU; ring.push({ p: [c[0] + Math.cos(a) * R * 0.93, c[1] + Math.sin(a) * R * 0.93, c[2]], r: R * (0.028 + 0.018 * Math.max(0, Math.sin(a * 0.5 + 0.6))) }); }
-  s.tube({ seg: 4, axes: 'z', mat: [0.4, 0, o.strength ?? 1.5], color: glow, rings: ring, cap: ['none', 'none'], noise: 0, ...wopt });
-  const rays = o.rays ?? 9;
-  for (let i = 0; i < rays; i++) {
-    const a = (i / rays) * TAU + 0.35, L = R * (o.rayLength ?? 0.45) * (0.6 + 0.8 * ((i * 7) % 5) / 4);
-    const b = [c[0] + Math.cos(a) * R * 0.97, c[1] + Math.sin(a) * R * 0.97, c[2]];
-    shard(s, b, [b[0] + Math.cos(a) * L, b[1] + Math.sin(a) * L, c[2]], R * 0.045, { color: glow, mat: [0.4, 0, (o.strength ?? 1.5) * 0.7], noise: 0, axes: 'xy', ...wopt });
-  }
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Weapons and carried gear (weapon space: grip at the origin, length +Y, edge/front +Z)
 // ---------------------------------------------------------------------------------------------------------------------
 const GEAR = {};
-
-/** Crude jagged blade bound to a stick (Fahlwicht). */
-GEAR.shiv = {
-  tilt: 0.5, hold: 'sword', slot: 'handR', stow: null,
-  tip: (o) => [0, 0.1 + (o.length ?? 0.42), 0],
-  emit(s, o) {
-    const L = o.length ?? 0.42, col = o.color ?? 0x6c7076;
-    s.rod([0, -0.08, 0], [0, 0.09, 0], 0.016, 0.014, { color: 0x2c2218, mat: 'wood', seg: 5 });
-    s.rod([0, 0.04, 0], [0, 0.1, 0], 0.02, 0.02, { color: 0x4a4036, mat: 'cloth', seg: 5, cap: ['flat', 'flat'], noise: 0.15 });
-    s.tube({ seg: 4, mat: 'metal', color: col, cap: ['flat', 'flat'], noise: 0.12,
-      rings: [{ p: [0, 0.09, 0], rx: 0.007, rz: 0.03 }, { p: [0, 0.09 + L * 0.3, 0.012], rx: 0.007, rz: 0.05 }, { p: [0, 0.09 + L * 0.55, -0.006], rx: 0.006, rz: 0.034, c: shade(col, 0.7) },
-        { p: [0, 0.09 + L * 0.8, 0.014], rx: 0.005, rz: 0.04 }, { p: [0, 0.09 + L, 0.02], rx: 0.001, rz: 0.004, c: shade(col, 1.3) }] });
-  },
-};
-
-/** Bundle of throwing spears carried on the back. */
-GEAR.spearpack = {
-  hold: null, slot: 'back', stow: null,
-  emit(s, o) {
-    for (let i = 0; i < (o.count ?? 3); i++) {
-      const x = (i - 1) * 0.07, tilt = (i - 1) * 0.16, L = 1.0 + 0.08 * (i % 2);
-      const b = [x - tilt * 0.4, -0.42, 0.03], e = [x + tilt * 0.6, -0.42 + L, 0.05];
-      s.rod(b, e, 0.012, 0.011, { color: 0x4a3828, mat: 'wood', seg: 4 });
-      shard(s, e, [e[0] + tilt * 0.12, e[1] + 0.17, e[2]], 0.022, { color: o.tip ?? FAHL.bone, mat: 'bone' });
-    }
-    s.rod([-0.12, 0.05, 0.04], [0.12, 0.05, 0.04], 0.02, 0.02, { color: 0x2c2218, mat: 'leather', seg: 5, axes: 'zy' });
-  },
-};
-
-/** Gnarled staff crowned by a pale, cold flame. Socket 'focus' sits in the flame. */
-GEAR.flamestaff = {
-  hold: POLE_HOLD, slot: 'handR', stow: null,
-  tip: (o) => [0, (o.length ?? 1.25) * 0.62 + 0.14, 0],
-  sockets: (o) => ({ focus: { pos: [0, (o.length ?? 1.25) * 0.62 + 0.12, 0] } }),
-  emit(s, o) {
-    const L = o.length ?? 1.25, top = L * 0.62, col = o.color ?? 0x3a2e24, glow = o.glow ?? FAHL.eye;
-    s.tube({ seg: 5, mat: 'wood', color: col, grad: [0.8, 1.15], noise: 0.12,
-      rings: [{ p: [0, top - L, 0], r: 0.013 }, { p: [0, -0.15, 0.006], r: 0.019 }, { p: [0, 0.25, -0.008], r: 0.017 }, { p: [0.01, top - 0.05, 0.004], r: 0.022 }, { p: [0, top, 0], r: 0.03 }] });
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * TAU;
-      s.rod([Math.cos(a) * 0.02, top - 0.02, Math.sin(a) * 0.02], [Math.cos(a) * 0.075, top + 0.1, Math.sin(a) * 0.075], 0.012, 0.004, { color: FAHL.bone, mat: 'bone', seg: 4, cap: ['none', 'round'], axes: Math.abs(Math.cos(a)) > 0.7 ? 'zy' : 'xy' });
-    }
-    s.rod([0.02, top - 0.12, 0], [0.03, top - 0.3, 0.02], 0.004, 0.004, { color: 0x2a2018, mat: 'cloth', seg: 3 });
-    s.ball([0.03, top - 0.32, 0.02], [0.014, 0.022, 0.014], { color: FAHL.bone, mat: 'bone', seg: 5, rows: 4 });
-    s.tube({ seg: 6, mat: [0.3, 0, 1.5], color: glow, noise: 0, cap: ['round', 'round'],
-      rings: [{ p: [0, top + 0.04, 0], r: 0.03, c: 0xffffff }, { p: [0, top + 0.1, 0.004], r: 0.042 }, { p: [0.004, top + 0.19, -0.006], r: 0.024, c: shade(glow, 0.8) }, { p: [0, top + 0.27, 0], r: 0.004, c: shade(glow, 0.5) }] });
-  },
-};
 
 /** Blade of jagged ice frozen onto a hilt (Frostgänger). */
 GEAR.icicle = {
@@ -858,33 +823,14 @@ GEAR.halberd = {
   hold: POLE_HOLD, slot: 'handR', stow: null,
   tip: (o) => [0, (o.length ?? 2.3) * 0.58 + 0.3, 0],
   emit(s, o) {
-    const L = o.length ?? 2.3, top = L * 0.58, col = o.color ?? 0x66667c, glow = o.glow ?? FAHL.violet;
-    s.rod([0, top - L, 0], [0, top, 0], 0.017, 0.016, { color: o.haft ?? 0x3a3236, mat: 'wood', seg: 5, grad: [0.8, 1.1] });
+    const L = o.length ?? 2.3, top = L * 0.58, col = o.color ?? 0xa3a2c0, glow = o.glow ?? FAHL.violet;
+    s.rod([0, top - L, 0], [0, top, 0], 0.017, 0.016, { color: o.haft ?? 0x6a5c66, mat: 'wood', seg: 5, grad: [0.8, 1.1] });
     s.tube({ seg: 4, mat: 'steel', color: col, cap: ['flat', 'flat'], rings: [{ p: [0, top - 0.02, 0], rx: 0.012, rz: 0.02 }, { p: [0, top + 0.1, 0], rx: 0.011, rz: 0.03 }, { p: [0, top + 0.32, 0], rx: 0.001, rz: 0.003, c: shade(col, 1.6) }] });
     s.tube({ seg: 6, axes: 'xy', mat: 'steel', color: col, cap: ['flat', 'flat'], sq: 2.6, noise: 0.05,
       rings: [{ p: [0, top - 0.06, 0.01], rx: 0.014, rz: 0.05 }, { p: [0, top - 0.07, 0.09], rx: 0.009, rz: 0.1 }, { p: [0, top - 0.08, 0.2], rx: 0.0015, rz: 0.17, c: shade(col, 1.7) }] });
     shard(s, [0, top - 0.06, -0.01], [0, top - 0.1, -0.16], 0.022, { color: col, mat: 'steel' });
     for (const sd of [1, -1]) s.slab([sd * 0.011, top - 0.14, 0.1], [sd * 0.011, top - 0.01, 0.1], 0.003, 0.012, { color: glow, mat: 'glow', noise: 0, seg: 4 });
     s.ball([0, top - L, 0], [0.02, 0.035, 0.02], { color: col, mat: 'steel', seg: 5, rows: 4 });
-  },
-};
-
-/** Huge thigh-bone club with a skull bound to its head (Häuptling Knochenknacker). */
-GEAR.boneclub = {
-  tilt: 0.45, hold: 'club', slot: 'handR', stow: null,
-  tip: (o) => [0, 0.86 * (o.length ?? 1), 0],
-  emit(s, o) {
-    const k = o.length ?? 1, col = o.color ?? FAHL.bone;
-    s.tube({ seg: 6, mat: 'bone', color: col, grad: [0.75, 1.1], noise: 0.1,
-      rings: [{ p: [0, -0.2, 0], r: 0.034 }, { p: [0, -0.12, 0], r: 0.022 }, { p: [0, 0.3 * k, 0.006], r: 0.028 }, { p: [0, 0.62 * k, 0], r: 0.04 }, { p: [0, 0.72 * k, 0], r: 0.075 }] });
-    for (const sd of [1, -1]) s.ball([sd * 0.045, 0.78 * k, 0], [0.058, 0.07, 0.06], { color: shade(col, 1.05), mat: 'bone', seg: 6, rows: 5 });
-    s.rod([0, -0.08, 0], [0, 0.08, 0], 0.03, 0.028, { color: 0x3a2a20, mat: 'leather', seg: 5, cap: ['flat', 'flat'], noise: 0.12 });
-    s.ball([0, 0.6 * k, 0.07], [0.07, 0.085, 0.08], { color: shade(col, 0.9), mat: 'bone', seg: 7, rows: 5 });
-    for (const sd of [1, -1]) s.ball([sd * 0.03, 0.61 * k, 0.135], [0.02, 0.024, 0.015], { color: 0x0a0806, mat: 'cloth', seg: 5, rows: 3, noise: 0 });
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU + 0.3;
-      shard(s, [Math.cos(a) * 0.06, (0.7 + 0.03 * (i % 2)) * k, Math.sin(a) * 0.06], [Math.cos(a) * 0.15, (0.74 + 0.03 * (i % 2)) * k, Math.sin(a) * 0.15], 0.02, { color: 0x4a4a50, mat: 'metal', axes: Math.abs(Math.cos(a)) > 0.7 ? 'zy' : 'xy' });
-    }
   },
 };
 
@@ -907,22 +853,6 @@ GEAR.mace = {
   },
 };
 
-/** Vhar's blade: very long, slender, pale and faintly luminous. */
-GEAR.paleblade = {
-  tilt: 0.45, hold: 'sword', slot: 'handR', stow: null,
-  tip: (o) => [0, 0.14 + (o.length ?? 1.5), 0],
-  emit(s, o) {
-    const L = o.length ?? 1.5, col = o.color ?? 0xdfe6f2, dark = 0x121018;
-    s.rod([0, -0.2, 0], [0, 0.12, 0], 0.016, 0.014, { color: dark, mat: 'leather', seg: 5 });
-    facet(s, 'octa', [0, -0.23, 0], [0.028, 0.045, 0.028], [0, 0, 0], { color: 0x9aa4c0, mat: 'steel' });
-    for (const sd of [1, -1]) shard(s, [0, 0.13, sd * 0.01], [0, 0.2, sd * 0.17], 0.02, { color: dark, mat: 'metal', axes: 'xy' });
-    s.tube({ seg: 4, mat: [0.25, 0.3, 0.42], color: col, cap: ['flat', 'flat'], noise: 0.02,
-      rings: [{ p: [0, 0.13, 0], rx: 0.008, rz: 0.03, c: shade(col, 0.7) }, { p: [0, 0.13 + L * 0.2, 0], rx: 0.008, rz: 0.034 }, { p: [0, 0.13 + L * 0.8, 0], rx: 0.006, rz: 0.026 },
-        { p: [0, 0.13 + L, 0], rx: 0.001, rz: 0.002, c: 0xffffff }] });
-    for (const sd of [1, -1]) s.slab([sd * 0.0085, 0.2, 0], [sd * 0.0085, 0.13 + L * 0.7, 0], 0.002, 0.006, { color: 0xffffff, mat: [0.3, 0, 1.0], noise: 0, seg: 4 });
-  },
-};
-
 /** Frozen stone pillar swung as a maul (Frostkoloss). */
 GEAR.icemaul = {
   tilt: 0.4, hold: 'club', slot: 'handR', stow: null,
@@ -940,26 +870,6 @@ GEAR.icemaul = {
     }
     facet(s, 'icosa', [0, 1.02 * k, 0], [0.1, 0.09, 0.1], [0.4, 0.2, 0.3], { color: FAHL.frost, mat: ice });
   },
-};
-
-/** Phase gear for Vhar, hidden until setPhase: wings of light shards (back) and a flaring second halo (head). */
-GEAR.dawnwings = {
-  hold: null, slot: 'back', stow: null,
-  emit(s, o) {
-    const glow = o.glow ?? 0xe8ecff, surf = [0.3, 0, 1.25];
-    for (const sd of [1, -1]) {
-      for (let i = 0; i < 6; i++) {
-        const a = -0.5 + i * 0.36, L = (1.5 - 0.17 * i) * (o.size ?? 1);
-        const b = [sd * (0.1 + 0.03 * i), 0.1 - 0.06 * i, 0.08];
-        const e = [b[0] + sd * Math.cos(a) * L, b[1] + Math.sin(a) * L + 0.2, b[2] + 0.25 + 0.06 * i];
-        shard(s, b, e, 0.05 + 0.006 * i, { color: i % 2 ? glow : shade(glow, 0.72), mat: surf, noise: 0, axes: 'xy', tw: 0.2 });
-      }
-    }
-  },
-};
-GEAR.dawnhalo = {
-  hold: null, slot: 'head', stow: null,
-  emit(s, o) { emitEclipse(s, [0, -0.1, -0.2], o.radius ?? 0.62, o.glow ?? 0xffffff, null, { rays: 16, rayLength: 0.95, strength: 1.9 }); },
 };
 
 let registered = false;

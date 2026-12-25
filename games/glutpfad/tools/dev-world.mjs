@@ -21,6 +21,7 @@ fs.mkdirSync(outDir, { recursive: true });
 const query = new URLSearchParams();
 if (biome) query.set('biome', biome);
 if (flag('big')) query.set('big', '1');
+if (flag('tests')) query.set('bare', '1');            // terrain, movement and path checks run without props
 if (opt('quality', '')) query.set('quality', opt('quality'));
 const page0 = flag('mock') ? 'world-mock.html' : 'world.html';
 const url = `http://localhost:${port}/dev/${page0}?${query}`;
@@ -28,7 +29,9 @@ const url = `http://localhost:${port}/dev/${page0}?${query}`;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const problems = [];
-page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${m.type()}] ${m.text()}`); });
+// The driver note says nothing about the game; the rest are warnings the checks provoke with deliberately bad input.
+const EXPECTED = flag('garbage') ? /GPU stall due to ReadPixels|^\[(terrain|level)\] / : /GPU stall due to ReadPixels|unknown position "doesNotExist"|ignoring invalid collider/;
+page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !EXPECTED.test(m.text())) problems.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
 await page.goto(url);
 await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
