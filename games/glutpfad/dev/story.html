@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glutpfad · Story-Harness</title>
+<style>
+  :root { color-scheme: dark; --bg: #14110e; --panel: #1d1914; --line: #4a3d28; --gold: #d8b36a; --text: #e8dfcf; --dim: #a39880; --ok: #8fc48a; --bad: #e0705c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px 22px 28px; background: var(--bg); color: var(--text); font: 14px/1.45 Georgia, 'Times New Roman', serif; }
+  h1 { margin: 0 0 2px; font-size: 22px; font-weight: normal; letter-spacing: 0.04em; color: var(--gold); }
+  h2 { margin: 22px 0 8px; font-size: 15px; font-weight: normal; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  #summary { color: var(--dim); min-height: 1.4em; }
+  #summary.ok { color: var(--ok); } #summary.bad { color: var(--bad); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 5px 10px; border-left: 3px solid var(--line); background: var(--panel); margin-bottom: 4px; }
+  li.ok { border-left-color: var(--ok); } li.bad { border-left-color: var(--bad); }
+  li .mark { display: inline-block; width: 1.4em; } li.ok .mark { color: var(--ok); } li.bad .mark { color: var(--bad); }
+  pre { margin: 6px 0 2px 1.4em; white-space: pre-wrap; color: var(--bad); font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); font-size: 13px; }
+  th, td { text-align: left; padding: 3px 10px; border-bottom: 1px solid #2a241c; white-space: nowrap; }
+  th { color: var(--dim); font-weight: normal; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.what { white-space: normal; color: var(--dim); }
+  .bar { display: inline-block; height: 8px; background: var(--gold); border-radius: 1px; vertical-align: middle; opacity: 0.8; }
+  code { font: 12px ui-monospace, Menlo, Consolas, monospace; color: var(--dim); }
+</style>
+</head>
+<body>
+<h1>Glutpfad · Story-Harness</h1>
+<div id="summary">Tests laufen …</div>
+
+<h2>Tests</h2>
+<ul id="tests"></ul>
+
+<h2>Sandbox-Ablauf (Bot, Simulationszeit)</h2>
+<table>
+  <thead><tr><th>#</th><th>Beat</th><th>Inhalt</th><th class="num">Start</th><th class="num">Dauer</th><th></th></tr></thead>
+  <tbody id="timeline"></tbody>
+</table>
+<p><code id="describe"></code></p>
+
+<script type="module">
+import { runAll } from '../tools/dev-story-tests.mjs';
+import { installMock, traceHandlers } from '../tools/dev-story-mock.mjs';
+import sandbox from '../src/story/chapters/ch00_sandbox.js';
+
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const pageErrors = [];
+window.addEventListener('error', (e) => pageErrors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => pageErrors.push(String(e.reason)));
+
+const list = document.getElementById('tests');
+const results = await runAll((name, ok, error) => {
+  const li = el('li', ok ? 'ok' : 'bad');
+  li.append(el('span', 'mark', ok ? '✔' : '✖'), el('span', '', name));
+  if (!ok) li.append(el('pre', '', error));
+  list.append(li);
+});
+
+/** Short human-readable content of a beat for the timeline. */
+function summarize(b) {
+  const first = (v) => (typeof v === 'string' ? v : v?.any ?? v?.elf ?? '');
+  if (b.text) return first(b.text);
+  if (b.lines) return `„${first(b.lines[0].text)}“${b.lines.length > 1 ? ` (+${b.lines.length - 1})` : ''}`;
+  if (b.prompt) return first(b.prompt);
+  if (b.shots) return `${b.shots.length} Einstellung(en)`;
+  return Object.entries(b).filter(([k]) => k !== 'do').map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ');
+}
+
+// One more bot run of the sandbox, recorded as a timeline.
+const mock = installMock(sandbox, { classId: 'elf' });
+const rows = [];
+const untrace = traceHandlers((event, b) => {
+  if (!/^\d+$/.test(b.path)) return;
+  if (event === 'enter') rows.push({ index: Number(b.path), type: b.type, def: b.def, start: mock.time, end: null });
+  else rows.at(-1).end = mock.time;
+});
+mock.script.start(sandbox);
+let midRun = '';
+await mock.step(12000, () => { if (!midRun && mock.script.beatIndex === 12 && mock.time > 60) midRun = mock.script.describe(); return mock.completed > 0; });
+untrace();
+
+const longest = Math.max(...rows.map((r) => (r.end ?? r.start) - r.start), 1);
+const tbody = document.getElementById('timeline');
+for (const r of rows) {
+  const dur = (r.end ?? r.start) - r.start;
+  const tr = el('tr');
+  const bar = el('span', 'bar'); bar.style.width = `${Math.max(1, Math.round((dur / longest) * 160))}px`;
+  const barCell = el('td'); barCell.append(bar);
+  tr.append(el('td', 'num', String(r.index)), el('td', '', r.type), el('td', 'what', summarize(r.def)),
+    el('td', 'num', `${r.start.toFixed(1)} s`), el('td', 'num', `${dur.toFixed(1)} s`), barCell);
+  tbody.append(tr);
+}
+document.getElementById('describe').textContent = `describe() während der Verteidigung: ${midRun}`;
+
+const failed = results.filter((r) => !r.ok).length + pageErrors.length + (mock.completed === 1 ? 0 : 1);
+const summary = document.getElementById('summary');
+summary.className = failed ? 'bad' : 'ok';
+summary.textContent = failed
+  ? `${failed} Problem(e): ${results.filter((r) => !r.ok).length} Test(s) fehlgeschlagen, ${pageErrors.length} Seitenfehler.`
+  : `Alle ${results.length} Tests bestanden · Sandbox in ${mock.time.toFixed(0)} s Simulationszeit durchgespielt (${rows.length} Beats).`;
+window.__story = { done: true, failed, results, pageErrors, beats: rows.length, simTime: mock.time };
+</script>
+</body>
+</html>

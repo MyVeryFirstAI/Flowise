@@ -1,0 +1,16 @@
+{
+  "name": "glutpfad",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Glutpfad – Die letzte Flamme. Ein originales 3D-Fantasy-Action-Abenteuer für den Browser (Touch + Tastatur/Maus).",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "validate": "node tools/validate.mjs",
+    "vendor": "node tools/vendor.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "three": "0.188.0"
+  }
+}

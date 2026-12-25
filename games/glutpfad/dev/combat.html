@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Glutpfad – Kampf-Harness</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d12; color: #e9dfc8; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 10px; top: 8px; white-space: pre; text-shadow: 0 1px 2px #000; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<script type="module">
+// Harness for the [combat] module: flat mock level, dummy enemies, simulated input, scripted assertions.
+// window.__ct exposes: unit() → static checks, scenario(classId) → 60 simulated seconds, show(classId, scene) → pose for screenshots.
+import * as THREE from '../src/three.js';
+import { G } from '../src/core/ctx.js';
+import { ACTIONS, STATUSES, CLASS_IDS } from '../src/story/schema.js';
+import { buildCharacter } from '../src/entities/characters.js';
+import { Actor, createActor } from '../src/entities/actor.js';
+import { createPlayer } from '../src/entities/player.js';
+import { createProjectiles, PROJECTILE_KINDS } from '../src/entities/projectiles.js';
+import { createCombat } from '../src/combat/combat.js';
+import { createProgression, xpNeeded, LEVEL_CAP } from '../src/combat/progression.js';
+import { CLASSES, computeStats, treeSize } from '../src/combat/classes.js';
+import { ABILITIES } from '../src/combat/abilities.js';
+import { STATUS_DEFS } from '../src/combat/status.js';
+import * as Items from '../src/combat/items.js';
+
+const errors = [];
+window.addEventListener('error', (e) => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+// ───────────────────────── rendering (only used for screenshots) ─────────────────────────
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x10141c);
+scene.fog = new THREE.FogExp2(0x10141c, 0.018);
+const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 300);
+scene.add(new THREE.HemisphereLight(0x8fa4c8, 0x2a2118, 1.1));
+const sun = new THREE.DirectionalLight(0xffd9a8, 2.2);
+sun.position.set(30, 50, 10); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c3327, roughness: 1 }));
+scene.add(ground);
+const grid = new THREE.GridHelper(400, 200, 0x3a4434, 0x333c2e); grid.position.y = 0.01; scene.add(grid);
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ───────────────────────── mocks of the rest of the game ─────────────────────────
+function createMockInput() {
+  const down = {}, prev = {}, fp = {}, fr = {};
+  return {
+    move: { x: 0, y: 0 }, look: { dx: 0, dy: 0 }, isTouch: true,
+    simulate(a, d) { down[a] = !!d; },
+    simulateMove(x, y) { this.move.x = x; this.move.y = y; },
+    beginFrame() { for (const a of ACTIONS) { fp[a] = !!down[a] && !prev[a]; fr[a] = !down[a] && !!prev[a]; } },
+    pressed: (a) => !!fp[a], held: (a) => !!down[a], released: (a) => !!fr[a],
+    endFrame() { for (const a of ACTIONS) prev[a] = !!down[a]; },
+    releaseAll() { for (const a of ACTIONS) down[a] = false; this.move.x = 0; this.move.y = 0; },
+    update() {}, setEnabled() {},
+  };
+}
+
+const log = { fx: {}, sfx: {}, toasts: [], numbers: 0, heals: 0, telegraphs: 0, shakes: 0, fails: [], prompts: [], progress: [], lock: [], beams: 0, rings: 0 };
+function resetLog() {
+  log.fx = {}; log.sfx = {}; log.toasts = []; log.numbers = 0; log.heals = 0; log.telegraphs = 0; log.shakes = 0; log.fails = [];
+  log.prompts = []; log.progress = []; log.lock = []; log.beams = 0; log.rings = 0;
+}
+
+// Visible stand-ins for G.fx so screenshots show timing and placement of effects.
+const fxSprites = [];
+const fxGeo = new THREE.SphereGeometry(0.12, 6, 5);
+const FX_COLORS = { fire: 0xff7a2a, heal: 0x9fe07a, magic_nature: 0x7fc46a, magic_rune: 0x7fd0ff, lightning: 0xcfe2ff, sparks: 0xffe9a0, hit: 0xff5544,
+  dust: 0x8a7f6a, rock_debris: 0x6f6a60, frost: 0xbfe6ff, shadow: 0x8a4dff, light: 0xfff0c0, ember: 0xffa23c, levelup: 0xffd27a, splash: 0x9ad0c0 };
+function fxDot(pos, color, life = 0.35, scale = 1) {
+  let s = fxSprites.find((x) => !x.visible);
+  if (!s) { if (fxSprites.length > 160) return; s = new THREE.Mesh(fxGeo, new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false })); fxSprites.push(s); scene.add(s); }
+  s.visible = true; s.position.set(pos.x + (Math.random() - 0.5) * 0.6, pos.y + Math.random() * 0.5, pos.z + (Math.random() - 0.5) * 0.6);
+  s.material.color.setHex(color); s.material.opacity = 0.9; s.userData.life = life; s.userData.max = life; s.scale.setScalar(scale);
+}
+function updateFxDots(dt) {
+  for (const s of fxSprites) {
+    if (!s.visible) continue;
+    s.userData.life -= dt; s.position.y += dt * 0.8;
+    s.material.opacity = Math.max(0, s.userData.life / s.userData.max);
+    if (s.userData.life <= 0) s.visible = false;
+  }
+}
+
+function installMocks() {
+  G.scene = scene; G.camera = camera;
+  G.level = {
+    size: [200, 200], objects: {},
+    heightAt: () => 0, surfaceAt: () => 'grass', isWalkable: () => true, hasLineOfSight: () => true,
+    resolveMove(pos, r, dx, dz) { pos.x = Math.min(198, Math.max(2, pos.x + dx)); pos.z = Math.min(198, Math.max(2, pos.z + dz)); pos.y = 0; },
+    raycast(o, d, max) { if (d.y >= 0) return null; const t = -o.y / d.y; return t >= 0 && t <= max ? { dist: t, point: new THREE.Vector3(o.x + d.x * t, 0, o.z + d.z * t), normal: new THREE.Vector3(0, 1, 0) } : null; },
+  };
+  G.input = createMockInput();
+  G.cam = {
+    yaw: 0, pitch: 0.3, lockTarget: null,
+    forward(out) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); },
+    shake() { log.shakes++; }, fovKick() {}, lockOn(a) { this.lockTarget = a; log.lock.push(a?.id ?? null); }, setTarget() {},
+  };
+  G.fx = {
+    burst(type, pos, o) { log.fx[type] = (log.fx[type] ?? 0) + 1; const n = Math.min(4, o?.count ?? 3); for (let i = 0; i < n; i++) fxDot(pos, FX_COLORS[type] ?? 0xffffff, 0.4, o?.scale ?? 1); },
+    telegraph() { log.telegraphs++; return { cancel() {} }; },
+    ring() { log.rings++; }, beam() { log.beams++; }, light() {}, flash() {},
+    trail() { return { stop() {} }; },
+  };
+  G.audio = { playSfx(name) { log.sfx[name] = (log.sfx[name] ?? 0) + 1; } };
+  let prompt = null;
+  G.ui = {
+    toast(t) { log.toasts.push(t); },
+    damageNumber(pos, amount, o) { if (o?.heal) log.heals++; else log.numbers++; if (!Number.isFinite(amount) || !pos?.isVector3) errors.push('bad damageNumber'); },
+    progressBar(label, v) { log.progress.push(label === null ? null : v); },
+    get interactPrompt() { return prompt; },
+    set interactPrompt(v) { prompt = v; log.prompts.push(v); },
+  };
+  G.game = {
+    addActor(a) {
+      G.actors.push(a);
+      if (a.faction === 'enemy') G.enemies.push(a); else if (!a.isPlayer && !a.isHalfling) G.npcs.push(a);
+      scene.add(a.group);
+      G.events.emit('actor:spawned', { actor: a });
+      return a;
+    },
+    removeActor(a) {
+      for (const list of [G.actors, G.enemies, G.npcs]) { const i = list.indexOf(a); if (i >= 0) list.splice(i, 1); }
+      scene.remove(a.group);
+    },
+    failChapter(reason) { log.fails.push(reason); },
+  };
+  G.settings = { damageNumbers: true };
+  G.chapter = { index: 0, enemyLevel: 1 };
+  G.state = 'playing'; G.time = 0; G.timeScale = 1;
+}
+
+function newProfile(classId, level = 1) {
+  return { version: 1, classId, difficulty: 'normal', level, xp: 0, skillPoints: level - 1, skills: {},
+    equipment: { weapon: null, armor: null, trinket: null }, inventory: [], potions: 2, gold: 0, chapterIndex: 0, checkpoint: null, flags: {},
+    stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 } };
+}
+
+function teardown() {
+  for (const a of [...G.actors]) { G.game.removeActor(a); a.dispose(); }
+  G.actors.length = 0; G.enemies.length = 0; G.npcs.length = 0;
+  G.player = null; G.halfling = null;
+  G.combat?.dispose(); G.projectiles?.dispose(); G.progression?.dispose();
+  G.combat = null; G.projectiles = null; G.progression = null;
+  G.events.clear();
+  G.timeScale = 1;
+}
+
+function setup(classId, level = 1) {
+  if (G.game) teardown();
+  installMocks(); resetLog();
+  G.profile = newProfile(classId, level);
+  G.combat = createCombat();
+  G.projectiles = createProjectiles();
+  G.progression = createProgression();
+  G.player = createPlayer(classId, { x: 100, z: 100 });
+  G.game.addActor(G.player);
+  return G.player;
+}
+
+/** Hostile dummy: walks at its target and swings every 1.4 s with a 0.4 s wind-up. */
+class Dummy extends Actor {
+  constructor(x, z, o = {}) {
+    super({ typeId: 'dummy', name: 'Übungspuppe', faction: o.faction ?? 'enemy', x, z, hp: o.hp ?? 60, level: o.level ?? 1,
+      stats: { atk: 8, def: o.def ?? 2, speed: o.speed ?? 2.6, poise: o.poise ?? 14 }, visual: buildCharacter('wicht', { color: o.color ?? 0x7a8a9a, height: o.height ?? 1.5 }) });
+    this.dmg = o.dmg ?? 8; this.stag = o.stag ?? 8; this.swingT = 0.6 + Math.random(); this.windup = 0; this.passive = !!o.passive; this.xp = o.xp ?? 40;
+    this.swings = 0; this.staggers = 0;
+  }
+  onStagger() { this.windup = 0; this.staggers++; }
+  update(dt) {
+    const t = G.player?.alive ? G.player : null;
+    if (this.alive && this.canAct && t && !this.passive) {
+      const d = this.distanceTo(t);
+      if (this.windup > 0) {
+        this.windup -= dt;
+        if (this.windup <= 0) { this.swings++; G.combat.meleeArc(this, { range: 1.8, arc: 1.8, damage: this.dmg, kind: 'phys', stagger: this.stag, knockback: 1.5 }); }
+      } else if (d > 1.5 + t.radius) {
+        if (this.canMove) { this.faceTowards(t.pos.x, t.pos.z, dt); this.moveBy(Math.sin(this.yaw) * this.stats.speed * dt, Math.cos(this.yaw) * this.stats.speed * dt); }
+      } else {
+        this.faceTowards(t.pos.x, t.pos.z, dt);
+        this.swingT -= dt;
+        if (this.swingT <= 0) { this.swingT = 1.4; this.windup = 0.4; this.anim?.play('attack1', { restart: true }); }
+      }
+    }
+    super.update(dt);
+  }
+}
+function spawnDummy(x, z, o) { return G.game.addActor(new Dummy(x, z, o)); }
+
+function spawnMilo(x, z) {
+  const m = createActor({ id: 'milo', typeId: 'halfling', name: 'Milo Distelkamm', faction: 'hero', isHalfling: true, x, z, hp: 60, model: 'halfling', stats: { def: 2, speed: 3 } });
+  m.downed = false; m.ember = 0; m.revived = 0; m.bursts = 0;
+  m.revive = () => { m.downed = false; m.revived++; };
+  m.glutstoss = () => { m.bursts++; m.ember = 0; };
+  G.halfling = m;
+  return G.game.addActor(m);
+}
+
+let frameErrors = 0;
+function step(dt = 1 / 60) {
+  const sdt = dt * G.timeScale;
+  G.dt = sdt; G.time += sdt;
+  G.input.beginFrame();
+  G.player?.update(sdt);
+  G.halfling?.update(sdt);
+  for (let i = G.enemies.length - 1; i >= 0; i--) G.enemies[i]?.update(sdt);
+  G.projectiles.update(sdt);
+  G.combat.update(sdt);
+  G.input.endFrame();
+  updateFxDots(sdt);
+  for (const a of G.actors) {
+    if (!Number.isFinite(a.pos.x + a.pos.y + a.pos.z + a.hp + a.yaw) && frameErrors++ < 5) errors.push(`NaN in actor ${a.id}`);
+  }
+}
+function run(seconds, each) {
+  const n = Math.round(seconds * 60);
+  for (let i = 0; i < n; i++) { each?.(i); step(); }
+}
+function tap(action, frames = 3) { G.input.simulate(action, true); run(frames / 60); G.input.simulate(action, false); step(); }
+
+const checks = [];
+function check(name, ok, detail = '') { checks.push({ name, ok: !!ok, detail: String(detail) }); return !!ok; }
+
+// ───────────────────────── static / unit checks ─────────────────────────
+function unit() {
+  checks.length = 0;
+  // Data integrity.
+  check('items: at least 36, unique ids', Items.ITEM_IDS.length >= 36 && new Set(Items.ITEM_IDS).size === Items.ITEM_IDS.length, Items.ITEM_IDS.length);
+  for (const id of Items.ITEM_IDS) {
+    const it = Items.ITEMS[id];
+    if (!it.name || !it.desc || !Items.SLOTS.includes(it.slot) || !Items.RARITY[it.rarity] || !(it.price > 0)) check(`item ${id} well-formed`, false);
+    for (const k in it.mods) if (!Items.MOD_LABELS[k]) check(`item ${id} mod ${k} has a label`, false);
+  }
+  for (const cid of CLASS_IDS) {
+    const c = CLASSES[cid];
+    check(`class ${cid}: contract fields`, c && c.id === cid && c.name && c.folk && c.title && c.desc && c.base.hp && c.perLevel && c.weapon && c.basic && c.abilities.length === 3 && c.passives.length && c.skillTree.length === 9);
+    check(`class ${cid}: starter gear exists`, Items.ITEMS[c.weapon] && Items.ITEMS[c.armor]);
+    for (const id of c.abilities) {
+      const a = ABILITIES[id];
+      check(`ability ${id}: fields`, a && a.id === id && a.name && a.desc && a.icon && a.cooldown > 0 && a.unlockLevel >= 1 && typeof a.use === 'function' && a.castPoint < a.castTime);
+    }
+    for (const n of c.skillTree) {
+      check(`skill ${cid}.${n.id}: fields`, n.name && n.desc && n.maxRank >= 1 && Array.isArray(n.effect) && (!n.requires || c.skillTree.some((s) => s.id === n.requires)));
+    }
+    check(`class ${cid}: tree offers choices`, treeSize(cid) > LEVEL_CAP - 1, treeSize(cid));
+    const s1 = computeStats(newProfile(cid, 1)), s20 = computeStats(newProfile(cid, 20));
+    check(`class ${cid}: growth`, s20.hpMax > s1.hpMax * 2 && s20.atk > s1.atk * 2.5 && s20.def > s1.def, `${s1.hpMax}->${s20.hpMax} atk ${s1.atk}->${s20.atk.toFixed(1)}`);
+  }
+  for (const id of STATUSES) check(`status ${id} defined`, !!STATUS_DEFS[id]);
+  let total = 0; for (let l = 1; l < LEVEL_CAP; l++) total += xpNeeded(l);
+  check('xp curve monotonic', xpNeeded(2) > xpNeeded(1) && xpNeeded(19) > xpNeeded(18), total);
+
+  // Statuses on a passive dummy.
+  setup('human', 1);
+  const p = G.player;
+  const d = spawnDummy(110, 100, { passive: true, hp: 500, def: 0 });
+  const st = d.statuses;
+  st.add('burn', { dur: 2, power: 10, source: p }); run(2.2);
+  check('burn deals ~20 damage', Math.abs(500 - d.hp - 20) < 3, 500 - d.hp);
+  d.hp = 500; st.add('bleed', { dur: 3, power: 4, source: p }); st.add('bleed', { dur: 3, power: 4, source: p }); st.add('bleed', { dur: 3, power: 4, source: p });
+  check('bleed stacks to 3', st.get('bleed').stacks === 3); run(3.2);
+  check('bleed ticks per stack', 500 - d.hp >= 30 && 500 - d.hp <= 40, 500 - d.hp);
+  const sp = d.stats.speed; st.add('slow', { dur: 1, power: 0.5 }); d.refreshStats();
+  check('slow halves speed', Math.abs(d.stats.speed - sp * 0.5) < 1e-6);
+  st.add('haste', { dur: 1, power: 0.5 }); d.refreshStats(); check('haste multiplies', Math.abs(d.stats.speed - sp * 0.75) < 1e-6);
+  st.add('root', { dur: 1 }); check('root blocks movement only', !d.canMove && d.canAct);
+  st.add('stun', { dur: 1 }); check('stun blocks acting', !d.canAct && !d.canMove);
+  run(1.2); check('cc expires', d.canAct && d.canMove && !st.has('slow'));
+  const atk = d.stats.atk; st.add('weaken', { dur: 1, power: 0.3 }); d.refreshStats(); check('weaken lowers atk', Math.abs(d.stats.atk - atk * 0.7) < 1e-6);
+  d.hp = 500; st.add('shield', { dur: 5, power: 30 });
+  G.combat.damage(null, d, { amount: 20, raw: true }); check('shield absorbs', d.hp === 500 && st.get('shield').power === 10);
+  G.combat.damage(null, d, { amount: 20, raw: true }); check('shield breaks, rest goes through', d.hp === 490 && !st.has('shield'), d.hp);
+  d.hp = 400; st.add('regen', { dur: 2, power: 10 }); run(2.2); check('regen heals ~20', Math.abs(d.hp - 420) < 3, d.hp);
+  d.hp = 500; st.add('marked', { dur: 5, power: 0.2 }); G.combat.damage(null, d, { amount: 100, raw: true }); check('marked +20 %', Math.abs(500 - d.hp - 120) < 0.01, 500 - d.hp);
+  st.remove('marked'); st.add('frozen', { dur: 2 }); check('frozen stuns', !d.canAct);
+  st.add('burn', { dur: 1, power: 1 }); check('burn thaws frozen', !st.has('frozen'));
+  check('cleanse removes debuffs', st.cleanse() >= 1 && st.list.every((s) => !s.def.debuff));
+  st.clear();
+
+  // Damage formula.
+  d.hp = 500; d.base.def = 50; d.refreshStats();
+  let dealt = G.combat.damage(null, d, { amount: 100, raw: true });
+  check('armour: def 50 halves damage', Math.abs(dealt - 50) < 0.01, dealt);
+  d.base.def = 0; d.refreshStats(); d.resist.fire = 0.5;
+  dealt = G.combat.damage(null, d, { amount: 100, kind: 'fire', raw: true }); check('resistance per kind', Math.abs(dealt - 50) < 0.01, dealt);
+  d.hp = d.hpMax = 1e6; d.yaw = 0; p.teleport(110, 96, 0);               // player stands behind the dummy (dummy faces +Z)
+  dealt = G.combat.damage(p, d, { amount: 100, crit: false });
+  check('backstab bonus', dealt > 118 && dealt < 140, dealt);
+  p.teleport(110, 104, Math.PI);
+  dealt = G.combat.damage(p, d, { amount: 100, crit: false }); check('frontal hit has no bonus', dealt > 93 && dealt < 107, dealt);
+  d.hp = d.hpMax = 1e6;
+  dealt = G.combat.damage(p, d, { amount: 100, crit: true }); check('crit multiplies', dealt > 100 * p.stats.critMult * 0.93, dealt);
+  dealt = G.combat.damage(p, d, { mult: 2, crit: false }); check('mult scales with atk', Math.abs(dealt / (p.stats.atk * 2) - 1) < 0.07, dealt);
+  check('isHostile', G.combat.isHostile(p, d) && G.combat.isHostile(d, p) && !G.combat.isHostile(p, p));
+  check('nearestHostile + cone', G.combat.nearestHostile(p, 20) === d && G.combat.nearestHostile(p, 20, { cone: 1, yaw: 0 }) === null && G.combat.nearestHostile(p, 2) === null);
+  check('targetsInRange', G.combat.targetsInRange(p.pos, 5, 'hero').includes(d) && G.combat.targetsInRange(p.pos, 5, 'enemy').includes(p));
+
+  // Block and perfect block (dwarf shield), guard break, i-frames.
+  setup('dwarf', 1);
+  const dw = G.player; dw.teleport(100, 100, 0);
+  const foe = spawnDummy(100, 102, { passive: true, hp: 300 }); foe.yaw = Math.PI;
+  dw.blocking = true; dw.blockTime = 1; dw.stamina = dw.staminaMax;
+  const info = { amount: 40, kind: 'phys', source: foe };
+  dealt = dw.takeDamage(info);
+  check('block reduces + costs stamina', info.blocked && dealt < 40 * 0.2 && dw.stamina < dw.staminaMax, `${dealt.toFixed(1)} st ${dw.stamina.toFixed(0)}`);
+  dw.blockTime = 0; const hp0 = dw.hp;
+  dealt = G.combat.damage(foe, dw, { amount: 40 });
+  check('perfect block: no damage, attacker staggered', dealt === 0 && dw.hp === hp0 && foe.staggered, foe.staggerT);
+  dw.blockTime = 1; dw.yaw = Math.PI;              // facing away: block must not apply
+  dealt = G.combat.damage(foe, dw, { amount: 40, crit: false }); check('block has a frontal arc', dealt > 20, dealt);
+  dw.yaw = 0; dw.stamina = 1; dw.hp = dw.hpMax;
+  G.combat.damage(foe, dw, { amount: 60, crit: false }); check('guard break staggers', dw.staggered && !dw.blocking);
+  run(1.2); dw.blocking = false; dw.setIFrames(0.5); dw.hp = dw.hpMax;
+  check('i-frames evade', G.combat.damage(foe, dw, { amount: 60 }) === 0 && dw.hp === dw.hpMax);
+  run(2.5);
+  dw.poiseDmg = 0; G.combat.damage(foe, dw, { amount: 5, stagger: dw.stats.poise + 1, crit: false });
+  check('poise break staggers', dw.staggered); run(1);
+
+  // Area attacks: delay + telegraph, cone, line.
+  const tele0 = log.telegraphs; foe.hp = 300; foe.teleport(100, 104);
+  let resolved = -1;
+  G.combat.aoe({ x: 100, z: 104, r: 3, damage: 30, kind: 'fire', faction: 'hero', source: dw, delay: 0.5, onResolve: (n) => { resolved = n; } });
+  check('aoe telegraphs and waits', log.telegraphs === tele0 + 1 && foe.hp === 300);
+  run(0.6); check('aoe resolves after delay', resolved === 1 && foe.hp < 300, foe.hp);
+  foe.hp = 300; resolved = -1;
+  G.combat.aoe({ x: 100, z: 100, r: 8, shape: 'cone', yaw: Math.PI, arc: 1, damage: 30, faction: 'hero', onResolve: (n) => { resolved = n; } });
+  check('cone misses targets behind', resolved === 0 && foe.hp === 300);
+  G.combat.aoe({ x: 100, z: 100, shape: 'line', yaw: 0, length: 6, width: 1.5, damage: 30, faction: 'hero', onResolve: (n) => { resolved = n; } });
+  check('line hits along its axis', resolved === 1 && foe.hp < 300);
+  const h = G.combat.aoe({ x: 100, z: 104, r: 3, damage: 30, faction: 'hero', delay: 0.3 }); h.cancel(); foe.hp = 300; run(0.5);
+  check('aoe cancel', foe.hp === 300);
+  G.combat.hitStop(0.1); check('hit-stop dips timeScale', G.timeScale < 0.2); run(0.5 * (1 / 0.06)); check('hit-stop restores timeScale', G.timeScale === 1, G.timeScale);
+
+  // Projectiles: every kind flies and hits, pierce, aoe, homing, returning, gravity, pool recycling.
+  foe.teleport(100, 112); foe.hp = 1e6; foe.hpMax = 1e6; foe.statuses.clear();
+  const from = new THREE.Vector3(100, 1.2, 101);
+  for (const kind in PROJECTILE_KINDS) {
+    const before = foe.hp;
+    G.projectiles.spawn({ kind, from, dir: null, target: foe, damage: 10, faction: 'hero', source: dw });
+    run(1.6);
+    check(`projectile ${kind} hits`, foe.hp < before, before - foe.hp);
+  }
+  check('projectiles end after impact', G.projectiles.activeCount === 0, G.projectiles.activeCount);
+  const foe2 = spawnDummy(100, 116, { passive: true, hp: 1e6 }); const foe3 = spawnDummy(103, 112, { passive: true, hp: 1e6 });
+  let hp1 = foe.hp, hp2 = foe2.hp, hp3 = foe3.hp;
+  G.projectiles.spawn({ kind: 'arrow', from, dir: new THREE.Vector3(0, 0, 1), gravity: 0, damage: 10, faction: 'hero', source: dw, pierce: 2 }); run(1);
+  check('pierce hits both in line', foe.hp < hp1 && foe2.hp < hp2);
+  hp1 = foe.hp; hp3 = foe3.hp;
+  G.projectiles.spawn({ kind: 'fireball', from, target: foe, dir: null, damage: 20, faction: 'hero', source: dw, aoe: 4 }); run(1.5);
+  check('impact aoe splashes neighbours', foe.hp < hp1 && foe3.hp < hp3, hp3 - foe3.hp);
+  hp3 = foe3.hp;
+  G.projectiles.spawn({ kind: 'shadow', from, dir: new THREE.Vector3(-1, 0, 0.2), target: foe3, homing: 4, damage: 10, faction: 'hero', source: dw, life: 6 }); run(4);
+  check('homing curves into the target', foe3.hp < hp3);
+  hp1 = foe.hp; let expired = 0;
+  const axe = G.projectiles.spawn({ kind: 'axe', from, dir: new THREE.Vector3(0, 0, 1), damage: 10, faction: 'hero', source: dw, pierce: 99, returnTo: dw, range: 14, onExpire: () => { expired++; } });
+  run(0.9); const outHp = foe.hp; run(1.5);
+  check('axe hits on the way out and back, then returns', outHp < hp1 && foe.hp < outHp && expired === 1 && !axe.active, `${hp1 - outHp}/${outHp - foe.hp}`);
+  const rock = G.projectiles.spawn({ kind: 'rock', from, dir: new THREE.Vector3(0.6, 0.5, 0), damage: 10, faction: 'enemy' }); run(3);
+  check('gravity brings a rock down', !rock.active);
+  for (let i = 0; i < 120; i++) G.projectiles.spawn({ kind: 'arrow', from, dir: new THREE.Vector3(1, 0.2, 0), damage: 0, faction: 'hero' });
+  step(); check('pool is capped', G.projectiles.activeCount <= PROJECTILE_KINDS.arrow.cap, G.projectiles.activeCount);
+  G.projectiles.clear(); check('clear empties', G.projectiles.activeCount === 0);
+  // enemy projectile hits the player, respects i-frames
+  dw.hp = dw.hpMax; dw.teleport(100, 100, 0);
+  G.projectiles.spawn({ kind: 'bolt', from: new THREE.Vector3(100, 1.2, 110), dir: null, target: dw, damage: 20, faction: 'enemy', source: foe }); run(1);
+  check('enemy projectile hurts the hero', dw.hp < dw.hpMax, dw.hpMax - dw.hp);
+
+  // Death + corpse removal + events.
+  let died = 0; G.events.on('actor:died', (e) => { if (e.actor === foe3) died++; });
+  foe3.takeDamage({ amount: 1e9, source: dw }); check('death event once', died === 1 && !foe3.alive && foe3.state === 'dead');
+  foe3.takeDamage({ amount: 1e9, source: dw }); check('dead actors ignore damage', died === 1);
+  run(4.5); check('corpse is removed from the game', foe3.removed && !G.actors.includes(foe3) && !G.enemies.includes(foe3));
+
+  // Progression, skills, items.
+  setup('elf', 1);
+  const pr = G.profile, pl = G.player, prog = G.progression;
+  const atk1 = pl.stats.atk, hpMax1 = pl.hpMax; pl.hp = 10;
+  let ups = 0; G.events.on('player:levelup', () => ups++);
+  const gained = prog.addXp(xpNeeded(1) + xpNeeded(2) + 5);
+  check('multi level-up', gained === 2 && pr.level === 3 && pr.xp === 5 && ups === 2 && pr.skillPoints === 2, `${pr.level}/${pr.xp}`);
+  check('level-up raises stats and heals', pl.stats.atk > atk1 && pl.hpMax > hpMax1 && pl.hp === pl.hpMax);
+  check('xp helpers', prog.xpToNext() === xpNeeded(3) - 5 && prog.progress01() > 0 && prog.xpProgress() === prog.progress01());
+  check('skill prerequisites', !prog.canSpend('durchschlag') && prog.canSpend('schnelle_sehne') && !prog.canSpend('nope'));
+  const a0 = pl.stats.atk;
+  check('spendSkill', prog.spendSkill('schnelle_sehne') && pr.skills.schnelle_sehne === 1 && pr.skillPoints === 1 && pl.stats.atk > a0 * 1.05);
+  check('prerequisite met', prog.spendSkill('durchschlag') && pl.mod('charged.pierce') === 1 && !prog.spendSkill('falkenauge'));
+  check('capstone needs level', (pr.skillPoints = 5, !prog.canSpend('waldsegen')));
+  check('respec refunds', prog.respec() === 2 && pr.skillPoints === 7 && Math.abs(pl.stats.atk - a0) < 1e-6);
+  pr.level = 19; pr.xp = 0; prog.addXp(1e6); check('level cap', pr.level === LEVEL_CAP && pr.xp === 0 && prog.progress01() === 1);
+  pr.level = 3; pl.applyStats(true);
+
+  const aBefore = pl.stats.atk;
+  const w2 = Items.grantItem('weapon_t2');
+  check('alias weapon_t2 → class weapon, auto-equipped', w2?.id === 'weapon_elf_2' && pr.equipment.weapon === 'weapon_elf_2' && pl.stats.atk > aBefore + 5, w2?.id);
+  check('unknown ids still give a reward', Items.grantItem('some_made_up_reward')?.slot === 'trinket');
+  check('ring_glimmer exists (contract example)', Items.grantItem('ring_glimmer')?.id === 'ring_glimmer');
+  const goldBefore = pr.gold; Items.grantItem('weapon_elf_2');
+  check('duplicate becomes gold', pr.gold > goldBefore && pr.inventory.filter((i) => i === 'weapon_elf_2').length === 1);
+  check('class restriction', !Items.canEquip('weapon_dwarf_1', 'elf') && (pr.inventory.push('weapon_dwarf_1'), !Items.equip('weapon_dwarf_1')));
+  Items.grantItem('weapon_elf_1', { autoEquip: false });
+  check('equip / unequip', Items.equip('weapon_elf_1') && pr.equipment.weapon === 'weapon_elf_1' && Items.unequip('weapon') && pr.equipment.weapon === null);
+  check('cannot sell equipped, can sell spare', (Items.equip('weapon_elf_2'), Items.sellItem('weapon_elf_2') === 0) && Items.sellItem('weapon_elf_1') === Items.sellValue('weapon_elf_1'));
+  pr.gold = 10000; const pot = pr.potions;
+  check('buy potion + item', Items.buyItem('potion') && pr.potions === pot + 1 && Items.buyItem('armor_elf_1') && pr.equipment.armor === 'armor_elf_1' && !Items.buyItem('armor_elf_1'));
+  Items.grantItem('feather_ash', { autoEquip: false }); Items.equip('feather_ash');
+  check('special trinket mods reach the hero', pl.mod('secondWind') === 1 && pl.resist.fire < 1);
+  const killer = spawnDummy(101, 100, { passive: true });
+  pl.hp = 5; pl.takeDamage({ amount: 500, source: killer });
+  check('Aschenfeder saves once', pl.alive && pl.hp > 5); pl.iframes = 0;
+  pl.takeDamage({ amount: 5000, source: killer }); check('…but only once', !pl.alive);
+  run(2); check('death → failChapter("hero") once', log.fails.length === 1 && log.fails[0] === 'hero', JSON.stringify(log.fails));
+  let okStock = true;
+  for (let ci = 0; ci < 10; ci++) for (const cid of CLASS_IDS) {
+    const s = Items.merchantStock(ci, cid);
+    if (s.length < 4 || s.some((e) => e.kind === 'item' && (!Items.ITEMS[e.id] || !Items.canEquip(e.id, cid) || !(e.price > 0)))) okStock = false;
+  }
+  check('merchant stock valid for every chapter and class', okStock);
+  let items = 0, gold = 0, bad = 0;
+  for (let i = 0; i < 3000; i++) { const l = Items.rollLoot({ gold: 6 }, i % 10); gold += l.gold; if (l.item) { items++; if (!Items.ITEMS[l.item]) bad++; } }
+  const bossLoot = Items.rollLoot({ boss: true, loot: ['claw_alpha'] }, 1);
+  check('loot rolls', bad === 0 && items > 30 && items < 200 && gold > 3000 * 4 && bossLoot.item === 'claw_alpha' && bossLoot.potions === 1, `${items} items, ${gold} gold`);
+  check('modLines', Items.modLines('weapon_elf_3').join('|') === '+11 Angriff|+5 % Krit-Chance|+0,2 Lauftempo', Items.modLines('weapon_elf_3').join('|'));
+  teardown();
+  return { checks: checks.slice(), errors: errors.slice() };
+}
+
+// ───────────────────────── 60-second scenario per class ─────────────────────────
+function scenario(classId) {
+  checks.length = 0;
+  const p = setup(classId, 5);
+  const cls = p.classDef;
+  const inp = G.input;
+  const milo = spawnMilo(98, 98);
+  const stat = { dealt: 0, taken: 0, blocked: 0, perfect: 0, kills: 0, crits: 0, kinds: {}, statuses: new Set(), levelups: 0, xp: 0, combatStart: 0, combatEnd: 0, heavy: 0, peakProj: 0 };
+  G.events.on('actor:damaged', (e) => {
+    if (e.source === p && e.target !== p) { stat.dealt += e.amount; stat.kinds[e.kind] = (stat.kinds[e.kind] ?? 0) + e.amount; if (e.crit) stat.crits++; if (e.heavy) stat.heavy++; }
+    if (e.target === p) { stat.taken += e.amount; if (e.blocked) stat.blocked++; if (e.perfect) stat.perfect++; }
+  });
+  G.events.on('actor:died', (e) => { if (e.actor.faction === 'enemy') stat.kills++; });
+  G.events.on('player:levelup', () => stat.levelups++);
+  let healedP = 0; G.events.on('actor:healed', (e) => { if (e.target === p) healedP += e.amount; });
+  G.events.on('player:xp', (e) => { stat.xp += e.amount; });
+  G.events.on('combat:start', () => stat.combatStart++);
+  G.events.on('combat:end', () => stat.combatEnd++);
+  const watch = () => { for (const e of G.enemies) for (const s of e.statuses.list) stat.statuses.add(s.id); stat.peakProj = Math.max(stat.peakProj, G.projectiles.activeCount); };
+  const ring = (n, r, o) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + 0.3; spawnDummy(p.pos.x + Math.sin(a) * r, p.pos.z + Math.cos(a) * r, o); } };
+  const safe = () => { if (p.hp < p.hpMax * 0.35) p.hp = p.hpMax; };
+
+  run(0.5); check('idle: not in combat, no prompt', !G.combat.inCombat && G.ui.interactPrompt === null);
+
+  // A — movement is camera-relative, accelerates and turns.
+  G.cam.yaw = Math.PI / 2; inp.simulateMove(0, 1); run(1);
+  check('A: stick forward moves along camera forward (+X)', p.pos.x > 104 && Math.abs(p.pos.z - 100) < 0.3 && Math.abs(p.yaw - Math.PI / 2) < 0.2, `${p.pos.x.toFixed(1)},${p.pos.z.toFixed(1)}`);
+  check('A: speed reaches class speed', Math.abs(p.vel.length() - p.stats.speed) < 0.4, p.vel.length());
+  inp.simulateMove(1, 0); run(0.6);
+  check('A: stick right strafes to camera right (+Z when looking along +X)', p.vel.z > p.stats.speed * 0.8, p.vel.z);
+  inp.simulateMove(0, 0); G.cam.yaw = 0; run(0.5);
+  check('A: stops when the stick is released', p.vel.length() < 0.05 && p.state === 'idle');
+  p.teleport(100, 100, 0); milo.teleport(98, 98);
+
+  // B — light attacks on a ring of dummies: aim assist, combo, damage.
+  ring(5, cls.basic.type === 'bow' ? 11 : 4, { hp: 400, dmg: 6, speed: cls.basic.type === 'bow' ? 1.2 : 2.6 });
+  run(0.3); check('B: combat starts', G.combat.inCombat && stat.combatStart === 1);
+  let comboSeen = 0, states = new Set();
+  for (let i = 0; i < 12; i++) { tap('attack', 3); run(0.22, () => { comboSeen = Math.max(comboSeen, p.act?.type === 'light' ? p.act.index + 1 : 0); states.add(p.state); watch(); safe(); }); }
+  check('B: basic attacks deal damage', stat.dealt > p.stats.atk * 4, stat.dealt.toFixed(0));
+  if (cls.basic.type === 'melee') check('B: three-hit combo', comboSeen === 3, comboSeen);
+  else check('B: arrows fly', stat.peakProj > 0 && log.sfx.bow_release > 5, `${stat.peakProj} / ${log.sfx.bow_release}`);
+  check('B: soft target acquired', !!p.softTarget);
+  const dealtB = stat.dealt;
+
+  // C — hold attack: heavy strike / charged shot.
+  inp.simulate('attack', true); let sawHeavy = false, sawCharge = 0;
+  run(1.5, () => { if (p.state === 'heavy') sawHeavy = true; sawCharge = Math.max(sawCharge, p.charge01); safe(); watch(); });
+  inp.simulate('attack', false); run(1, () => { safe(); watch(); });
+  if (cls.heavy) check('C: holding attack triggers the heavy strike', sawHeavy && stat.heavy > 0 && stat.dealt > dealtB + p.stats.atk, stat.dealt - dealtB);
+  else check('C: holding attack charges a piercing shot', sawCharge === 1 && stat.heavy > 0 && stat.dealt > dealtB + p.stats.atk * 1.5, stat.dealt - dealtB);
+
+  // D — dodge: stamina, i-frames, distance, cancel out of an attack.
+  run(1.2, safe); p.stamina = p.staminaMax;
+  const before = p.pos.clone(); const st0 = p.stamina;
+  tap('attack', 2); inp.simulateMove(-1, 0); tap('dodge', 2);
+  const iframes = p.iframes; const dodgeState = p.state;
+  run(0.7); inp.simulateMove(0, 0);
+  const moved = Math.hypot(p.pos.x - before.x, p.pos.z - before.z);
+  check('D: dodge cancels the attack, grants i-frames, costs stamina', dodgeState === 'dodge' && iframes > 0.15 && p.stamina < st0, `${dodgeState} ${iframes.toFixed(2)}`);
+  check('D: dodge covers its distance', moved > cls.dodge.dist * 0.75, `${moved.toFixed(2)} / ${cls.dodge.dist}`);
+  const hpD = p.hp; p.setIFrames(0.3); G.combat.damage(G.enemies[0], p, { amount: 30 }); check('D: no damage during i-frames', p.hp === hpD);
+  run(1.5, safe); check('D: stamina regenerates', p.stamina > st0 - cls.dodge.cost + 5 || p.stamina === p.staminaMax, p.stamina.toFixed(0));
+
+  // E — block / aim.
+  p.hp = p.hpMax; p.stamina = p.staminaMax; const takenE = stat.taken;
+  inp.simulate('block', true);
+  let sawBlock = false, sawAim = false;
+  run(5, () => { if (p.blocking) sawBlock = true; if (p.aiming) sawAim = true; watch(); });
+  if (cls.block.type === 'aim') {
+    check('E: block button steadies the aim', sawAim && !sawBlock);
+    const rel = log.sfx.bow_release ?? 0; let aimShots = 0;
+    for (let k = 0; k < 4; k++) { tap('attack', 3); run(0.4, () => { if (p.aiming && p.act?.type === 'shot') aimShots++; safe(); }); }
+    check('E: can shoot while aiming', aimShots > 0 && (log.sfx.bow_release ?? 0) > rel, aimShots);
+  } else {
+    check('E: blocking absorbs hits and drains stamina', sawBlock && stat.blocked >= 3 && p.stamina < p.staminaMax, `${stat.blocked} blocked`);
+    const unblocked = 6 * 50 / (50 + p.stats.def);
+    check('E: blocked hits hurt much less', (stat.taken - takenE) / Math.max(1, stat.blocked) < unblocked * 0.6, ((stat.taken - takenE) / Math.max(1, stat.blocked)).toFixed(2));
+  }
+  inp.simulate('block', false); run(0.3);
+  check('E: guard drops on release', !p.blocking && !p.aiming);
+  if (cls.block.type !== 'aim') {
+    // Perfect block: raise the guard right before a swing lands.
+    const foe = G.enemies.find((e) => e.alive); let got = false; const perf0 = stat.perfect;
+    for (let tries = 0; tries < 6 && !got; tries++) {
+      run(3, () => { safe(); if (!got && G.enemies.some((e) => e.windup > 0 && e.windup < 0.1 && e.distanceTo(p) < 2.6)) { inp.simulate('block', true); got = true; } });
+    }
+    run(0.4); inp.simulate('block', false);
+    check('E: perfect block window', stat.perfect > perf0 && log.sfx.parry > 0 && !!foe, stat.perfect);
+  }
+
+  // F — abilities: cooldowns start, effects land, locked while cooling.
+  for (const e of [...G.enemies]) { e.hp = 0; e.die(p); }
+  run(0.2);
+  const killsF = stat.kills;
+  ring(6, 5, { hp: 2000, dmg: 4, poise: 30, stag: 2 });
+  run(0.6);
+  for (let i = 0; i < 3; i++) {
+    const slot = `ability${i + 1}`, ab = p.abilityDefs[i];
+    const d0 = stat.dealt, heal0 = healedP; p.hp = p.hpMax * 0.5;
+    milo.teleport(p.pos.x + 1.5, p.pos.z + 1.5); milo.hp = milo.hpMax * 0.5;
+    p.stamina = p.staminaMax;
+    tap(slot, 3);
+    let cast = false, shP = false, shM = false;
+    const seen = () => { if (p.state === 'cast') cast = true; if (p.statuses.has('shield')) shP = true; if (milo.statuses.has('shield')) shM = true; watch(); };
+    run(0.9, seen);
+    const cd = p.cooldowns[slot];
+    check(`F: ${ab.name} casts and starts its cooldown`, cast && cd.left > cd.total - 1.5 && cd.total > 0, `${cd.left.toFixed(1)}/${cd.total.toFixed(1)}`);
+    run(3.2, () => { seen(); if (p.hp < p.hpMax * 0.3) p.hp = p.hpMax * 0.5; });
+    const left = cd.left; tap(slot, 3); run(0.3);
+    check(`F: ${ab.name} cannot be recast while cooling`, cd.left <= left && cd.left > 0);
+    if (ab.id === 'heilender_tau') check('F: Heilender Tau heals hero and Milo', healedP - heal0 > p.hpMax * 0.2 && p.statuses.has('regen') && milo.statuses.has('regen') && milo.hp > milo.hpMax * 0.6, `${(healedP - heal0).toFixed(0)} of ${p.hpMax}`);
+    else if (ab.id === 'flammenklinge') {
+      check('F: Flammenklinge enchants the blade', p.flame.t > 0);
+      const fire0 = stat.kinds.fire ?? 0;
+      for (let k = 0; k < 6; k++) { tap('attack', 3); run(0.25, watch); }
+      check('F: enchanted hits burn', stat.statuses.has('burn') && (stat.kinds.fire ?? 0) >= fire0);
+    } else if (ab.id === 'runenwall') {
+      check('F: Runenwall shields allies and hurts enemies', shP && shM && stat.dealt > d0, `${shP} ${shM} ${(stat.dealt - d0).toFixed(0)}`);
+    } else check(`F: ${ab.name} deals damage`, stat.dealt > d0 + p.stats.atk * 0.5, (stat.dealt - d0).toFixed(0));
+  }
+  const expect = { elf: ['slow', 'root', 'bleed'], dwarf: ['stun', 'slow', 'bleed'], human: ['burn', 'stun'] }[classId];
+  check(`F: statuses applied (${expect})`, expect.every((s) => stat.statuses.has(s)), [...stat.statuses].join(','));
+  check('F: locked ability gives a hint only', (() => { p.level = 1; const n = log.toasts.length; tap('ability3', 3); run(0.2); p.level = 5; return log.toasts.length === n + 1 && p.state !== 'cast'; })());
+
+  // G — potion.
+  for (const e of [...G.enemies]) { e.hp = 0; e.die(p); }
+  run(0.3); p.statuses.clear(); p.hp = p.hpMax * 0.4; const pot0 = p.potions; const hpG = p.hp;
+  tap('potion', 3); run(1.5);
+  check('G: potion heals ~45 % over time and is consumed', p.potions === pot0 - 1 && Math.abs(p.hp - hpG - p.hpMax * 0.45) < p.hpMax * 0.04 && G.profile.potions === pot0 - 1, ((p.hp - hpG) / p.hpMax).toFixed(2));
+  p.potions = 0; p.hp = p.hpMax * 0.5; const tn = log.toasts.length; tap('potion', 3); run(0.2);
+  check('G: no potions → hint, no heal', log.toasts.length === tn + 1 && p.hp === p.hpMax * 0.5);
+  p.potions = 3; check('G: potions setter writes the profile', G.profile.potions === 3);
+
+  // H — interact with a level object, an NPC, and revive Milo.
+  let used = 0, evt = 0;
+  G.events.on('player:interact', () => evt++);
+  G.level.objects.lever = { id: 'lever', type: 'lever', x: p.pos.x + 1.2, z: p.pos.z, state: {}, interactRadius: 2.2, prompt: 'Hebel umlegen', onInteract: () => { used++; } };
+  run(0.3); check('H: prompt appears near an object', G.ui.interactPrompt === 'Hebel umlegen' && p.interactTarget?.id === 'lever');
+  tap('interact', 3); run(0.6); check('H: interact calls the object', used === 1 && evt === 1);
+  G.level.objects.lever.prompt = null; run(0.3); check('H: prompt disappears', G.ui.interactPrompt === null && p.interactTarget === null);
+  let talked = 0;
+  const npc = G.game.addActor(createActor({ id: 'npc1', faction: 'neutral', x: p.pos.x, z: p.pos.z + 1.6, hp: 10, model: 'villager_m' }));
+  npc.prompt = 'Sprechen'; npc.onInteract = () => talked++;
+  run(0.3); tap('interact', 3); run(0.6); check('H: NPC interaction', talked === 1);
+  npc.prompt = null; milo.teleport(p.pos.x + 1, p.pos.z + 1); milo.downed = true; run(0.3);
+  check('H: revive prompt', G.ui.interactPrompt === 'Milo aufhelfen (halten)');
+  inp.simulate('interact', true); run(1.2); inp.simulate('interact', false); run(0.2);
+  check('H: releasing early cancels the revive', milo.downed && p.reviveProgress === 0 && log.progress.at(-1) === null);
+  inp.simulate('interact', true); run(2.7); inp.simulate('interact', false); run(0.2);
+  check('H: holding 2.5 s revives Milo', !milo.downed && milo.revived === 1 && log.progress.some((v) => v > 0.9));
+  milo.ember = 100; tap('ember', 3); check('H: ember button triggers Glutstoß', milo.bursts === 1);
+  milo.ember = 50; tap('ember', 3); check('H: ember needs a full meter', milo.bursts === 1);
+
+  // I — lock-on.
+  ring(3, 7, { hp: 300, dmg: 4 }); run(0.2);
+  tap('target', 3); const first = p.lockTarget;
+  tap('target', 3); const second = p.lockTarget;
+  check('I: target cycles through enemies', !!first && !!second && first !== second && G.cam.lockTarget === second);
+  second.hp = 0; second.die(p); run(0.3);
+  check('I: lock moves on when the target dies', p.lockTarget !== second);
+  for (let i = 0; i < 4 && p.lockTarget; i++) tap('target', 3);
+  for (const e of [...G.enemies]) { e.hp = 0; e.die(p); }
+  run(5); check('I: combat ends after the fight', !G.combat.inCombat && stat.combatEnd >= 1, `${stat.combatStart}/${stat.combatEnd}`);
+  check('I: corpses cleaned up', G.enemies.length === 0, G.enemies.length);
+
+  // J — free-for-all with a simple bot until 60 s of simulated time.
+  const lvl0 = G.profile.level, killsJ = stat.kills, dealtJ = stat.dealt;
+  const melee = cls.basic.type === 'melee';
+  let f = 0, minStamina = p.staminaMax;
+  const t0 = G.time;
+  while (G.time - t0 < 30) {
+    f++;
+    if (G.enemies.filter((e) => e.alive).length < 4) ring(1, 8 + Math.random() * 4, { hp: 70, dmg: 6, xp: 60 });
+    const foe = G.combat.nearestHostile(p, 40);
+    if (foe) {
+      const dx = foe.pos.x - p.pos.x, dz = foe.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1;
+      const want = melee ? 1.8 : 8;
+      const s = d > want + 0.5 ? 1 : d < want - 3 ? -1 : 0;
+      inp.simulateMove(-dx / d * s, dz / d * s);       // camera yaw 0: forward = +Z, right = −X
+    } else inp.simulateMove(0, 0);
+    const cyc = f % 300;
+    inp.simulate('attack', cyc < 220 ? f % 14 < 3 : cyc < 270);            // taps, then one long hold
+    inp.simulate('dodge', f % 290 === 5 || f % 290 === 6);
+    inp.simulate('block', f % 420 > 380);
+    for (let i = 0; i < 3; i++) inp.simulate(`ability${i + 1}`, f % 90 === i * 30 && p.cooldowns[`ability${i + 1}`].left <= 0);
+    inp.simulate('potion', p.hp < p.hpMax * 0.5 && f % 30 === 0);
+    step(); watch(); safe();
+    minStamina = Math.min(minStamina, p.stamina);
+  }
+  inp.releaseAll(); run(0.5);
+  check('J: bot fight kills enemies', stat.kills - killsJ >= 5, stat.kills - killsJ);
+  check('J: kills grant xp and level-ups', stat.xp > 0 && G.profile.level > lvl0 && stat.levelups >= 1, `lvl ${lvl0}→${G.profile.level}, xp ${stat.xp}`);
+  check('J: stamina is spent and never negative', minStamina >= 0 && minStamina < p.staminaMax * 0.9, minStamina.toFixed(0));
+  check('J: hero still alive and sane', p.alive && Number.isFinite(p.hp) && p.hp <= p.hpMax);
+  check('J: feedback hooks fired', log.numbers > 50 && log.shakes > 5 && Object.keys(log.fx).length >= 4 && Object.keys(log.sfx).length >= 6, `${log.numbers} numbers`);
+  check('J: gold from kills', G.profile.gold > 0, G.profile.gold);
+
+  // K — death.
+  for (const e of G.enemies) e.dmg = 5000;
+  inp.releaseAll(); let guard = 0;
+  while (p.alive && guard++ < 1200) step();
+  check('K: the hero can die', !p.alive && p.state === 'dead');
+  const fails0 = log.fails.length; run(1.0); const early = log.fails.length; run(1.2);
+  check('K: failChapter("hero") fires once after the death animation', fails0 === 0 && early === 0 && log.fails.length === 1 && log.fails[0] === 'hero', JSON.stringify(log.fails));
+  tap('attack', 3); run(0.5); check('K: no actions while dead', p.state === 'dead' && p.act === null);
+
+  const out = {
+    classId, simTime: +G.time.toFixed(1), checks: checks.slice(), errors: errors.slice(),
+    stat: { ...stat, statuses: [...stat.statuses], dealt: Math.round(stat.dealt), taken: Math.round(stat.taken), kinds: Object.fromEntries(Object.entries(stat.kinds).map(([k, v]) => [k, Math.round(v)])) },
+    log: { fx: log.fx, sfx: log.sfx, toasts: [...new Set(log.toasts)], numbers: log.numbers, telegraphs: log.telegraphs, beams: log.beams, rings: log.rings },
+    level: G.profile.level, gold: G.profile.gold, inventory: G.profile.inventory,
+  };
+  teardown();
+  return out;
+}
+
+// ───────────────────────── poses for screenshots ─────────────────────────
+function frame(lookAt, dist = 9, height = 5, side = 0) {
+  camera.position.set(lookAt.x + side, lookAt.y + height, lookAt.z - dist);
+  camera.lookAt(lookAt.x, lookAt.y + 1, lookAt.z + 2);
+  renderer.render(scene, camera);
+}
+function show(classId, what) {
+  const p = setup(classId, 6);
+  const inp = G.input;
+  spawnMilo(98.5, 99);
+  for (let i = 0; i < 5; i++) spawnDummy(96 + i * 2, 106 + (i % 2) * 1.5, { hp: 5000, passive: what !== 'fight', dmg: 3 });
+  if (what === 'projectiles') {
+    let i = 0;
+    for (const kind in PROJECTILE_KINDS) {
+      G.projectiles.spawn({ kind, from: new THREE.Vector3(94.5 + i * 1.2, 1.3, 101), dir: new THREE.Vector3(0.05, 0.12, 1), speed: 0.6, gravity: 0, faction: 'hero', visual: true, life: 99, scale: 1.4 });
+      i++;
+    }
+    run(0.4); frame(new THREE.Vector3(100, 0.6, 100.6), 3.6, 1.6);
+    return 'ok';
+  }
+  run(0.3);
+  if (what === 'ability1' || what === 'ability2' || what === 'ability3') { tap(what, 3); run(what === 'ability1' && classId === 'elf' ? 1.25 : 0.62); }
+  else if (what === 'heavy') { inp.simulate('attack', true); run(classId === 'elf' ? 1.3 : 0.95); inp.simulate('attack', false); run(classId === 'elf' ? 0.2 : 0.1); }
+  else if (what === 'fight') { for (let k = 0; k < 6; k++) { tap('attack', 3); run(0.25); } }
+  frame(new THREE.Vector3(100, 0, 102), 10, 6.5);
+  return 'ok';
+}
+
+window.__ct = { G, unit, scenario, show, setup, step, run, errors, log, frame };
+document.getElementById('hud').textContent = 'Kampf-Harness bereit: __ct.unit(), __ct.scenario("elf"|"dwarf"|"human"), __ct.show(classId, pose)';
+window.__ctReady = true;
+</script>
+</body>
+</html>

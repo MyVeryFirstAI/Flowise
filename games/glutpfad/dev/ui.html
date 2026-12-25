@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Glutpfad · UI-Harness</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  /* Stand-in for the 3D view: painted dusk backdrop so legibility can be judged. */
+  #backdrop { position: fixed; inset: 0; background:
+      radial-gradient(ellipse 60% 40% at 62% 58%, rgba(255,150,70,.55), transparent 70%),
+      linear-gradient(180deg, #0c1420 0%, #1d2536 30%, #5a3b3a 52%, #c26a35 62%, #2a1c14 63%, #141009 100%); }
+  #backdrop svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #mock-touch { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #mock-touch.on { display: block; }
+  #mock-touch i { position: absolute; border-radius: 50%; border: 1.5px solid rgba(240,217,160,.45); background: rgba(12,10,9,.45); }
+  #dev { position: fixed; left: 0; right: 0; bottom: 0; z-index: 99; display: none; flex-wrap: wrap; gap: 4px; padding: 6px; background: rgba(0,0,0,.8); }
+  #dev.on { display: flex; }
+  #dev button { font: 12px system-ui; padding: 6px 8px; }
+</style>
+</head>
+<body>
+<div id="backdrop">
+  <svg viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 300 L120 250 220 290 340 230 470 285 600 240 720 280 860 235 1000 290 1000 500 0 500z" fill="#1b1a20" opacity=".9"/>
+    <path d="M0 340 L160 300 300 335 450 305 640 340 800 310 1000 345 1000 500 0 500z" fill="#15120f"/>
+    <g fill="#0b0907"><path d="M80 350 l18 -90 18 90z M150 360 l22 -120 22 120z M860 355 l20 -110 20 110z M920 365 l16 -80 16 80z M700 350 l14 -70 14 70z"/></g>
+    <ellipse cx="500" cy="430" rx="420" ry="60" fill="#2a2018" opacity=".8"/>
+    <g fill="#0d0b09"><rect x="488" y="330" width="24" height="70" rx="8"/><circle cx="500" cy="318" r="12"/></g>
+    <g fill="#1a1410"><rect x="440" y="362" width="16" height="42" rx="6"/><circle cx="448" cy="354" r="9"/></g>
+    <circle cx="436" cy="382" r="5" fill="#ffb060"/>
+    <g fill="#241a1a"><rect x="590" y="300" width="26" height="60" rx="8"/><circle cx="603" cy="290" r="12"/></g>
+  </svg>
+</div>
+<div id="mock-touch"></div>
+<div id="ui"></div>
+<div id="dev"></div>
+
+<script type="module">
+import * as THREE from '../src/three.js';
+import { G } from '../src/core/ctx.js';
+import { createUI } from '../src/ui/ui.js';
+
+const params = new URLSearchParams(location.search);
+const touch = params.get('touch') === '1';
+const errors = [];
+window.addEventListener('error', (e) => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+// ------------------------------------------------------------------ mocked game context
+const classId = params.get('class') ?? 'elf';
+G.settings = { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true };
+G.profile = {
+  version: 1, classId, difficulty: 'normal', level: 4, xp: 210, skillPoints: 2, skills: { vigor: 2, edge: 1 },
+  equipment: { weapon: 'bow_ash', armor: 'armor_leather', trinket: null }, inventory: ['bow_ash', 'armor_leather', 'armor_mail', 'ring_glimmer'],
+  potions: 2, gold: 135, chapterIndex: 1, checkpoint: null, flags: {}, stats: { kills: 57, deaths: 2, playTime: 1694, secrets: 3 },
+};
+let saveExists = params.get('save') === '1';
+const log = [];
+G.save = { hasSave: () => saveExists, saveSettings: () => log.push('saveSettings'), saveProfile: () => log.push('saveProfile') };
+G.input = { isTouch: touch, pressed: () => false };
+G.audio = { playSfx: (n) => log.push(`sfx:${n}`), unlock() {}, setVolumes() {} };
+G.game = {
+  setState(s) { const from = G.state; G.state = s; G.events.emit('state:changed', { from, to: s }); },
+  resume() { this.setState('playing'); }, pause() { G.ui.showPause(); },
+};
+G.chapter = {
+  id: 'ch02', index: 1, title: 'Das Flüstern im Wald', subtitle: 'Kapitel 2',
+  recap: 'Distelgrund liegt hinter euch, sein Wachfeuer brennt wieder. Vor euch beginnt der Flüsterwald – alt, dicht und voller Augen. Irgendwo zwischen den Stämmen steht das zweite Wachfeuer, und die Fahlen wissen, dass ihr kommt, {hero}.',
+  npcs: [{ id: 'elder', name: 'Älteste Henna' }],
+};
+const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(100, 2.5, 94.6);
+camera.lookAt(100, 1.3, 100);
+camera.updateMatrixWorld(true);
+G.camera = camera;
+const heroNames = { elf: 'Sylwen Nachtlaub', dwarf: 'Dagna Erzhand', human: 'Kael Rabenmark' };
+G.player = {
+  name: heroNames[classId], pos: new THREE.Vector3(100, 0, 100), hp: 124, hpMax: 190, stamina: 80, staminaMax: 120, alive: true,
+  potions: 2, cooldowns: { ability1: { left: 0, total: 12 }, ability2: { left: 9.4, total: 16 }, ability3: { left: 0, total: 10 } }, reviveProgress: 0,
+};
+G.halfling = { name: 'Milo', pos: new THREE.Vector3(98.6, 0, 100.6), hp: 62, hpMax: 80, ember: 64, mode: 'follow', downed: false, downedTimer: 0, alive: true };
+const foe = { id: 'e1', typeId: 'wicht', name: 'Fahlwicht', pos: new THREE.Vector3(102.6, 0, 106.5), height: 1.3, hp: 30, hpMax: 40, alive: true };
+G.enemies = [foe];
+G.cam = { lockTarget: null, yaw: 0 };
+const bossActor = { name: 'Grauzahn', title: 'Der Rudelvater', hp: 610, hpMax: 1000, alive: true,
+  bossDef: { phases: [{ hpBelow: 1 }, { hpBelow: 0.66 }, { hpBelow: 0.33 }] } };
+
+G.ui = createUI();
+G.ui.init();
+
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+let last = performance.now();
+let paused = false;
+(function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!paused) G.ui.update(dt);
+})(last);
+
+// ------------------------------------------------------------------ mock touch controls (layout reference only)
+const mt = document.getElementById('mock-touch');
+if (touch) {
+  mt.classList.add('on');
+  const add = (r, right, bottom, extra = '') => { const i = document.createElement('i'); i.style.cssText = `width:${r * 2}px;height:${r * 2}px;right:${right}px;bottom:${bottom}px;${extra}`; mt.append(i); };
+  add(42, 34, 30); add(30, 132, 22); add(30, 128, 96); add(28, 64, 134); add(28, 0, 0, 'display:none');
+  add(26, 190, 60); add(26, 186, 130); add(26, 124, 172); add(24, 30, 200);
+  const top = (r, right, y) => { const i = document.createElement('i'); i.style.cssText = `width:${r * 2}px;height:${r * 2}px;right:${right}px;top:${y}px;`; mt.append(i); };
+  top(22, 20, 52); top(22, 74, 52); top(22, 128, 52);
+  const stick = document.createElement('i'); stick.style.cssText = 'width:110px;height:110px;left:56px;bottom:40px;'; mt.append(stick);
+}
+
+// ------------------------------------------------------------------ scenes
+const ui = G.ui;
+const playing = () => { ui.cinematic(false); G.game.setState('playing'); mt.classList.toggle('on', touch); };
+const hideTouch = () => mt.classList.remove('on');
+const scenes = {
+  title() { hideTouch(); G.state = 'title'; ui.showTitle().then((r) => log.push(`title:${r.action}`)); },
+  titleSave() { saveExists = true; scenes.title(); },
+  classSelect() { hideTouch(); ui.showClassSelect().then((r) => log.push(`class:${r.classId}:${r.difficulty}`)); },
+  loading() { hideTouch(); ui.showLoading('Kapitel 2 · Das Flüstern im Wald', 0.62); },
+  rotate() { hideTouch(); ui.showRotateHint(true); },
+  hud() {
+    playing();
+    ui.setObjective('Erreiche das Wachfeuer im Flüsterwald', 'Bleib in Milos Nähe', undefined);
+    ui.setMarker({ x: 97, y: 0, z: 131 }, 'Wachfeuer');
+    G.cam.lockTarget = foe;
+    ui.toast('Glimmerring erhalten', { icon: 'item' });
+    ui.toast('+60 Erfahrung', { icon: 'xp' });
+    ui.toast('+15 Gold', { icon: 'gold' });
+    ui.interactPrompt = 'Truhe öffnen';
+    ui.damageNumber({ x: 102.6, y: 1.4, z: 106.5 }, 23, { kind: 'phys' });
+    ui.damageNumber({ x: 103.4, y: 1.0, z: 104.5 }, 61, { kind: 'fire', crit: true });
+    ui.damageNumber({ x: 98.6, y: 1.2, z: 100.6 }, 18, { heal: true });
+    ui.damageNumber({ x: 101.2, y: 1.6, z: 102.5 }, 12, { kind: 'frost' });
+  },
+  hudBoss() {
+    playing();
+    G.player.hp = 42; G.halfling.ember = 100;
+    ui.setObjective('Besiege Grauzahn', null, undefined);
+    ui.setMarker(null);
+    ui.bossBar(bossActor, 'Grauzahn', 'Der Rudelvater');
+    ui.bark({ who: 'milo', text: 'Die Glut ist bereit – jetzt, {hero}!' });
+    ui.toast('Wegpunkt erreicht', { icon: 'checkpoint' });
+    ui.hitFlash(0.9);
+  },
+  hudDefend() {
+    playing();
+    ui.setObjective('Beschütze Milo, während er das Wachfeuer entzündet', 'Welle 2 von 3', 0.5);
+    ui.progressBar('Wachfeuer entzünden', 0.46);
+    ui.setMarker({ x: 60, y: 0, z: 80 }, null);
+    G.halfling.mode = 'task';
+    ui.bark({ who: 'milo', text: 'Noch einen Augenblick! Das Harz fängt gleich Feuer.' });
+    ui.bark({ who: 'hero', text: { elf: 'Ich halte sie auf.', dwarf: 'Keiner kommt an mir vorbei.', human: 'Beeil dich, Milo.' } });
+  },
+  hudAlarm() {
+    playing();
+    ui.setObjective('Hilf Milo auf!', null, undefined);
+    G.halfling.downed = true; G.halfling.downedTimer = 20; G.halfling.hp = 0;
+    G.player.reviveProgress = 0.45;
+    const t0 = performance.now();
+    const iv = setInterval(() => { G.halfling.downedTimer = Math.max(0, 20 - 8 - (performance.now() - t0) / 1000); if (!G.halfling.downed) clearInterval(iv); }, 100);
+  },
+  banner() { playing(); ui.setObjective(''); ui.banner('Das Flüstern im Wald', 'Kapitel 2'); },
+  levelup() { playing(); G.events.emit('player:levelup', { level: 5 }); },
+  dialogue() {
+    playing();
+    ui.dialogue([
+      { who: 'elder', text: 'Ihr tragt die Herdglut? Dann ist es wahr. Das Feuer von Distelgrund ist nicht mit den anderen gestorben.' },
+      { who: 'hero', text: { elf: 'Mein Bogen wacht über ihn.', dwarf: 'Meine Axt steht zwischen ihm und der Dämmerung.', human: 'Klinge und Flamme stehen bereit.' } },
+      { who: 'milo', text: 'Und ich halte die Laterne. Ganz fest, {hero}.' },
+      { who: 'narrator', text: 'Über den Dächern von Distelgrund wurde es still.' },
+    ]).then(() => log.push('dialogue:done'));
+  },
+  dialogueNarrator() {
+    playing();
+    ui.dialogue([{ who: 'narrator', text: 'In jener Nacht erlosch das letzte Herdfeuer von Distelgrund. Nur in einer kleinen Messinglaterne glomm noch ein Funke.' }]);
+  },
+  cutscene() {
+    G.game.setState('cutscene'); hideTouch();
+    ui.cinematic(true);
+    ui.bark({ who: 'narrator', text: 'Ein stiller Abend auf dem Übungsplatz.' });
+  },
+  choice() {
+    playing();
+    ui.choice('Die Älteste bietet euch Hilfe für den Weg an.', [
+      { text: 'Einen Heiltrank aus Glutmoos' }, { text: 'Etwas Gold für den Händler' }, { text: 'Nur ihren Segen' },
+    ]).then((i) => log.push(`choice:${i}`));
+  },
+  pause() { playing(); ui.setObjective('Erreiche das Wachfeuer im Flüsterwald'); hideTouch(); ui.showPause().then((r) => log.push(`pause:${r}`)); },
+  settings() { hideTouch(); G.state = 'title'; ui.showSettings(); },
+  gameOver() { hideTouch(); G.game.setState('dead'); ui.showGameOver('milo').then((r) => log.push(`over:${r}`)); },
+  complete() {
+    hideTouch();
+    ui.showChapterComplete({ time: 748, kills: 31, secrets: 2, secretsTotal: 3, xp: 420, gold: 85, items: ['ring_glimmer', 'armor_mail'] }).then(() => log.push('complete:done'));
+  },
+  camp() { hideTouch(); ui.showCamp({ title: 'Nebel über der Moorwacht', subtitle: 'Kapitel 3', recap: G.chapter.recap }).then(() => log.push('camp:done')); },
+  credits() { hideTouch(); ui.showCredits().then(() => log.push('credits:done')); },
+};
+window.__h = { G, ui, scenes, log, errors, bossActor, foe, setPaused: (v) => { paused = v; } };
+
+if (params.get('panel') === '1') {
+  const dev = document.getElementById('dev');
+  dev.classList.add('on');
+  for (const name of Object.keys(scenes)) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => scenes[name]();
+    dev.append(b);
+  }
+}
+const start = params.get('scene');
+if (start && scenes[start]) scenes[start]();
+window.__ready = true;
+</script>
+</body>
+</html>

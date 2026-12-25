@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glutpfad · Audio-Prüfstand</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 14px 18px 40px; background: #14110d; color: #e6dcc6; font: 13px/1.4 Georgia, 'Times New Roman', serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #e0b86a; letter-spacing: .04em; }
+  h2 { font-size: 14px; margin: 16px 0 6px; color: #c9a25a; border-bottom: 1px solid #4a3c22; padding-bottom: 3px; }
+  #status { color: #a99; font-family: ui-monospace, monospace; font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  button { background: #2a2217; color: #e6dcc6; border: 1px solid #6b5630; border-radius: 3px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  button:hover { background: #3a2f1e; }
+  button.on { background: #7a5a1e; border-color: #e0b86a; }
+  label { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
+  canvas { display: block; width: 100%; max-width: 920px; height: 260px; background: #0b0906; border: 1px solid #4a3c22; margin-top: 6px; }
+  #stats { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; color: #cdbf9f; }
+</style>
+</head>
+<body>
+<h1>Glutpfad · Audio-Prüfstand</h1>
+<div id="status">–</div>
+
+<h2>Steuerung</h2>
+<div class="row">
+  <button id="unlock">Audio entsperren</button>
+  <button id="suspend">Pausieren</button>
+  <button id="resume">Fortsetzen</button>
+  <label>Musik <input id="volMusic" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+  <label>Effekte <input id="volSfx" type="range" min="0" max="1" step="0.05" value="0.9"></label>
+  <label>Kampf-Intensität <input id="intensity" type="range" min="0" max="1" step="0.05" value="0"></label>
+  <label>Position <select id="pos"><option value="">ohne</option><option value="-8,0,6">links nah</option>
+    <option value="8,0,6">rechts nah</option><option value="0,0,30">voraus 30 m</option><option value="20,0,60">rechts 60 m</option></select></label>
+</div>
+
+<h2>Musik</h2><div class="row" id="music"></div>
+<h2>Stinger</h2><div class="row" id="stingers"></div>
+<h2>Atmosphäre</h2><div class="row" id="ambience"></div>
+<h2>Effekte</h2><div class="row" id="sfx"></div>
+
+<h2>Offline-Analyse (Wellenform + Spektrogramm)</h2>
+<div class="row">
+  <select id="kind"><option value="sfx">Effekt</option><option value="music">Musik</option><option value="ambience">Atmosphäre</option><option value="stinger">Stinger</option></select>
+  <select id="what"></select>
+  <label>Sekunden <input id="secs" type="number" min="1" max="60" value="4" style="width:52px"></label>
+  <button id="analyse">Rendern</button>
+  <button id="wav">Als WAV speichern</button>
+</div>
+<div id="stats"></div>
+<canvas id="view" width="920" height="260"></canvas>
+
+<script type="module">
+import { G } from '../src/core/ctx.js';
+import { SFX, MUSIC, AMBIENCE } from '../src/story/schema.js';
+import { createAudio, renderPreview } from '../src/audio/audio.js';
+import { SFX_NAMES } from '../src/audio/sfx.js';
+import { MUSIC_IDS } from '../src/audio/music.js';
+
+const STINGERS = ['victory', 'fail', 'discover', 'boss_intro', 'levelup', 'beacon'];
+const $ = (id) => document.getElementById(id);
+
+// mock of what the audio module reads from G: settings, combat state and a camera at the origin looking down +Z
+G.settings = { music: 0.7, sfx: 0.9 };
+G.combat = { inCombat: false };
+G.camera = { matrixWorld: { elements: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 1.6, 0, 1] } };
+G.audio = createAudio();
+G.audio.init();
+
+const pos = () => { const v = $('pos').value; return v ? v.split(',').map(Number) : undefined; };
+function buttons(host, names, onClick, exclusive) {
+  for (const name of names) {
+    const b = document.createElement('button');
+    b.textContent = name; b.dataset.name = name;
+    b.onclick = () => {
+      onClick(name);
+      if (exclusive) for (const o of host.children) o.classList.toggle('on', o === b);
+    };
+    host.appendChild(b);
+  }
+}
+buttons($('music'), MUSIC, (n) => G.audio.setMusic(n, { fade: 1.5 }), true);
+buttons($('stingers'), STINGERS, (n) => G.audio.stinger(n));
+buttons($('ambience'), AMBIENCE, (n) => G.audio.setAmbience(n), true);
+buttons($('sfx'), [...SFX, 'step_mud'], (n) => G.audio.playSfx(n, { pos: pos() }));
+$('unlock').onclick = () => G.audio.unlock();
+$('suspend').onclick = () => G.audio.suspend();
+$('resume').onclick = () => G.audio.resume();
+$('volMusic').oninput = (e) => G.audio.setVolumes({ music: +e.target.value });
+$('volSfx').oninput = (e) => G.audio.setVolumes({ sfx: +e.target.value });
+$('intensity').oninput = (e) => G.audio.setIntensity(+e.target.value);
+
+const LISTS = { sfx: SFX_NAMES, music: MUSIC_IDS.filter((m) => m !== 'none'), ambience: AMBIENCE.filter((a) => a !== 'none'), stinger: STINGERS };
+function fillWhat() {
+  $('what').innerHTML = LISTS[$('kind').value].map((n) => `<option>${n}</option>`).join('');
+  $('secs').value = { sfx: 4, music: 24, ambience: 12, stinger: 8 }[$('kind').value];
+}
+$('kind').onchange = fillWhat; fillWhat();
+
+let last = performance.now();
+(function frame(now) {
+  G.audio.update(Math.min(0.05, (now - last) / 1000)); last = now;
+  $('status').textContent = `Kontext: ${G.audio.state} · Musik: ${G.audio.music} · Atmosphäre: ${G.audio.ambience} · Intensität: ${G.audio.intensity.toFixed(2)} · Stimmen: ${G.audio.voices}`;
+  requestAnimationFrame(frame);
+})(last);
+
+// ---- offline analysis ----
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len;
+    for (let i = 0; i < n; i += len) {
+      for (let k = 0; k < len / 2; k++) {
+        const wr = Math.cos(ang * k), wi = Math.sin(ang * k);
+        const a = i + k, b = a + len / 2;
+        const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+      }
+    }
+  }
+}
+
+function draw(buffer, title) {
+  const cv = $('view'), g = cv.getContext('2d');
+  const W = cv.width, H = cv.height, waveH = 70, specH = H - waveH;
+  g.fillStyle = '#0b0906'; g.fillRect(0, 0, W, H);
+  const L = buffer.getChannelData(0), R = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : L;
+  // spectrogram (log frequency 40 Hz .. 16 kHz)
+  const N = 2048, re = new Float32Array(N), im = new Float32Array(N), img = g.createImageData(W, specH);
+  const fMin = 40, fMax = Math.min(16000, buffer.sampleRate / 2);
+  for (let x = 0; x < W; x++) {
+    const start = Math.floor(x / W * (L.length - N));
+    for (let i = 0; i < N; i++) {
+      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+      re[i] = start + i >= 0 && start + i < L.length ? (L[start + i] + R[start + i]) * 0.5 * w : 0; im[i] = 0;
+    }
+    fft(re, im);
+    for (let y = 0; y < specH; y++) {
+      const f = fMin * Math.pow(fMax / fMin, 1 - y / specH);
+      const bin = Math.min(N / 2 - 1, Math.round(f / buffer.sampleRate * N));
+      const db = 20 * Math.log10(Math.hypot(re[bin], im[bin]) / (N / 4) + 1e-9);
+      const v = Math.max(0, Math.min(1, (db + 62) / 56));
+      const o = (y * W + x) * 4;
+      img.data[o] = 255 * Math.min(1, v * 1.6); img.data[o + 1] = 255 * Math.pow(v, 1.8) * 0.85; img.data[o + 2] = 255 * Math.pow(v, 4) * 0.5 + 18 * v; img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, waveH);
+  // waveform (min/max per column)
+  g.strokeStyle = '#e0b86a'; g.beginPath();
+  for (let x = 0; x < W; x++) {
+    const a = Math.floor(x / W * L.length), b = Math.floor((x + 1) / W * L.length);
+    let lo = 0, hi = 0;
+    for (let i = a; i < b; i++) { if (L[i] < lo) lo = L[i]; if (L[i] > hi) hi = L[i]; }
+    g.moveTo(x + 0.5, waveH / 2 - hi * waveH / 2); g.lineTo(x + 0.5, waveH / 2 - lo * waveH / 2 + 0.5);
+  }
+  g.stroke();
+  g.fillStyle = '#e6dcc6'; g.font = '12px ui-monospace, monospace';
+  g.fillText(title, 6, 13);
+  g.fillStyle = '#8a7a58';
+  for (const f of [100, 1000, 10000]) {
+    const y = waveH + specH * (1 - Math.log(f / fMin) / Math.log(fMax / fMin));
+    g.fillRect(0, y, 8, 1); g.fillText(f >= 1000 ? f / 1000 + 'k' : f, 10, y + 4);
+  }
+}
+
+function toWav(buffer) {
+  const ch = buffer.numberOfChannels, n = buffer.length, data = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); data.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVEfmt '); data.setUint32(16, 16, true);
+  data.setUint16(20, 1, true); data.setUint16(22, ch, true); data.setUint32(24, buffer.sampleRate, true);
+  data.setUint32(28, buffer.sampleRate * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true);
+  str(36, 'data'); data.setUint32(40, n * ch * 2, true);
+  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) {
+    data.setInt16(44 + (i * ch + c) * 2, Math.max(-1, Math.min(1, buffer.getChannelData(c)[i])) * 32767, true);
+  }
+  return new Blob([data], { type: 'audio/wav' });
+}
+
+let lastRender = null;
+async function analyse(spec, show = true) {
+  const r = await renderPreview(spec);
+  if (!r) return null;
+  const name = spec.sfx || spec.music || spec.ambience || spec.stinger;
+  const stats = { name, peak: +r.peak.toFixed(4), rms: +r.rms.toFixed(4), rmsHi: +r.rmsHi.toFixed(4), tail: +r.tail.toFixed(5), renderMs: Math.round(r.renderMs),
+    speed: +((spec.seconds ?? 4) * 1000 / r.renderMs).toFixed(1) };
+  if (show) {
+    lastRender = { name, buffer: r.buffer };
+    draw(r.buffer, `${name}  ·  ${spec.seconds ?? 4}s  ·  Spitze ${stats.peak}  ·  RMS ${stats.rms}  ·  ${stats.speed}× Echtzeit`);
+    $('stats').textContent = JSON.stringify(stats);
+  }
+  return stats;
+}
+$('analyse').onclick = () => analyse({ [$('kind').value]: $('what').value, seconds: +$('secs').value });
+$('wav').onclick = () => {
+  if (!lastRender) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(toWav(lastRender.buffer)); a.download = `${lastRender.name}.wav`; a.click();
+};
+
+window.__audioTest = { G, analyse, SFX, MUSIC, AMBIENCE, STINGERS, SFX_NAMES, MUSIC_IDS };
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glutpfad – Render-Testszene</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; left: 8px; top: 8px; color: #e8dcc0; font: 12px/1.4 ui-monospace, monospace; text-shadow: 0 1px 2px #000;
+         pointer-events: none; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"></div>
+<script type="module">
+// Harness for the render module: rolling ground, lit props, a capsule "hero", a lantern-carrying "halfling".
+// URL: ?env=dusk&weather=ash&quality=medium&biome=meadow&manual=1&hud=0   ·   API: window.__r
+import * as THREE from '../src/three.js';
+import { G } from '../src/core/ctx.js';
+import { fbm2, smoothstep } from '../src/core/util.js';
+import { ENV_PRESETS, WEATHER, FX_TYPES, BIOMES } from '../src/story/schema.js';
+import { createRenderer } from '../src/render/renderer.js';
+import { createSky } from '../src/render/sky.js';
+import { createWeather } from '../src/render/weather.js';
+import { createFx } from '../src/render/particles.js';
+import { getMaterial, groundTextures, MATERIAL_NAMES } from '../src/render/materials.js';
+
+const q = new URLSearchParams(location.search);
+const errors = [];
+window.addEventListener('error', (e) => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+const heightAt = (x, z) => (fbm2(x * 0.02 + 40, z * 0.02 + 40, 3) - 0.5) * 7 + smoothstep(24, 70, Math.abs(x)) * 22
+  + smoothstep(70, 130, z) * 14;
+G.level = { heightAt };
+G.settings = { quality: q.get('quality') ?? 'medium' };
+
+const renderer = createRenderer();
+renderer.init(document.getElementById('game'));
+const sky = createSky();
+const weather = createWeather();
+const fx = createFx();
+const scene = G.scene, camera = G.camera;
+
+// ---- ground ------------------------------------------------------------------------------
+let ground = null, pathMesh = null, cliffMesh = null;
+function buildGround(biome) {
+  for (const m of [ground, pathMesh, cliffMesh]) if (m) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  const gt = groundTextures(biome);
+  const mk = (tex, rep) => { const t = tex.clone(); t.repeat.set(rep, rep); t.needsUpdate = true; return t; };
+  const geo = new THREE.PlaneGeometry(280, 280, 140, 140).rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
+  ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: mk(gt.base, 70), normalMap: mk(gt.detailNormal, 70), roughness: 0.95 }));
+  ground.receiveShadow = true;
+  scene.add(ground);
+  // winding path strip
+  const strip = new THREE.PlaneGeometry(3.2, 120, 4, 120).rotateX(-Math.PI / 2);
+  const sp = strip.attributes.position;
+  for (let i = 0; i < sp.count; i++) {
+    const z = sp.getZ(i) + 40, x = sp.getX(i) + Math.sin(z * 0.08) * 3;
+    sp.setXYZ(i, x, heightAt(x, z) + 0.03, z);
+  }
+  strip.computeVertexNormals();
+  const uv = strip.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i), uv.getY(i) * 37);
+  pathMesh = new THREE.Mesh(strip, new THREE.MeshStandardMaterial({ map: gt.path, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1 }));
+  pathMesh.receiveShadow = true;
+  scene.add(pathMesh);
+  // cliff wall
+  const wall = new THREE.PlaneGeometry(40, 9, 20, 6);
+  const wp = wall.attributes.position;
+  for (let i = 0; i < wp.count; i++) wp.setZ(i, (fbm2(wp.getX(i) * 0.3, wp.getY(i) * 0.3, 9) - 0.5) * 2.5);
+  wall.computeVertexNormals();
+  const cliffTex = mk(gt.cliff, 1); cliffTex.repeat.set(8, 2);
+  cliffMesh = new THREE.Mesh(wall, new THREE.MeshStandardMaterial({ map: cliffTex, roughness: 0.95 }));
+  cliffMesh.position.set(-16, heightAt(-16, 22) + 3.5, 22);
+  cliffMesh.rotation.y = 0.9;
+  cliffMesh.castShadow = cliffMesh.receiveShadow = true;
+  scene.add(cliffMesh);
+  api.biome = biome;
+}
+
+// ---- props -------------------------------------------------------------------------------
+function place(mesh, x, z, lift = 0) {
+  mesh.position.set(x, heightAt(x, z) + lift, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+function tree(x, z, pine) {
+  const h = 5 + Math.random() * 3;
+  place(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, h, 8), getMaterial('bark')), x, z, h / 2);
+  if (pine) for (let i = 0; i < 3; i++) place(new THREE.Mesh(new THREE.ConeGeometry(1.9 - i * 0.5, 2.6, 9), getMaterial('pine')), x, z, h * 0.45 + i * 1.5);
+  else for (let i = 0; i < 4; i++) {
+    const b = place(new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 + Math.random() * 0.8, 1), getMaterial('leaf')), x + (Math.random() - 0.5) * 2, z + (Math.random() - 0.5) * 2, h + (Math.random() - 0.3) * 1.6);
+    b.scale.y = 0.75;
+  }
+}
+function buildProps() {
+  for (let i = 0; i < 26; i++) {
+    const side = i % 2 ? 1 : -1, x = side * (9 + Math.random() * 16), z = -10 + Math.random() * 90;
+    tree(x, z, i % 3 === 0);
+  }
+  for (let i = 0; i < 12; i++) {
+    const r = place(new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + Math.random() * 0.9, 1), getMaterial('rock')), (Math.random() - 0.5) * 30, Math.random() * 60, 0.2);
+    r.scale.set(1, 0.7, 1.2); r.rotation.y = Math.random() * 6;
+  }
+  // hut: stone base, wooden wall, thatch roof
+  place(new THREE.Mesh(new THREE.BoxGeometry(4.4, 1, 3.6), getMaterial('stone_wall')), 7, 12, 0.5);
+  place(new THREE.Mesh(new THREE.BoxGeometry(4, 2, 3.2), getMaterial('wood')), 7, 12, 2);
+  place(new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.2, 4), getMaterial('thatch')), 7, 12, 4.1).rotation.y = Math.PI / 4;
+  // ruin pillars
+  for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 3.2 + i * 0.6, 12), getMaterial('stone_wall')), -6 + i * 0.4, 8 + i * 3.4, 1.6 + i * 0.3);
+  // material samples in a row
+  const samples = ['metal', 'dark_metal', 'crystal', 'ember', 'ice', 'snow', 'moss', 'leather', 'cloth', 'skin'];
+  samples.forEach((name, i) => {
+    const geo = name === 'crystal' ? new THREE.OctahedronGeometry(0.45) : new THREE.SphereGeometry(0.4, 20, 14);
+    place(new THREE.Mesh(geo, getMaterial(name)), -3.6 + i * 0.85, 6.5, 0.55);
+  });
+  // pool
+  const water = new THREE.Mesh(new THREE.CircleGeometry(4, 32).rotateX(-Math.PI / 2), getMaterial('water'));
+  water.position.set(-9, heightAt(-9, 4) + 0.25, 4);
+  scene.add(water);
+}
+
+// ---- characters --------------------------------------------------------------------------
+const hero = new THREE.Group();
+{
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.05, 4, 12), getMaterial('leather'));
+  body.position.y = 0.9; body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), getMaterial('skin'));
+  head.position.y = 1.72; head.castShadow = true;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.0, 0.02), getMaterial('metal'));
+  blade.position.set(0.45, 1.3, 0.1); blade.name = 'blade'; blade.castShadow = true;
+  hero.add(body, head, blade);
+  hero.position.set(0, heightAt(0, 2), 2);
+  scene.add(hero);
+}
+const halfling = new THREE.Group();
+const lantern = new THREE.PointLight(0xffa24a, 16, 14, 2);
+{
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.5, 4, 10), getMaterial('cloth'));
+  body.position.y = 0.5; body.castShadow = true;
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 4, 1.2) }));
+  glow.position.set(0.3, 0.62, 0.12);
+  lantern.position.copy(glow.position);
+  halfling.add(body, glow, lantern);
+  halfling.position.set(1.4, heightAt(1.4, 3), 3);
+  scene.add(halfling);
+}
+G.player = { pos: hero.position };
+
+// ---- camera ------------------------------------------------------------------------------
+let camYaw = 0, camDist = 5.4, camPitch = 0.16;
+function placeCamera() {
+  const t = hero.position;
+  camera.position.set(t.x - Math.sin(camYaw) * camDist, t.y + 1.5 + Math.sin(camPitch) * camDist, t.z - Math.cos(camYaw) * camDist);
+  camera.lookAt(t.x + Math.sin(camYaw) * 3, t.y + 1.45, t.z + Math.cos(camYaw) * 3);
+  camera.updateMatrixWorld();
+}
+
+// ---- loop --------------------------------------------------------------------------------
+const hud = document.getElementById('hud');
+function update(dt) {
+  sky.update(dt, hero.position);
+  weather.update(dt, hero.position);
+  fx.update(dt);
+}
+function frame(dt) {
+  update(dt);
+  renderer.render(dt);
+  if (q.get('hud') !== '0') {
+    const s = renderer.stats;
+    hud.textContent = `${api.env} · ${weather.kind} · ${renderer.quality}${renderer.mode === 'auto' ? ' (auto)' : ''} ×${renderer.scale.toFixed(2)}\n`
+      + `${s.width}×${s.height} · ${s.calls} calls · ${(s.triangles / 1000).toFixed(1)}k tris · fx ${fx.stats.particles}`;
+  }
+}
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  frame(dt);
+  requestAnimationFrame(loop);
+}
+
+const api = window.__r = {
+  G, THREE, errors, renderer, sky, weather, fx, hero, halfling, lantern,
+  ENV_PRESETS, WEATHER, FX_TYPES, BIOMES, MATERIAL_NAMES,
+  env: 'dusk', biome: 'meadow',
+  setEnv(env, dur = 0) { api.env = typeof env === 'string' ? env : (env.preset ?? api.env); renderer.applyEnv(typeof env === 'string' ? { preset: env } : env, dur); },
+  setWeather(kind, intensity = 1) { weather.set(kind, intensity); },
+  setBiome(b) { buildGround(b); },
+  setQuality(t) { renderer.setQuality(t); },
+  /** Orbit the camera: yaw in degrees, or 'sun' to face the sun with an offset. */
+  look(yawDeg, dist = 5.4, pitch = 0.16) { camYaw = yawDeg * Math.PI / 180; camDist = dist; camPitch = pitch; placeCamera(); },
+  faceSun(offsetDeg = 20, dist = 5.4, pitch = 0.1) {
+    const d = sky.state.sunDir;
+    api.look(Math.atan2(d.x, d.z) * 180 / Math.PI + offsetDeg, dist, pitch);
+  },
+  /** Advance n simulation steps of dt seconds, rendering only the last one (fast under software GL). */
+  step(n = 1, dt = 1 / 30) { for (let i = 0; i < n - 1; i++) update(dt); frame(dt); return renderer.stats; },
+  front(d = 3, h = 1) { return new THREE.Vector3(hero.position.x + Math.sin(camYaw) * d, hero.position.y + h, hero.position.z + Math.cos(camYaw) * d); },
+  burst(type, opts) { fx.burst(type, api.front(3, 1), opts); },
+  timeFrames(n = 20) {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) frame(1 / 60);
+    renderer.three.getContext().finish();
+    return (performance.now() - t0) / n;
+  },
+};
+
+buildGround(q.get('biome') ?? 'meadow');
+buildProps();
+api.setEnv(q.get('env') ?? 'dusk');
+weather.set(q.get('weather') ?? 'none');
+api.faceSun(20);
+if (q.get('manual') === '1') api.step(2);
+else requestAnimationFrame(loop);
+api.ready = true;
+</script>
+</body>
+</html>

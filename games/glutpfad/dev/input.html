@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Glutpfad – Harness: Eingabe, Kamera, Touch</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  #dbg { position: fixed; left: 10px; top: 8px; font: 12px/1.35 ui-monospace, Menlo, monospace; color: #cfc3a6;
+         text-shadow: 0 1px 2px #000; white-space: pre; pointer-events: none; opacity: .85; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ui"></div>
+<div id="dbg"></div>
+<script type="module">
+// Harness for [input]: ground grid, capsule "player" moved by input.move relative to the camera yaw, obstacles for
+// camera collision, dummies for lock-on, mocked G systems. Params: ?class=elf|dwarf|human &lefty=1 &level=n
+// &touch=1 &bright=1 &nodbg=1
+import * as THREE from '../src/three.js';
+import { G } from '../src/core/ctx.js';
+import { createInput } from '../src/core/input.js';
+import { createCameraController } from '../src/core/camera.js';
+import { createTouchControls } from '../src/ui/touch.js';
+import { ACTIONS } from '../src/story/schema.js';
+import { clamp, dampAngle, yawOf, wrapAngle } from '../src/core/util.js';
+
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('game');
+const bright = params.get('bright') === '1';
+
+// ---------------------------------------------------------------- renderer + scene
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = bright ? 1.5 : 1.0;
+const scene = new THREE.Scene();
+const fogColor = new THREE.Color(bright ? 0x9aa7b0 : 0x1a1f2a);
+scene.background = fogColor;
+scene.fog = new THREE.FogExp2(fogColor, bright ? 0.012 : 0.022);
+const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 400);
+scene.add(new THREE.HemisphereLight(bright ? 0xdfe8f0 : 0x6f7f9c, 0x2a2118, bright ? 2.2 : 1.1));
+const sun = new THREE.DirectionalLight(0xffc89a, bright ? 2.4 : 1.6);
+sun.position.set(-30, 40, -20);
+scene.add(sun);
+
+const SIZE = 120;
+const heightAt = (x, z) => {
+  const dx = x - 60, dz = z - 60;
+  const flat = clamp((Math.hypot(dx, dz) - 14) / 20, 0, 1);       // flat arena in the middle, hills around
+  return flat * (Math.sin(x * 0.11) * 1.6 + Math.cos(z * 0.09) * 1.8 + 1.2);
+};
+
+function gridTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3b4034'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(${40 + Math.random() * 40},${50 + Math.random() * 40},${30 + Math.random() * 20},.5)`;
+    g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  }
+  g.strokeStyle = 'rgba(210,190,140,.55)'; g.lineWidth = 2; g.strokeRect(1, 1, 254, 254);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(SIZE / 4, SIZE / 4);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const groundGeo = new THREE.PlaneGeometry(SIZE, SIZE, 60, 60);
+groundGeo.rotateX(-Math.PI / 2);
+groundGeo.translate(SIZE / 2, 0, SIZE / 2);
+const gp = groundGeo.attributes.position;
+for (let i = 0; i < gp.count; i++) gp.setY(i, heightAt(gp.getX(i), gp.getZ(i)));
+groundGeo.computeVertexNormals();
+scene.add(new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: gridTexture(), roughness: 1 })));
+
+// Obstacles: axis-aligned boxes {x1,x2,z1,z2,h}
+const boxes = [];
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x6b655c, roughness: 0.9 });
+function addBox(x, z, w, d, h) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+  const y0 = heightAt(x, z);
+  m.position.set(x, y0 + h / 2, z);
+  scene.add(m);
+  boxes.push({ x1: x - w / 2, x2: x + w / 2, z1: z - d / 2, z2: z + d / 2, y1: y0, y2: y0 + h });
+}
+addBox(60, 72, 16, 1.2, 4);            // long wall north of the start
+addBox(50, 60, 1.2, 10, 4);            // wall west
+addBox(70, 58, 1.2, 1.2, 5);           // pillars
+addBox(72, 64, 1.2, 1.2, 5);
+addBox(66, 50, 6, 6, 3);               // block
+addBox(57, 66, 0.8, 0.8, 1.1);         // "lever" to interact with
+
+// Lock-on dummies
+const dummies = [];
+const dummyMat = new THREE.MeshStandardMaterial({ color: 0x8c3b34, roughness: 0.7 });
+for (const [x, z] of [[64, 64], [56, 54], [68, 68]]) {
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 1.0, 4, 10), dummyMat);
+  m.position.set(x, heightAt(x, z) + 0.95, z);
+  scene.add(m);
+  dummies.push({ pos: new THREE.Vector3(x, heightAt(x, z), z), alive: true, height: 1.9, mesh: m });
+}
+
+// Player capsule
+const playerMesh = new THREE.Group();
+const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 1.04, 4, 12), new THREE.MeshStandardMaterial({ color: 0xc9b58a, roughness: 0.6 }));
+body.position.y = 0.9;
+const nose = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.5), new THREE.MeshStandardMaterial({ color: 0xe0a040 }));
+nose.position.set(0, 1.35, 0.4);
+playerMesh.add(body, nose);
+scene.add(playerMesh);
+
+// ---------------------------------------------------------------- mocked G
+const _o = new THREE.Vector3(), _p = new THREE.Vector3();
+G.scene = scene; G.camera = camera;
+G.settings = { camSens: 1, invertY: false, lefty: params.get('lefty') === '1', vibration: true };
+G.profile = { level: Number(params.get('level') ?? 3), potions: 2, classId: params.get('class') ?? 'human' };
+G.level = {
+  size: [SIZE, SIZE], heightAt,
+  raycast(origin, dir, maxDist) {
+    let best = maxDist, found = false;
+    for (const b of boxes) {                                   // slab test
+      let t0 = 0, t1 = best, ok = true;
+      for (const [o, d, lo, hi] of [[origin.x, dir.x, b.x1, b.x2], [origin.y, dir.y, b.y1, b.y2], [origin.z, dir.z, b.z1, b.z2]]) {
+        if (Math.abs(d) < 1e-8) { if (o < lo || o > hi) { ok = false; break; } continue; }
+        let a = (lo - o) / d, c = (hi - o) / d;
+        if (a > c) [a, c] = [c, a];
+        t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+        if (t0 > t1) { ok = false; break; }
+      }
+      if (ok && t0 < best) { best = t0; found = true; }
+    }
+    for (let t = 0.4; t < best; t += 0.4) {                    // coarse terrain march
+      _p.copy(origin).addScaledVector(dir, t);
+      if (_p.y < heightAt(_p.x, _p.z)) { best = t; found = true; break; }
+    }
+    return found ? { dist: best, point: _o.copy(origin).addScaledVector(dir, best), normal: null } : null;
+  },
+};
+const CLASSES = {
+  human: { id: 'human', color: 0xd4703a, abilities: ['flammenhieb', 'kettenblitz', 'glutwall'] },
+  elf: { id: 'elf', color: 0x6fbf73, abilities: ['pfeilhagel', 'dornenranke', 'windschritt'] },
+  dwarf: { id: 'dwarf', color: 0x6aa6d8, abilities: ['runenschild', 'erderschütterung', 'axtwurf'] },
+};
+const ABILITIES = {
+  flammenhieb: { id: 'flammenhieb', name: 'Flammenhieb', icon: 'fire', cooldown: 6, unlockLevel: 1 },
+  kettenblitz: { id: 'kettenblitz', name: 'Kettenblitz', icon: 'lightning', cooldown: 10, unlockLevel: 3 },
+  glutwall: { id: 'glutwall', name: 'Glutwall', icon: 'wall', cooldown: 18, unlockLevel: 6 },
+  pfeilhagel: { id: 'pfeilhagel', name: 'Pfeilhagel', icon: 'volley', cooldown: 8, unlockLevel: 1 },
+  dornenranke: { id: 'dornenranke', name: 'Dornenranke', icon: 'thorn', cooldown: 12, unlockLevel: 3 },
+  windschritt: { id: 'windschritt', name: 'Windschritt', icon: 'dash', cooldown: 15, unlockLevel: 6 },
+  runenschild: { id: 'runenschild', name: 'Runenschild', icon: 'rune', cooldown: 14, unlockLevel: 1 },
+  'erderschütterung': { id: 'erderschütterung', name: 'Erderschütterung', icon: 'slam', cooldown: 9, unlockLevel: 3 },
+  axtwurf: { id: 'axtwurf', name: 'Axtwurf', icon: 'axe', cooldown: 7, unlockLevel: 6 },
+};
+const player = {
+  isPlayer: true, pos: new THREE.Vector3(60, 0, 60), yaw: 0, height: 1.8, state: 'idle', alive: true,
+  classDef: CLASSES[params.get('class') ?? 'human'] ?? CLASSES.human,
+  cooldowns: { ability1: { left: 0, total: 6 }, ability2: { left: 0, total: 10 }, ability3: { left: 0, total: 18 } },
+  potions: 2,
+};
+G.player = player;
+G.halfling = { ember: Number(params.get('ember') ?? 35), mode: 'follow' };
+G.ui = { interactPrompt: null };
+G.combat = { inCombat: false };
+G.actors = [player, ...dummies];
+
+G.input = createInput(canvas);
+G.cam = createCameraController();
+G.cam.setTarget(player);
+const touch = createTouchControls(document.getElementById('ui'), { abilities: ABILITIES });
+G.state = 'playing';
+G.events.emit('state:changed', { from: 'boot', to: 'playing' });
+
+// ---------------------------------------------------------------- test hooks
+const counts = { pressed: {}, released: {} };
+for (const a of ACTIONS) { counts.pressed[a] = 0; counts.released[a] = 0; }
+const T = window.__t = { G, touch, counts, frames: 0, heavy: 0, light: 0, maxHeld: {}, manual: false,
+  step(dt, n = 1) { for (let i = 0; i < n; i++) frame(dt); },
+  setState(to) { const from = G.state; G.state = to; G.events.emit('state:changed', { from, to }); },
+  camPos() { return camera.position.toArray(); },
+};
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------------------------------------------------------------- game logic
+const fwd = new THREE.Vector3(), right = new THREE.Vector3();
+const dbg = document.getElementById('dbg');
+if (params.get('nodbg') === '1') dbg.style.display = 'none';
+let lockIndex = -1;
+
+function movePlayer(dt) {
+  const { move } = G.input;
+  if (G.state !== 'playing') return;
+  G.cam.forward(fwd); G.cam.right(right);
+  const speed = G.input.held('block') ? 2.2 : 5.5;
+  let dx = (fwd.x * move.y + right.x * move.x) * speed * dt;
+  let dz = (fwd.z * move.y + right.z * move.x) * speed * dt;
+  const p = player.pos;
+  p.x = clamp(p.x + dx, 2, SIZE - 2); p.z = clamp(p.z + dz, 2, SIZE - 2);
+  for (const b of boxes) {                                       // push the circle out of boxes
+    const cx = clamp(p.x, b.x1, b.x2), cz = clamp(p.z, b.z1, b.z2);
+    const ox = p.x - cx, oz = p.z - cz, d = Math.hypot(ox, oz);
+    if (d < 0.45 && d > 1e-6) { p.x = cx + ox / d * 0.45; p.z = cz + oz / d * 0.45; }
+  }
+  p.y = heightAt(p.x, p.z);
+  if (Math.hypot(move.x, move.y) > 0.05) player.yaw = dampAngle(player.yaw, yawOf(dx, dz), 14, dt);
+  else if (G.cam.lockTarget) player.yaw = dampAngle(player.yaw, yawOf(G.cam.lockTarget.pos.x - p.x, G.cam.lockTarget.pos.z - p.z), 10, dt);
+  player.state = G.input.held('block') ? 'block' : (Math.hypot(move.x, move.y) > 0.05 ? 'move' : 'idle');
+  playerMesh.position.copy(p);
+  playerMesh.rotation.y = player.yaw;
+}
+
+function handleActions(dt) {
+  const input = G.input;
+  for (const a of ACTIONS) {
+    if (input.pressed(a)) counts.pressed[a]++;
+    if (input.released(a)) counts.released[a]++;
+    if (input.held(a)) T.maxHeld[a] = Math.max(T.maxHeld[a] ?? 0, input.heldTime(a));
+  }
+  if (input.pressed('pause')) { T.setState(G.state === 'paused' ? 'playing' : 'paused'); return; }
+  if (G.state !== 'playing') return;
+  if (input.released('attack')) {
+    if (input.heldTime('attack') >= 0.35) { T.heavy++; G.cam.shake(0.6, 0.4); G.cam.fovKick(5, 0.4); }
+    else { T.light++; G.cam.shake(0.22, 0.18); }
+  }
+  if (input.pressed('dodge')) G.cam.fovKick(7, 0.45);
+  for (const key of ['ability1', 'ability2', 'ability3']) {
+    const cd = player.cooldowns[key];
+    if (input.pressed(key) && cd.left <= 0) cd.left = cd.total;
+    cd.left = Math.max(0, cd.left - dt);
+  }
+  if (input.pressed('ember') && G.halfling.ember >= 100) { G.halfling.ember = 0; G.cam.shake(1, 0.8); G.cam.fovKick(10, 0.8); }
+  G.halfling.ember = Math.min(100, G.halfling.ember + dt * (params.get('emberRate') ? Number(params.get('emberRate')) : 4));
+  if (input.pressed('potion') && player.potions > 0) player.potions--;
+  if (input.pressed('command')) G.halfling.mode = G.halfling.mode === 'hide' ? 'follow' : 'hide';
+  if (input.pressed('target')) {
+    lockIndex = lockIndex + 1 >= dummies.length ? -1 : lockIndex + 1;
+    G.cam.lockOn(lockIndex < 0 ? null : dummies[lockIndex]);
+  }
+  if (input.pressed('interact') && G.ui.interactPrompt) { T.interacted = (T.interacted ?? 0) + 1; G.cam.shake(0.3, 0.2); }
+  const nearLever = Math.hypot(player.pos.x - 57, player.pos.z - 66) < 2.4;
+  G.ui.interactPrompt = nearLever || params.get('prompt') === '1' ? 'Hebel umlegen' : null;
+  G.combat.inCombat = params.get('combat') === '1';
+}
+
+function frame(dt) {
+  G.dt = dt; G.time += dt;
+  G.input.update(dt);
+  handleActions(dt);
+  movePlayer(dt);
+  G.cam.update(dt);
+  renderer.render(scene, camera);
+  if (dbg.style.display !== 'none') {
+    const i = G.input;
+    dbg.textContent = `move ${i.move.x.toFixed(2)} ${i.move.y.toFixed(2)}   look ${i.look.dx.toFixed(3)} ${i.look.dy.toFixed(3)}\n` +
+      `yaw ${G.cam.yaw.toFixed(2)} pitch ${G.cam.pitch.toFixed(2)} dist ${G.cam.distance.toFixed(2)} ${G.cam.mode}\n` +
+      `held ${ACTIONS.filter((a) => i.held(a)).join(' ')}\n` +
+      `state ${G.state} touch ${i.isTouch} dev ${i.device} lock ${i.pointerLocked}`;
+  }
+  G.input.endFrame();
+  T.frames++;
+}
+
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!T.manual) frame(dt);
+}
+requestAnimationFrame(loop);
+T.ready = true;
+</script>
+</body>
+</html>
