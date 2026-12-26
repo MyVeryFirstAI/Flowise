@@ -252,7 +252,7 @@ export default {
       { who: 'aurelind', text: 'Was du vermisst. Alles andere kennt er schon.' },
     ] },
     { do: 'env', set: { preset: 'gloom', weather: 'leaves', weatherIntensity: 1.6, eclipse: 0, fogDensity: 0.0095, exposure: 1.45, ambientIntensity: 1.25 }, dur: 8 },
-    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Also. Den Teekessel. Das Quietschen vom Gartentor …' }, { who: 'milo', text: 'Odos Pfeife. Und dass er sie dreimal am Tag gesucht hat.' }] },
+    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Also. Den Teekessel. Das Quietschen vom Gartentor …' }, { who: 'milo', text: 'Veits Pfeife. Und dass er sie dreimal am Tag gesucht hat.' }] },
     { do: 'defend', text: 'Beschütze Milo am Mondquell', at: 'quelle', duration: 56, task: 'pray', object: 'quellfeuer', set: { lit: true },
       waves: [
         { t: 3, groups: [{ type: 'fahlwolf', count: 2, at: [176, 344], spread: 9 }, { type: 'schattenalb', count: 1, at: [156, 358], spread: 7 }] },

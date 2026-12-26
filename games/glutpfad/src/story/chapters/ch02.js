@@ -3,7 +3,7 @@
 // Route: Waldrand → gespaltene Alte → krumme Alte → Schwarzer Teich → Köhlerplatz → Wegstein → Wolfsschlucht → Mondlichtung.
 export default {
   id: 'ch02', index: 1, title: 'Der Flüsterwald', subtitle: 'Kapitel 2',
-  recap: 'Das Dorffeuer brennt, und Milo trägt die Herdglut nach Norden. Odos Hut und Pfeife stecken in seiner Tasche. Vor euch liegt der Flüsterwald, und die Laterne wird mit jeder Stunde kleiner.',
+  recap: 'Das Dorffeuer brennt, und Milo trägt die Herdglut nach Norden. Veits Hut und Pfeife stecken in seiner Tasche. Vor euch liegt der Flüsterwald, und die Laterne wird mit jeder Stunde kleiner.',
   enemyLevel: 2, music: 'forest',
   env: { preset: 'night', exposure: 1.8, weather: 'fireflies', weatherIntensity: 0.8 },
   terrain: {

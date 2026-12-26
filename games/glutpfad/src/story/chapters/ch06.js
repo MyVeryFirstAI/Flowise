@@ -115,7 +115,7 @@ export default {
       { who: 'hero', text: { elf: 'Endlich Himmel. Er hat schlechte Laune, aber er ist wieder da.', dwarf: 'Halt dich an meinem Gürtel fest. Wenn du fliegst, fliegen wir beide. Und ich fliege nicht.', human: 'Der Weg geht einmal ganz um den Gipfel herum. Wer den angelegt hat, wurde nach Metern bezahlt.' } },
     ] },
     { do: 'goto', to: [148, 89], r: 9, text: 'Folge dem Pfad den Berg hinauf' },
-    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Bei uns heißt so ein Wind „Wäschedieb“. Der hier nimmt die Leute gleich mit.' }, { who: 'milo', text: 'Odos Hut kommt jetzt unter die Weste. Sicher ist sicher.' }] },
+    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Bei uns heißt so ein Wind „Wäschedieb“. Der hier nimmt die Leute gleich mit.' }, { who: 'milo', text: 'Veits Hut kommt jetzt unter die Weste. Sicher ist sicher.' }] },
     { do: 'goto', to: 'kanzel', r: 12, text: 'Steig zur Windkanzel hinauf' },
     { do: 'hint', text: 'Harpyien stürzen sich herab. Weich aus und schlag zu, solange sie tief fliegen.', dur: 8 },
     { do: 'fight', text: 'Hole die Harpyien vom Himmel', groups: [{ type: 'harpyie', count: 3, at: 'kanzel', spread: 11 }] },

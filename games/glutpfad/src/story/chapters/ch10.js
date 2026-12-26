@@ -196,7 +196,7 @@ export default {
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Sie war gar nicht kaputt. Sie war nur aus.' }] },
     { do: 'goto', to: [160, 408], r: 6, text: 'Geh mit Milo zur großen Schale' },
     { do: 'say', lines: [
-      { who: 'milo', text: 'Moment. Erst Odos Hut. Der kam den ganzen Weg mit.' },
+      { who: 'milo', text: 'Moment. Erst Veits Hut. Der kam den ganzen Weg mit.' },
       { who: 'milo', text: 'Passt immer noch nicht.' },
       { who: 'hero', text: { elf: 'Du musst das nicht tun, Milo. Das weißt du.', dwarf: 'Du kannst auch Nein sagen. Ich hau jeden, der mault.', human: 'Niemand befiehlt dir das, Milo. Auch ich nicht.' } },
       { who: 'milo', text: 'Ich weiß. Bisher habe ich sie getragen. Jetzt will ich.' },
