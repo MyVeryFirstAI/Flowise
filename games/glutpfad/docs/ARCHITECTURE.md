@@ -228,6 +228,7 @@ G.fx.telegraph({x,z,r, dur, shape:'circle'|'cone'|'line', yaw?, arc?, width?, le
 G.fx.ring(pos, {r0,r1,dur,color})  G.fx.beam(from,to,{dur,color,width})  G.fx.light(pos,{color,intensity,dist,dur})
 G.fx.trail(object3d, {color,width,life}) -> handle {stop()}   G.fx.flash(color, dur)   G.fx.update(dt)
 G.fx.floatText is NOT here (damage numbers are UI).
+// Telegraphs and rings wider than 9 m use a finer ground patch (4 at once); trails are smoothed between their samples.
 ```
 `env` (chapter.env, all optional except preset):
 ```js
@@ -353,6 +354,7 @@ Archetypes (`ai`): `swarm` (small melee packs), `lunger` (fast pounce, circle), 
 `flyer` (hover + dive), `exploder` (floats in, bursts), `knight` (blocks, combos), `stalker` (teleport/backstab).
 Enemies choose between player and Milo as targets (Milo more attractive when not hidden, never more than ~40 % of a
 group on Milo). All attacks are telegraphed (animation wind-up, and ground telegraph for area attacks).
+Brains get the distance between the bodies' edges, never below 0: overlapping bodies count as touching, so nobody is safe inside an enemy.
 Use `G.level.findPath` when the straight line is blocked. Difficulty scales hp/damage (`story` 0.7/0.6, `normal` 1/1, `hard` 1.3/1.4).
 
 ## 11. Visuals for actors (entities/rig.js, anim.js, characters.js, creatures.js)

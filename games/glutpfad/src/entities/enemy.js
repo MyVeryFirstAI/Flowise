@@ -1081,7 +1081,8 @@ export class Enemy extends Actor {
     if (this._stalled(dt, dist)) { this._reappear(t); return; }
     this.faceTarget = dist < 12;
     if (this.alertT > 0) { this.stop(); this.faceTarget = true; return; }
-    BRAINS[this.def.ai]?.(this, dt, t, dist - t.radius - this.radius);
+    // Bodies may overlap after a charge or a dodge: that is distance 0, or every attack would be out of its range.
+    BRAINS[this.def.ai]?.(this, dt, t, Math.max(0, dist - t.radius - this.radius));
   }
 
   // Whether the enemy has been unable to get anywhere near its target for a while (no way there, wedged behind a prop).

@@ -72,14 +72,16 @@ function statue(P, rng, variant, look) {
   P.circle(0, 0, 1.15, 4.4);
 }
 
-/** Thin glowing strokes that read as a carved rune, on a plane at z (local x right, y up). */
+/** Thin glowing strokes that read as a carved sign, on a plane at z (local x right, y up): a stem with twigs on one side. */
 function rune(gl, rng, x, y, z, s, color) {
   gl.color(color);
   const strokes = rng.int(3, 4);
+  let side = 0;
   gl.box(s * 0.12, s, 0.01, x, y, z);
   for (let k = 0; k < strokes; k++) {
     const y0 = y + rng.range(0.1, 0.8) * s, dir = rng.sign(), len = rng.range(0.3, 0.55) * s;
-    gl.beam([x, y0, z], [x + dir * len, y0 + rng.range(-0.3, 0.3) * s, z], s * 0.1, 0.01);
+    side ||= dir;
+    gl.beam([x, y0, z], [x + side * len, y0 + rng.range(-0.3, 0.3) * s, z], s * 0.1, 0.01);
   }
 }
 

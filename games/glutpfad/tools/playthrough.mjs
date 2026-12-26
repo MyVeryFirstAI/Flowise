@@ -111,10 +111,12 @@ async function camp() {
 }
 
 /** What must survive a reload. */
-const essence = (p) => JSON.stringify([p.classId, p.level, p.xp, p.gold, p.potions, p.skills, p.equipment, p.inventory, p.flags, p.completed, p.chapterIndex, p.checkpoint?.id]);
+// Optional scenes met since the checkpoint (flags _t:…) are open again after a reload, as intended.
+const lasting = (flags) => Object.fromEntries(Object.entries(flags).filter(([key]) => !key.startsWith('_t:')));
+const essence = (p) => JSON.stringify([p.classId, p.level, p.xp, p.gold, p.potions, p.skills, p.equipment, p.inventory, lasting(p.flags), p.completed, p.chapterIndex, p.checkpoint?.id]);
 
 try {
-  console.log(`journey of the ${classId} (${mobile ? 'touch phone 844x390' : 'desktop'}, choice ${args.choice ?? 0})`);
+  console.log(`journey of the ${classId} (${mobile ? `touch phone ${vw && vh ? `${vw}x${vh}` : '844x390'}` : 'desktop'}, choice ${args.choice ?? 0})`);
   await boot();
   await press('.gp-title__menu .gp-button:not([hidden])');
   await page.waitForSelector('.gp-select__cards');

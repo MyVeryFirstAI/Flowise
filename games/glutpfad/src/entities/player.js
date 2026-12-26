@@ -150,8 +150,10 @@ export class Player extends Actor {
     const f = this.flame;
     f.t = dur; f.bonus = bonus;
     f.trail?.stop?.();
-    const tip = this.sockets?.weaponTip ?? this.sockets?.handR;
-    f.trail = tip ? G.fx?.trail?.(tip, { color: 0xff7a2a, width: 0.5, life: 0.35 }) ?? null : null;
+    const hand = this.sockets?.handR, tip = this.sockets?.weaponTip ?? hand;
+    // the flames follow the blade from its tip most of the way down to the hand
+    const from = tip && tip !== hand && hand ? tip.worldToLocal(hand.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.7).toArray() : null;
+    f.trail = tip ? G.fx?.trail?.(tip, { color: 0xff7a2a, width: 0.5, life: 0.26, ...(from && { from, to: [0, 0, 0] }) }) ?? null : null;
   }
 
   // ───────────────────────────── frame ─────────────────────────────

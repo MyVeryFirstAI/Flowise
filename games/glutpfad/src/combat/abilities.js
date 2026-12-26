@@ -26,16 +26,29 @@ export function createAbilityRuntime() {
     t.t = delay; t.fn = fn;
   }
 
+  /** A lamp sign of thin bars – a flame within a flame over two strokes –, about 0.4 × 0.8 m, upright in the xy plane. */
+  function runeGeometry() {
+    const at = [[0, 0.42, 0.18, 0.1], [0.18, 0.1, 0, -0.14], [0, -0.14, -0.18, 0.1], [-0.18, 0.1, 0, 0.42],
+      [0, 0.22, 0.07, 0.09], [0.07, 0.09, 0, 0], [0, 0, -0.07, 0.09], [-0.07, 0.09, 0, 0.22], [-0.16, -0.24, 0.16, -0.24], [-0.09, -0.34, 0.09, -0.34]];
+    const pos = [], index = [], half = 0.022;
+    for (const [x0, y0, x1, y1] of at) {
+      const l = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / l * half, uy = (y1 - y0) / l * half, n = pos.length / 3;
+      pos.push(x0 - ux - uy, y0 - uy + ux, 0, x0 - ux + uy, y0 - uy - ux, 0, x1 + ux - uy, y1 + uy + ux, 0, x1 + ux + uy, y1 + uy - ux, 0);
+      index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+    }
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setIndex(index);
+  }
+
   function buildWall() {
     const group = new THREE.Group();
     group.name = 'runeWall';
     const glow = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide };
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x7fd0ff, opacity: 0.85, ...glow });
     const discMat = new THREE.MeshBasicMaterial({ color: 0x4aa6e8, opacity: 0.08, ...glow });
-    const stoneMat = new THREE.MeshBasicMaterial({ color: 0xb4e8ff, opacity: 0.9, ...glow });
+    const stoneMat = new THREE.MeshBasicMaterial({ color: 0x8fd6ff, opacity: 0.9, ...glow });
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 64).rotateX(-Math.PI / 2), ringMat);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(0.94, 48).rotateX(-Math.PI / 2), discMat);
-    const stones = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.7, 0.06), stoneMat, 8);
+    const stones = new THREE.InstancedMesh(runeGeometry(), stoneMat, 8);
     stones.frustumCulled = false;
     ring.renderOrder = disc.renderOrder = stones.renderOrder = 2;
     group.add(disc, ring, stones);

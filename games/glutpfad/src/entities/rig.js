@@ -30,7 +30,7 @@ const OCCLUDE_DIRS = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1]
 
 const _col = new THREE.Color();
 const _v = new THREE.Vector3();
-const _v2 = new THREE.Vector3();
+const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 const _m3 = new THREE.Matrix3();
 const _m4 = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -684,14 +684,21 @@ export class Rig {
       const gw = d.gravity * (d.upright ? smoothstep(0.15, 0.7, -_v2.y) : 1);
       let tx = d.restX + gw * Math.atan2(-_v2.z, -_v2.y) + _v.z * d.drag - _v.y * d.drag * 0.6;
       let tz = gw * Math.asin(clamp(_v2.x, -1, 1)) - _v.x * d.drag;
-      tx = clamp(tx, d.minX, d.maxX);
+      let low = d.minX, fall = 0;
+      if (d.back) {        // a cloak hangs straight down from bent shoulders as long as the hips are not in its way
+        const h = this.bones.hips.matrixWorld.elements;
+        _v3.set(h[12] - h[8] * d.back - e[12], h[13] - h[9] * d.back - e[13], h[14] - h[10] * d.back - e[14]).applyQuaternion(_qi);
+        if (_v3.y < 0) low = Math.min(low, Math.max(Math.atan2(-_v2.z, -_v2.y), Math.atan2(-_v3.z, -_v3.y)));
+        if (c.objs.length > 2) fall = clamp(tx - low, -0.6, 0);         // below the hips it falls straight again
+      }
+      tx = clamp(tx, low, d.maxX);
       tz = clamp(tz, -d.maxZ, d.maxZ);
       const n = c.objs.length;
       const gust = 1 + Math.min(sp, 6) * 0.25;
       for (let i = 0; i < n; i++) {
         const share = d.share ? d.share[i] : (i === 0 ? (n === 1 ? 1 : 0.55) : 0.45 / (n - 1));
         const sw = d.sway * this.windScale * gust * (0.4 + i * 0.5);
-        const gx = tx * share + Math.sin(t * d.swayFreq - i * 0.9 + c.phase) * sw;
+        const gx = tx * share + (i === c.objs.length - 1 ? fall : 0) + Math.sin(t * d.swayFreq - i * 0.9 + c.phase) * sw;
         const gz = tz * share + Math.sin(t * d.swayFreq * 0.73 - i * 0.7 + c.phase * 1.7) * sw * 0.6;
         const k = d.stiff * (1 - 0.18 * i);
         c.vx[i] += (k * (gx - c.ax[i]) - d.damp * c.vx[i]) * dt;
@@ -699,7 +706,7 @@ export class Rig {
         c.ax[i] += c.vx[i] * dt;
         c.az[i] += c.vz[i] * dt;
         if (i === 0) {
-          if (c.ax[i] < d.minX) { c.ax[i] = d.minX; if (c.vx[i] < 0) c.vx[i] = 0; }
+          if (c.ax[i] < low) { c.ax[i] = low; if (c.vx[i] < 0) c.vx[i] = 0; }
           if (c.ax[i] > d.maxX) { c.ax[i] = d.maxX; if (c.vx[i] > 0) c.vx[i] = 0; }
         }
         c.objs[i].rotation.set(c.ax[i], 0, c.az[i]);
@@ -1692,7 +1699,7 @@ OUTFIT.cloak = (k, o) => {
   const pts = [];
   for (let i = 0; i < nb; i++) pts.push([0, topY - 0.03 - (i / nb) * total * 0.92, backZ - 0.012 * i]);
   const sides = o.sides ?? [1, 1], out = o.out ?? 0;
-  const names = k.chain(o.id ?? 'cape', 'chest', pts, { stiff: 46, damp: 6.5, drag: 0.115, sway: (o.sway ?? 1) * 0.035, restX: 0.035, minX: -0.02, maxX: 1.5, maxZ: 0.5 });
+  const names = k.chain(o.id ?? 'cape', 'chest', pts, { stiff: 46, damp: 6.5, drag: 0.115, sway: (o.sway ?? 1) * 0.035, restX: 0.035, minX: -0.02, maxX: 1.5, maxZ: 0.5, back: D.pelvisZ + 0.07 * D.u });
   const piv = pts.map((p) => topY - 0.03 - p[1]);
   const rings = [];
   for (let i = 0; i <= rowsN; i++) {

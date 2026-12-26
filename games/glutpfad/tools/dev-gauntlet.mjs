@@ -3,7 +3,7 @@
 //   node tools/dev-gauntlet.mjs [--boss vhar,varga] [--class elf,dwarf] [--difficulty normal|story|hard] [--runs 1] [--seed 1]
 //                               [--only rules,boss,mob] [--type wicht,schrat] [--workers 4] [--json]
 // rules: every attack is announced long enough; walled-in enemies and a walled-in or left-behind Milo find their way back;
-// nothing hangs in the air or stays on the ground after its death.
+// nothing hangs in the air or stays on the ground after its death; a hero who overlaps an enemy is attacked as well.
 // Asserted per boss fight: every phase entered, its reinforcements called, its special mechanic seen, the boss dies and
 // the hero survives (the last one not on 'hard'). Exit code 1 when an assertion fails or the game reports an error.
 import os from 'node:os';
@@ -175,6 +175,17 @@ async function rules() {
   const light = G.game.spawnEnemy('irrlicht', hero.pos.x + 5, hero.pos.z, { aggro: 'hunt' });
   for (t = 0; t < 15 && light.alive; t += 0.1) await wait(0.1);
   if (light.alive) bad.push('a will-o-wisp never bursts'); else if (light.group.visible && light.group.parent) bad.push('a burst will-o-wisp leaves a body');
+
+  // Standing right inside an enemy is no safe place.
+  for (const id of new Set([...Object.keys(ENEMY_TYPES), ...Object.keys(BOSSES)])) {
+    api.killAll();
+    await wait(0.5);
+    api.teleport(x, z);
+    const e = BOSSES[id] ? G.game.spawnBoss(id, x + 0.3, z) : G.game.spawnEnemy(id, x + 0.3, z, { aggro: 'hunt' });
+    for (t = 0; t < 12 && e.alive && !e.act; t += STEP) { hero.pos.x = e.pos.x + 0.3; hero.pos.z = e.pos.z; await api.step(STEP, 1); }
+    if (e.alive && !e.act) bad.push(`${id} never attacks a hero who stands inside it`);
+  }
+  api.killAll();
   return bad;
 }
 

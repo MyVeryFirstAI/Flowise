@@ -25,6 +25,7 @@ const GLUT_RADIUS = 12, GLUT_HEAL = 0.35, GLUT_SLOWMO = 0.3, GLUT_SLOWMO_TIME = 
 const EMBER_PER_KILL = 5, EMBER_PER_ELITE = 10, EMBER_PER_BOSS = 30, EMBER_DAMAGE = 9, EMBER_BOSS_DAMAGE = 60;
 const LIGHT_COLOR = 0xffb060, LIGHT_INTENSITY = 20, LIGHT_RANGE = 18, LIGHT_DECAY = 1.05;
 const DARK_BOOST = 1.9;             // the lantern carries further where little else shines
+const SCENE_LIGHT = 0.5;             // calmer lantern while people talk: the camera is close and faces must not burn out
 const BARK_GAP = 12;                 // s between two lines; only answers and warnings may cut in
 const GRAZE = 0.35;                  // share of the damage Milo takes from blows that were meant for somebody else
 const TASK_CLIPS = { ignite: 'interact', unlock: 'interact', read: 'talk', pray: 'revive', repair: 'interact' };
@@ -223,7 +224,7 @@ export class Halfling extends Actor {
     this._scanT = 0; this._clock = 0; this._hurtT = 99; this._hitT = 0; this._regenT = 0; this._actT = 0;
     this._idleT = 30 + Math.random() * 20; this._calmT = 0;
     this._pebbleT = 6; this._throw = { t: 0, target: null };
-    this._slow = 0; this._failed = false; this._clip = null; this._lightK = 1; this._emberInt = 0; this._darkK = inTheDark() ? DARK_BOOST : 1;
+    this._slow = 0; this._failed = false; this._clip = null; this._lightK = 1; this._sceneK = 0; this._emberInt = 0; this._darkK = inTheDark() ? DARK_BOOST : 1;
     this._barkAt = {}; this._barkLast = {}; this._barkFree = 0; this._seen = new Set();
     this._prev = this.pos.clone();
     this._onPebbleHit = (t) => t.distract?.(this, 1.3);
@@ -880,7 +881,9 @@ export class Halfling extends Actor {
     const full = e01 >= 1 ? 0.25 + 0.2 * Math.sin(t * 6) : 0;
     const k = this._lightK;
     this._darkK = damp(this._darkK, inTheDark() ? DARK_BOOST : 1, 1, dt);
-    this.light.intensity = LIGHT_INTENSITY * this._darkK * (1 + 0.7 * e01 + full) * k * flick;
+    this._sceneK = damp(this._sceneK, G.state === 'cutscene' || G.state === 'dialogue' ? 1 : 0, 6, dt);
+    const calm = 1 - this._sceneK, boost = this._darkK * (1 + 0.7 * e01 + full);
+    this.light.intensity = LIGHT_INTENSITY * (boost * calm + SCENE_LIGHT * this._darkK * this._sceneK) * k * flick;
     this.light.distance = (LIGHT_RANGE + 6 * e01) * (0.55 + 0.45 * k);
     this.visual?.setGlow?.((0.9 + 1.3 * e01 + full * 2) * k * flick);
   }

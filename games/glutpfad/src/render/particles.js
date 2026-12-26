@@ -215,9 +215,10 @@ const P_POS = 0, P_VEL = 3, P_LIFE = 6, P_MAX = 7, P_S0 = 8, P_S1 = 9, P_ROT = 1
   P_FADEIN = 30;
 
 const SNOW_MARK_LIGHT = 0.42, _hsl = { h: 0, s: 0, l: 0 };
-const PATCH_POOL = 14, PATCH_N = 17;        // telegraph / ring decals: 17×17 vertex grid each
+const PATCH_POOL = 14, PATCH_N = 17;        // telegraph / ring decals: 17×17 vertex grid each …
+const WIDE_POOL = 4, WIDE_N = 41, WIDE_FROM = 9;      // … and a finer grid for wide ones (half size in m), or the ground pokes through
 const BEAM_POOL = 8, BEAM_SEGMENTS = 16;
-const TRAIL_POOL = 8, TRAIL_SAMPLES = 22;
+const TRAIL_POOL = 8, TRAIL_SAMPLES = 22, TRAIL_ROWS = 48;      // samples are rounded off to that many rows of the ribbon
 const TELEGRAPH_FLASH = 0.2, TELEGRAPH_FADE = 0.12;
 const SHAPE_ID = { circle: 0, cone: 1, line: 2, ring: 3 };
 const MAX_BURST_DIST = 75;
@@ -313,7 +314,8 @@ void main() {
   float filled = smoothstep(0.0, px * 1.5 + 0.03, fill);
   float front = filled * (1.0 - smoothstep(0.0, 0.3, fill));
   float line = inside * smoothstep(0.08, 0.11, edge) * (1.0 - smoothstep(0.17, 0.2 + px, edge));      // dark inner line: readable on snow
-  float a = inside * (0.4 + 0.26 * filled + 0.22 * front) + rim * 0.6 + line * 0.3;
+  float wide = uShape < 0.5 ? smoothstep(10.0, 24.0, uDim.x) * 0.6 : 0.0;                    // a whole arena stays see-through
+  float a = inside * (0.4 + 0.26 * filled + 0.22 * front) * (1.0 - wide) + rim * 0.6 + line * 0.3;
   vec3 col = uColor * (0.6 + front * 1.2 + rim * 1.1) * (1.0 - 0.75 * line * (1.0 - rim));
   // the strike flash keeps the telegraph's hue and stays translucent (a solid white slab hides the fight)
   col = mix(col, uColor * 1.5 + vec3(1.0, 0.9, 0.75) * 0.55, uFlash * 0.7);
@@ -644,19 +646,23 @@ export function createFx() {
   }
 
   // ---- telegraph / ring patches -----------------------------------------------------------
-  const patchIndex = [];
-  for (let j = 0; j < PATCH_N - 1; j++) {
-    for (let i = 0; i < PATCH_N - 1; i++) {
-      const a = j * PATCH_N + i, b = a + 1, c = a + PATCH_N, d = c + 1;
-      patchIndex.push(a, c, b, b, c, d);
+  const patchIndex = (size) => {
+    const index = [];
+    for (let j = 0; j < size - 1; j++) {
+      for (let i = 0; i < size - 1; i++) {
+        const a = j * size + i, b = a + 1, c = a + size, d = c + 1;
+        index.push(a, c, b, b, c, d);
+      }
     }
-  }
+    return index;
+  };
   const patches = [];
-  for (let n = 0; n < PATCH_POOL; n++) {
+  for (let n = 0; n < PATCH_POOL + WIDE_POOL; n++) {
+    const size = n < PATCH_POOL ? PATCH_N : WIDE_N;
     const geo = new THREE.BufferGeometry();
-    const pos = new THREE.BufferAttribute(new Float32Array(PATCH_N * PATCH_N * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    const local = new THREE.BufferAttribute(new Float32Array(PATCH_N * PATCH_N * 2), 2).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', pos); geo.setAttribute('aLocal', local); geo.setIndex(patchIndex);
+    const pos = new THREE.BufferAttribute(new Float32Array(size * size * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    const local = new THREE.BufferAttribute(new Float32Array(size * size * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', pos); geo.setAttribute('aLocal', local); geo.setIndex(patchIndex(size));
     geo.boundingSphere = new THREE.Sphere();
     const uniforms = { uShape: { value: 0 }, uProgress: { value: 0 }, uFlash: { value: 0 }, uOpacity: { value: 0 },
       uDim: { value: new THREE.Vector4() }, uColor: { value: new THREE.Color() }, uFogColor: fogColor, uFogDensity: fogDensity };
@@ -667,7 +673,7 @@ export function createFx() {
     mesh.visible = false;
     mesh.renderOrder = 5;
     root.add(mesh);
-    patches.push({ mesh, geo, pos, local, uniforms, active: false, ring: false, t: 0, dur: 1, ticket: 0, cancelAt: -1 });
+    patches.push({ size, mesh, geo, pos, local, uniforms, active: false, ring: false, t: 0, dur: 1, ticket: 0, cancelAt: -1 });
   }
 
   /**
@@ -676,12 +682,12 @@ export function createFx() {
    */
   function placePatch(p, cx, cz, yaw, hx, hz, originZ, baseY, hug) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;
-    const posA = p.pos.array, locA = p.local.array;
+    const posA = p.pos.array, locA = p.local.array, size = p.size;
     let i = 0, minY = Infinity, maxY = -Infinity;
-    for (let j = 0; j < PATCH_N; j++) {
-      const lz = (j / (PATCH_N - 1) * 2 - 1) * hz;
-      for (let k = 0; k < PATCH_N; k++, i++) {
-        const lx = (k / (PATCH_N - 1) * 2 - 1) * hx;
+    for (let j = 0; j < size; j++) {
+      const lz = (j / (size - 1) * 2 - 1) * hz;
+      for (let k = 0; k < size; k++, i++) {
+        const lx = (k / (size - 1) * 2 - 1) * hx;
         const wx = cx + rx * lx + fx * lz, wz = cz + rz * lx + fz * lz;
         const y = (hug ? coverAt(wx, wz, baseY) : baseY) + 0.09;
         posA[i * 3] = wx; posA[i * 3 + 1] = y; posA[i * 3 + 2] = wz;
@@ -695,9 +701,12 @@ export function createFx() {
     p.geo.boundingSphere.radius = Math.hypot(hx, hz, (maxY - minY) / 2) + 0.5;
   }
 
-  function acquirePatch() {
-    let best = patches[0], bestScore = -1;
+  /** @param {number} reach half size of the decal in metres */
+  function acquirePatch(reach) {
+    const size = reach > WIDE_FROM ? WIDE_N : PATCH_N;
+    let best = null, bestScore = -1;
     for (const p of patches) {
+      if (p.size !== size) continue;
       if (!p.active) { best = p; break; }
       const score = p.t / p.dur + (p.ring ? 1 : 0);       // steal the most finished one, rings first
       if (score > bestScore) { bestScore = score; best = p; }
@@ -770,14 +779,14 @@ export function createFx() {
 
   // ---- trails -----------------------------------------------------------------------------
   const trailIndex = [];
-  for (let i = 0; i < TRAIL_SAMPLES - 1; i++) { const a = i * 2; trailIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  for (let i = 0; i < TRAIL_ROWS - 1; i++) { const a = i * 2; trailIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   const trails = [];
   for (let n = 0; n < TRAIL_POOL; n++) {
     const geo = new THREE.BufferGeometry();
-    const pos = new THREE.BufferAttribute(new Float32Array(TRAIL_SAMPLES * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    const alpha = new THREE.BufferAttribute(new Float32Array(TRAIL_SAMPLES * 2), 1).setUsage(THREE.DynamicDrawUsage);
-    const side = new Float32Array(TRAIL_SAMPLES * 2);
-    for (let i = 0; i < TRAIL_SAMPLES; i++) side[i * 2 + 1] = 1;
+    const pos = new THREE.BufferAttribute(new Float32Array(TRAIL_ROWS * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    const alpha = new THREE.BufferAttribute(new Float32Array(TRAIL_ROWS * 2), 1).setUsage(THREE.DynamicDrawUsage);
+    const side = new Float32Array(TRAIL_ROWS * 2);
+    for (let i = 0; i < TRAIL_ROWS; i++) side[i * 2 + 1] = 1;
     geo.setAttribute('position', pos); geo.setAttribute('aAlpha', alpha);
     geo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
     geo.setIndex(trailIndex);
@@ -868,13 +877,15 @@ export function createFx() {
         continue;
       }
       const posA = tr.pos.array, alA = tr.alpha.array;
-      const lastValid = Math.max(0, tr.count - 1);
-      for (let i = 0; i < TRAIL_SAMPLES; i++) {
-        const src = Math.min(i, lastValid) * 7, o = i * 6;
-        posA[o] = s[src]; posA[o + 1] = s[src + 1]; posA[o + 2] = s[src + 2];
-        posA[o + 3] = s[src + 3]; posA[o + 4] = s[src + 4]; posA[o + 5] = s[src + 5];
-        const al = i < tr.count ? clamp01(1 - s[src + 6] / tr.life) : 0;
-        alA[i * 2] = al; alA[i * 2 + 1] = al;
+      const last = Math.max(0, tr.count - 1);
+      for (let row = 0; row < TRAIL_ROWS; row++) {           // a smooth curve through the samples: a swing has few of them
+        const u = row / (TRAIL_ROWS - 1) * last, i1 = Math.min(Math.floor(u), last), f = u - i1;
+        const i2 = Math.min(i1 + 1, last) * 7, i0 = Math.max(i1 - 1, 0) * 7, i3 = Math.min(i1 + 2, last) * 7, m1 = i1 * 7;
+        const f2 = f * f, f3 = f2 * f;
+        const w0 = 0.5 * (2 * f2 - f3 - f), w1 = 0.5 * (3 * f3 - 5 * f2 + 2), w2 = 0.5 * (4 * f2 - 3 * f3 + f), w3 = 0.5 * (f3 - f2);
+        for (let k = 0; k < 6; k++) posA[row * 6 + k] = s[i0 + k] * w0 + s[m1 + k] * w1 + s[i2 + k] * w2 + s[i3 + k] * w3;
+        const al = tr.count ? clamp01(1 - (s[m1 + 6] + (s[i2 + 6] - s[m1 + 6]) * f) / tr.life) : 0;
+        alA[row * 2] = al; alA[row * 2 + 1] = al;
       }
       tr.pos.needsUpdate = true; tr.alpha.needsUpdate = true;
     }
@@ -948,7 +959,7 @@ export function createFx() {
      * @returns {{cancel(): void}}
      */
     telegraph({ x, z, r = 2, dur = 1, shape = 'circle', yaw = 0, arc = Math.PI / 2, width = 1.5, length, color = 0xff5a2a }) {
-      const p = acquirePatch();
+      const p = acquirePatch(shape === 'circle' ? r : shape === 'cone' ? r * (arc >= Math.PI ? 1 : 0.53) : (length ?? r) * 0.5);
       p.ring = false; p.dur = Math.max(0.05, dur);
       const u = p.uniforms;
       u.uShape.value = SHAPE_ID[shape] ?? 0;
@@ -987,7 +998,7 @@ export function createFx() {
      */
     ring(pos, { r0 = 0.2, r1 = 3, dur = 0.5, color = 0xffe0a0 } = {}) {
       const c = readPos(pos, _v4);
-      const p = acquirePatch();
+      const p = acquirePatch(r1);
       p.ring = true; p.dur = Math.max(0.05, dur);
       const u = p.uniforms;
       u.uShape.value = SHAPE_ID.ring;

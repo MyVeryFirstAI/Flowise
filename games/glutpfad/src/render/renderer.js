@@ -36,7 +36,7 @@ const UNTIMED_STATES = { paused: true, menu: true, chapterEnd: true };
  */
 function softenPointLights() {
   const hard = 'max( pow( lightDistance, decayExponent ), 0.01 )', chunk = THREE.ShaderChunk;
-  chunk.lights_pars_begin = chunk.lights_pars_begin.replace(hard, '( pow( lightDistance, decayExponent ) + 2.0 )');
+  chunk.lights_pars_begin = chunk.lights_pars_begin.replace(hard, '( pow( lightDistance, decayExponent ) + 2.0 + 4.0 * exp( - lightDistance * lightDistance * 0.12 ) )');
 }
 
 /**

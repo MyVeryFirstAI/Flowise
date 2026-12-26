@@ -58,7 +58,7 @@ src/render/           Renderer, Nachbearbeitung, Himmel, Wetter, Partikel, Mater
 src/world/            Gelände, Kollision, Wegfindung, Wasser, Requisiten und Bauwerke
 src/entities/         Figuren-Rig und Animation, Spielfigur, Milo, Gegner, Bosse, NPCs, Geschosse
 src/combat/           Kampfregeln, Klassen, Fähigkeiten, Gegenstände, Stufenaufstieg
-src/story/            Skript-Regisseur, Beat-Typen, Kapiteldaten (chapters/)
+src/story/            Skript-Regisseur, Beat-Typen, Gesprächskamera (converse.js), Kapiteldaten (chapters/)
 src/ui/               HUD, Menüs, Dialoge, Markierungen, Touch-Steuerung
 src/audio/            prozedurale Musik und Klänge (WebAudio)
 src/debug/            Testschnittstelle window.__glut und Autopilot (nur mit ?debug=1)
@@ -93,8 +93,8 @@ Gesamtprüfung sind die ersten vier Befehle.
 | Befehl | Zweck |
 |---|---|
 | `node tools/validate.mjs` | prüft die Kapiteldaten und schätzt die Spielzeit |
-| `node tools/matrix.mjs --set full` | der Autopilot spielt alle Kapitel mit allen Klassen, dazu schwer, leicht, Entscheidungen, Vorgeschichten und jeden Rastpunkt (rund 100 Läufe in 3 Minuten; `--chapters`, `--classes`, `--seeds`, `--secrets`) |
-| `node tools/playthrough.mjs --class elf` | eine ganze Reise über die echte Oberfläche per Touch: Titel, zehn Kapitel, Nachtlager mit Talenten, Händler und Ausrüstung, Neuladen mittendrin, Abspann (`--choice`, `--secrets all`, `--reload ch08`) |
+| `node tools/matrix.mjs --set full` | der Autopilot spielt alle Kapitel mit allen Klassen, dazu schwer, leicht, Entscheidungen, Vorgeschichten und jeden Rastpunkt (rund 100 Läufe in 4 Minuten; `--chapters`, `--classes`, `--seeds`, `--secrets`) |
+| `node tools/playthrough.mjs --class elf` | eine ganze Reise über die echte Oberfläche per Touch: Titel, zehn Kapitel, Nachtlager mit Talenten, Händler und Ausrüstung, Neuladen mittendrin, Abspann (`--choice`, `--secrets all`, `--reload ch08`; `--viewport 390x844` spielt auf einem hochkant gehaltenen Telefon). Prüft auch, dass nur `index.html`, `styles.css`, `vendor/` und `src/` geladen werden |
 | `node tools/smoke.mjs` | startet bis zum Titel, spielt jede Klasse 20 s im Übungsplatz, scheitert bei jedem Konsolenfehler |
 | `node tools/autoplay.mjs --chapter sandbox --class human` | der Autopilot spielt ein Kapitel durch; gibt die Zeitleiste der Beats, Tode und Hänger aus (`--god`, `--force`, `--shots`, `--verbose`, `--choice N`, `--secrets`, `--seed N`, `--fps N`, `--flags vargaSpared`, `--checkpoint id`, `--json`) |
 | `node tools/shot.mjs --chapter sandbox --class elf --poi arena --out dev/out/x.png` | Bildschirmfoto an einem Ort (`--mobile`, `--top`, `--yaw`, `--nohud`, `--chapter title`), mit `--enemies wicht:3,schrat:1` oder `--boss varga` mitten im Kampf |
@@ -105,7 +105,7 @@ Gesamtprüfung sind die ersten vier Befehle.
 | `node tools/dev-adaptive.mjs` | automatische Qualität auf simulierten Geräten (ohne Browser) |
 | `node tools/dev-warmup.mjs --chapters 1,6` | zählt Shader, die erst während des Spielens entstehen (Soll: keine) |
 | `node tools/preload.mjs` | schreibt die Vorladeliste in `index.html` neu; nötig, wenn Dateien dazukommen oder wegfallen (`--check` prüft nur) |
-| `node tools/dev-gauntlet.mjs` | jeder Boss und jeder Gegnertyp gegen jede Klasse: Balance-Tabelle und Regelprüfungen |
+| `node tools/dev-gauntlet.mjs` | jeder Boss und jeder Gegnertyp gegen jede Klasse: Balance-Tabelle und Regelprüfungen (faire Vorwarnzeiten, eingemauerte Gegner, Angriffe auch bei Körperkontakt; `--only rules`, `--boss`, `--seed`) |
 | `node tools/dev-core-camera.mjs` | Kamera an Wänden, in engen Gassen und in allen Boss-Arenen |
 | `node tools/dev-walk.mjs` | läuft zufällige Wege in jedem Kapitel ab und meldet Stellen, an denen man hängen bleibt |
 | `node tools/dev-core-saves.mjs` | alte und beschädigte Spielstände |
@@ -132,3 +132,4 @@ brauchen einen laufenden Server; wie sie aufgerufen werden, steht im Kopf jeder 
 - Musik und Klänge wurden nur auf Pegel und Fehler gemessen, nicht angehört.
 - Die Gamepad-Unterstützung ist geschrieben, aber nie ausprobiert. Der Cloud-Spielstand lief nur gegen eine nachgebaute
   Schnittstelle.
+- Auch die eingebettete Ansicht in der mobilen App und das Spiel in einem echten Artifact-Rahmen wurden nicht ausprobiert.
