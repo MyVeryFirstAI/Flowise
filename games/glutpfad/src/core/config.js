@@ -43,7 +43,7 @@ const CHAPTER_LIMIT = 40, LEVEL_LIMIT = 20, SKILL_RANK_LIMIT = 9;
 /** @returns {object} factory-fresh settings (contract §4) */
 export function defaultSettings() {
   return { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true,
-    seenControls: false };
+    seenControls: false, seenTurnNote: false };
 }
 
 /** @returns {object} factory-fresh profile (contract §4); `classId` stays null until a game was started */
@@ -96,7 +96,7 @@ export function sanitizeSettings(raw) {
     camSens: Math.min(3, Math.max(0.2, num(raw.camSens, d.camSens))),
     invertY: !!raw.invertY, lefty: !!raw.lefty,
     damageNumbers: raw.damageNumbers !== false, vibration: raw.vibration !== false,
-    seenControls: raw.seenControls === true,
+    seenControls: raw.seenControls === true, seenTurnNote: raw.seenTurnNote === true,
   };
 }
 

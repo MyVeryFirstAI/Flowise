@@ -209,6 +209,9 @@ export function syncFog(scene, state) {
   scene.fog.density = state.fogDensity;
 }
 
+/** Strength of the sunlight standing in the haze (fog of lit materials, see renderer.js, and the lowest band of the dome). */
+export const FOG_GLOW = 0.085;
+
 const relay = { busy: false, weather: undefined, intensity: 1 };
 /**
  * Forward an applyEnv call to the other environment consumers so that calling either G.renderer.applyEnv or
@@ -251,7 +254,7 @@ void main() {
 const SKY_FRAG = /* glsl */`
 precision highp float;
 varying vec3 vDir;
-uniform vec3 uTop, uHorizon, uFog, uSunDir, uSunColor, uCloudColor, uRidgeColor;
+uniform vec3 uTop, uHorizon, uFog, uFogGlow, uSunDir, uSunColor, uCloudColor, uRidgeColor;
 uniform float uSunDisc, uSunGlow, uMoon, uStars, uClouds, uHorizonFocus, uFogBand, uTime, uFlash, uEclipse, uRidges;
 uniform vec2 uWind;
 uniform sampler2D uNoise;
@@ -285,6 +288,7 @@ void main() {
   float h = d.y;
   float hc = clamp(h, 0.0, 1.0);
   float sunAmt = max(dot(d, uSunDir), 0.0);
+  vec3 haze = uFog + uFogGlow * (sunAmt * sunAmt * sunAmt);
 
   // gradient: the horizon colour is concentrated around the sun's azimuth when uHorizonFocus > 0
   float az = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSunDir.xz + vec2(1e-5)));
@@ -303,8 +307,13 @@ void main() {
     float n = n1.r * 0.68 + n2.g * 0.32;
     float th = mix(0.78, 0.16, uClouds);
     cover = smoothstep(th - 0.1, th + 0.24, n) * smoothstep(-0.02, 0.07, h);
-    float body = 0.55 + 0.9 * n2.r * n1.g;
+    // thickness toward the light: the side facing sun or moon is bright, the far side and the belly stay dark
+    vec2 toSun = normalize(uSunDir.xz - d.xz * 0.6 + vec2(1e-4)) * 0.035;
+    float lee = texture2D(uNoise, cuv * 0.085 + uWind + toSun).r * 0.68 + n2.g * 0.32;
+    float lit = clamp(0.5 + (n - lee) * 3.4, 0.0, 1.0);
+    float body = (0.5 + 0.8 * n2.r * n1.g) * (0.62 + 0.76 * lit);
     vec3 cc = uCloudColor * body;
+    cc += uSunColor * uSunGlow * lit * lit * (0.05 + 0.1 * inv2) * (1.0 - 0.5 * cover);
     cc += hor * inv2 * inv2 * 0.5;                                          // horizon light under the deck
     cc += uSunColor * uSunGlow * (pow(sunAmt, 10.0) * 0.55 + pow(sunAmt, 2.0) * 0.06) * (1.25 - cover);   // lit rims
     cc += vec3(0.55, 0.65, 0.9) * uFlash * (0.3 + n * 1.4);
@@ -343,15 +352,15 @@ void main() {
   }
 
   // lowest band melts into the fog colour so distant terrain has no visible edge
-  col = mix(col, uFog, 1.0 - smoothstep(-0.015, uFogBand, h));
+  col = mix(col, haze, 1.0 - smoothstep(-0.015, uFogBand, h));
 
   // two chains of distant mountains: darker crests that sink into the haze at their feet
   if (uRidges > 0.01 && h < 0.34) {
     float u = atan(d.x, d.z) * 0.15915494 + 0.5;
     float far = (ridgeLine(u, 0.13, 2.0) * 0.3 - 0.02) * uRidges, near = (ridgeLine(u, 0.71, 3.0) * 0.24 - 0.045) * uRidges;
     vec3 farCol = mix(col, uRidgeColor, 0.5);
-    col = mix(col, mix(uFog, farCol, smoothstep(-0.02, max(far, 0.01), h)), smoothstep(0.003, -0.003, h - far));
-    col = mix(col, mix(uFog, uRidgeColor, smoothstep(-0.06, max(near, 0.01), h) * 0.85), smoothstep(0.003, -0.003, h - near));
+    col = mix(col, mix(haze, farCol, smoothstep(-0.02, max(far, 0.01), h)), smoothstep(0.003, -0.003, h - far));
+    col = mix(col, mix(haze, uRidgeColor, smoothstep(-0.06, max(near, 0.01), h) * 0.85), smoothstep(0.003, -0.003, h - near));
   }
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -395,7 +404,7 @@ export function createSky() {
   root.name = 'sky';
 
   const uniforms = {
-    uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uFog: { value: new THREE.Color() },
+    uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uFogGlow: { value: new THREE.Color() },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color() }, uCloudColor: { value: new THREE.Color() },
     uSunDisc: { value: 1 }, uSunGlow: { value: 1 }, uMoon: { value: 0 }, uStars: { value: 0 }, uClouds: { value: 0 },
     uHorizonFocus: { value: 0 }, uFogBand: { value: 0.08 }, uTime: { value: 0 }, uFlash: { value: 0 },
@@ -456,6 +465,7 @@ export function createSky() {
     uniforms.uMoon.value = s.moon; uniforms.uStars.value = s.stars; uniforms.uClouds.value = s.clouds;
     uniforms.uHorizonFocus.value = s.horizonFocus;
     uniforms.uEclipse.value = s.eclipse; uniforms.uRidges.value = s.ridges; uniforms.uRidgeColor.value.copy(s.ridgeColor);
+    uniforms.uFogGlow.value.copy(s.sunColor).multiplyScalar(s.sunIntensity * FOG_GLOW);
     sun.color.copy(s.sunColor);
     sun.intensity = s.sunIntensity * LIGHT_UNIT;
     const wantShadow = s.sunIntensity > 0.04 || blend.to.sunIntensity > 0.04;

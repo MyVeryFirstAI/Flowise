@@ -2,14 +2,18 @@
 // parametric humanoid builder (body, face, hair, outfit). One SkinnedMesh (= one draw call) per character.
 import * as THREE from '../three.js';
 import { uSight, SIGHT_PARS, sightBody } from '../render/sight.js';
+import { getNoiseTexture } from '../render/materials.js';
 import { clamp, clamp01, lerp, smoothstep, TAU } from '../core/util.js';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Surface presets: [roughness, metalness, emissive strength] stored per vertex (attribute `surf`).
 // Metalness is kept moderate on purpose: the game renders without an environment map, so pure metals would go black.
+// Negative emission marks a kind of surface for the shader (see RIG_SURFACE): SKIN and HAIR; everything else is cloth-like.
 // ---------------------------------------------------------------------------------------------------------------------
+const SHADOW_MIN = 0.2;     // parts smaller than this (metres, diagonal) cast no shadow
+const SKIN = -1, HAIR = -2;
 export const SURF = {
-  cloth: [0.94, 0, 0], wool: [1, 0, 0], skin: [0.7, 0, 0], leather: [0.62, 0, 0], hair: [0.56, 0, 0], fur: [1, 0, 0],
+  cloth: [0.94, 0, 0], wool: [1, 0, 0], skin: [0.62, 0, SKIN], leather: [0.62, 0, 0], hair: [0.6, 0, HAIR], fur: [1, 0, HAIR],
   metal: [0.42, 0.38, 0], steel: [0.3, 0.5, 0], gold: [0.36, 0.45, 0], mail: [0.55, 0.28, 0], wood: [0.82, 0, 0],
   bone: [0.6, 0, 0], eye: [0.22, 0, 0], glow: [0.5, 0, 1.15], eyeglow: [0.3, 0, 1.7], glass: [0.12, 0, 1.5], gem: [0.18, 0.2, 0.7],
   stone: [0.9, 0, 0], ice: [0.2, 0.1, 0.25],
@@ -19,6 +23,10 @@ const AXES = {
   xz: [[1, 0, 0], [0, 0, 1]], xy: [[1, 0, 0], [0, 1, 0]], zy: [[0, 0, 1], [0, 1, 0]], zx: [[0, 0, 1], [1, 0, 0]],
   yz: [[0, 1, 0], [0, 0, 1]], yx: [[0, 1, 0], [1, 0, 0]], x: [[1, 0, 0], null], y: [[0, 1, 0], null], z: [[0, 0, 1], null],
 };
+
+/** Directions sampled around a vertex normal by Sculpt._occlude (corners and faces of a cube, normalised). */
+const OCCLUDE_DIRS = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1]].map((d) => d.map((v) => v / Math.sqrt(3)))
+  .concat([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]);
 
 const _col = new THREE.Color();
 const _v = new THREE.Vector3();
@@ -52,6 +60,7 @@ const sgnPow = (v, e) => (v < 0 ? -Math.pow(-v, e) : Math.pow(v, e));
 export class Sculpt {
   constructor() {
     this.p = []; this.n = []; this.c = []; this.s = []; this.bi = []; this.bw = []; this.idx = [];
+    this.parts = [];                 // where each part begins in idx
     this.boneNames = [];
     this._boneIdx = new Map();
     this._bone = 'root';
@@ -188,6 +197,7 @@ export class Sculpt {
 
     const n = rings.length;
     const v0 = this.count, i0 = this.idx.length;
+    this.parts.push(i0);
     let hand = 1;
     for (let i = 0; i < n; i++) {
       const ring = rings[i];
@@ -269,9 +279,23 @@ export class Sculpt {
     return [v0, this.count - v0];
   }
 
+  /** Move the vertices from `v0` on along (x, z) by fn(x, y, z) × (rx, rz) and rebuild their normals (soft relief on a tube). */
+  press(v0, fn, rx, rz) {
+    const { p, n, idx } = this;
+    for (let v = v0 * 3; v < p.length; v += 3) {
+      const o = fn(p[v], p[v + 1], p[v + 2]), l = Math.hypot(n[v], n[v + 2]) || 1;
+      p[v] += (n[v] / l) * o * rx; p[v + 2] += (n[v + 2] / l) * o * rz;
+      n[v] = n[v + 1] = n[v + 2] = 0;
+    }
+    let i0 = idx.length;
+    while (i0 > 0 && idx[i0 - 1] >= v0) i0 -= 3;
+    this._normals(v0, i0);
+  }
+
   /** Append any BufferGeometry (keeps its own normals). o: {m:Matrix4, color, mat, w, noise}. Disposes g. */
   geo(g, o = {}) {
     const pa = g.attributes.position, na = g.attributes.normal, ia = g.index;
+    this.parts.push(this.idx.length);
     const col = rgb(o.color ?? 0x888888);
     const surf = typeof o.mat === 'string' ? (SURF[o.mat] ?? SURF.cloth) : (o.mat ?? SURF.cloth);
     const noise = o.noise ?? 0.04;
@@ -327,8 +351,56 @@ export class Sculpt {
     return this.tube({ seg: 8, sq: 5, capLen: 0.35, ...o, axes, rings: [{ p: p0, rx, rz }, { p: p1, rx: rx * (o.taper ?? 1), rz: rz * (o.taper ?? 1) }] });
   }
 
+  /**
+   * Darken what lies in the lee of other parts (under chin, hair, hood, mantle, belt, arms, coat hem): every vertex looks
+   * into a coarse grid of the whole figure along its normal. Runs once per blueprint and costs nothing at draw time.
+   */
+  _occlude() {
+    const { p, n, c, s, idx } = this, cell = 0.042, grid = new Set();
+    const key = (x, y, z) => (Math.floor(x / cell) + 512) * 1048576 + (Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512;
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i] * 3, b = idx[i + 1] * 3, d = idx[i + 2] * 3;
+      if (s[a + 2] > 0) continue;                                     // lights cast no shade
+      grid.add(key((p[a] + p[b] + p[d]) / 3, (p[a + 1] + p[b + 1] + p[d + 1]) / 3, (p[a + 2] + p[b + 2] + p[d + 2]) / 3));
+      grid.add(key(p[a], p[a + 1], p[a + 2])); grid.add(key(p[b], p[b + 1], p[b + 2])); grid.add(key(p[d], p[d + 1], p[d + 2]));
+    }
+    for (let v = 0; v < p.length; v += 3) {
+      if (s[v + 2] > 0) continue;
+      let hit = 0;
+      for (let k = 0; k < OCCLUDE_DIRS.length; k++) {
+        const d = OCCLUDE_DIRS[k];
+        const nx = n[v] * 1.15 + d[0], ny = n[v + 1] * 1.15 + d[1] + 0.12, nz = n[v + 2] * 1.15 + d[2], l = Math.hypot(nx, ny, nz) || 1;
+        for (let r = 0; r < 3; r++) {
+          const t = (0.075 + r * 0.05) / l;
+          if (grid.has(key(p[v] + nx * t, p[v + 1] + ny * t, p[v + 2] + nz * t))) { hit += 1 - r * 0.25; break; }
+        }
+      }
+      const k = 1 - 0.62 * smoothstep(0.1, 0.95, hit / OCCLUDE_DIRS.length);
+      c[v] *= k; c[v + 1] *= k * 0.985; c[v + 2] *= k * 0.985;
+    }
+  }
+
   /** Build the final BufferGeometry (position, normal, color, surf, skinIndex, skinWeight). */
+  /**
+   * Order the parts so that small ones (eyes, fingers, curls, buttons) come last; the shadow pass leaves them out.
+   * @returns {number} count of indices that belong to the large parts
+   */
+  _sortParts() {
+    const { p, idx, parts } = this, large = [], small = [];
+    for (let k = 0; k < parts.length; k++) {
+      const from = parts[k], to = parts[k + 1] ?? idx.length, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (let i = from; i < to; i++) for (let q = 0; q < 3; q++) { const v = p[idx[i] * 3 + q]; if (v < lo[q]) lo[q] = v; if (v > hi[q]) hi[q] = v; }
+      const list = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) < SHADOW_MIN ? small : large;
+      for (let i = from; i < to; i++) list.push(idx[i]);
+    }
+    if (large.length + small.length !== idx.length) return idx.length;       // geometry added past the part list
+    this.idx = large.concat(small);
+    return large.length;
+  }
+
   build() {
+    this._occlude();
+    const solid = this._sortParts();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -339,6 +411,7 @@ export class Sculpt {
     g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingBox();
     g.computeBoundingSphere();
+    g.userData.solid = solid;
     return g;
   }
 }
@@ -360,33 +433,107 @@ export const HERO_FILL = 0.16;
  * skin below the head dissolve from the ground upwards into night with cold stars in it (uDusk 0 … 1, uSpan = rest heights).
  */
 export function createRigMaterial(dusk = false) {
-  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) }, uVeil: { value: 1 }, uSight };
+  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) }, uVeil: { value: 1 }, uSight, uGrain: { value: getNoiseTexture() } };
   if (dusk) Object.assign(uniforms, { uDusk: { value: 0 }, uTime: { value: 0 }, uSpan: { value: new THREE.Vector2(0, 2) } });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   mat.userData.uniforms = uniforms;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;${dusk ? '\nvarying vec3 vRest;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSurf = surf;${dusk ? '\nvRest = position;' : ''}`);
+      .replace('#include <common>', '#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;\nvarying vec3 vRest;\nvarying vec3 vRestN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvRest = position;\nvRestN = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;\nuniform float uVeil;\n${SIGHT_PARS}${dusk ? DUSK_HEAD : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nuniform sampler2D uGrain;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;\nuniform float uVeil;\n${SIGHT_PARS}${dusk ? DUSK_HEAD : ''}`)
       .replace('#include <clipping_planes_fragment>', sightBody('0.3, 1.2', 0.3, 'uVeil > 0.0'))
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vSurf.x;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${RIG_SURFACE}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * vSurf.x - gRelief * 0.12 * (1.0 - gSkin), 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vSurf.y;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RIG_RELIEF}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rimUp = 0.55 + 0.45 * (vec4(normal, 0.0) * viewMatrix).y;
         float graze = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
         float rim = pow(graze, 2.6) * rimUp;
         ${dusk ? DUSK_BODY : ''}
-        totalEmissiveRadiance += vColor.rgb * (vSurf.z * uGlow + uFill) + uRim * rim * (0.35 + vColor.rgb) + uAura * (0.05 + graze * graze) + uFlash;`);
+        float gEmit = max(vSurf.z, 0.0);
+        totalEmissiveRadiance += vColor.rgb * (gEmit * uGlow + uFill) + uAura * (0.05 + graze * graze) + uFlash;
+        ${RIG_LIGHT}`)
+      .replace('#include <opaque_fragment>', `${RIG_SHOULDER}\n#include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-5' : 'glut-rig-5');
+  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-6' : 'glut-rig-6');
   return mat;
 }
 
+/**
+ * Surface of cloth, skin and hair, read from the shared noise in rest space (so it travels with the body): folds and wear in
+ * cloth, strands in hair, warmer and cooler blotches in skin. Two texture reads. `gRelief` (−0.5 … 0.5) also feeds the normal.
+ */
+const RIG_SURFACE = /* glsl */`
+float gSkin = clamp(1.0 - abs(vSurf.z + 1.0), 0.0, 1.0), gHair = clamp(-1.0 - vSurf.z, 0.0, 1.0);
+float gPlain = step(0.0, vSurf.z) * step(vSurf.z, 0.01), gSoft = gPlain * smoothstep(0.55, 0.9, vSurf.x) * (1.0 - vSurf.y);
+vec3 gN = abs(vRestN);
+bool gSide = gN.x > gN.z;
+vec2 gUv = vec2(gSide ? vRest.z : vRest.x, vRest.y + (gSide ? vRest.x : vRest.z) * 0.35);
+vec3 gDx = dFdx(vRest), gDy = dFdy(vRest);
+vec2 gUx = vec2(gSide ? gDx.z : gDx.x, gDx.y), gUy = vec2(gSide ? gDy.z : gDy.x, gDy.y);
+vec2 gK1 = mix(vec2(2.1, 0.55), vec2(9.0, 0.9), gHair), gK2 = mix(vec2(7.0, 5.0), vec2(19.0, 1.7), gHair);
+vec3 gA = textureGrad(uGrain, gUv * gK1, gUx * gK1, gUy * gK1).rgb, gB = textureGrad(uGrain, gUv * gK2 + 0.37, gUx * gK2, gUy * gK2).rgb;
+float gRelief = mix(gA.r * 0.72 + gB.g * 0.28, gA.g * 0.55 + gB.g * 0.45, gHair) - 0.5;
+diffuseColor.rgb *= 1.0 + gRelief * (0.5 * gSoft + 0.3 * gPlain * (1.0 - gSoft) + 1.1 * gHair);
+diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.95, 0.92), gSkin * clamp(gRelief * 2.6, -1.0, 1.0));
+`;
+
+/** Bends the normal along the relief above (screen-space derivatives, no further texture read). */
+const RIG_RELIEF = /* glsl */`
+{
+  float gAmt = (0.008 * gSoft + 0.005 * gHair) * (1.0 - smoothstep(5.0, 11.0, length(vViewPosition))) * smoothstep(0.02, 0.1, abs(gN.x - gN.z));   // not along the seam of the projection
+  if (gAmt > 0.0) {
+    vec3 gSx = dFdx(vViewPosition), gSy = dFdy(vViewPosition);
+    vec3 gR1 = cross(gSy, normal), gR2 = cross(normal, gSx);
+    float gDet = dot(gSx, gR1);
+    vec3 gGrad = sign(gDet) * (clamp(dFdx(gRelief), -0.15, 0.15) * gR1 + clamp(dFdy(gRelief), -0.15, 0.15) * gR2) * gAmt;
+    normal = normalize(abs(gDet) * normal - gGrad);
+  }
+}`;
+
+/**
+ * Character light on top of the scene lights: a rim that is strongest on the side of sun or moon and takes on its colour, the
+ * warm edge light leaves in skin where it runs into shadow, and a band of shine across the hair.
+ */
+const RIG_LIGHT = /* glsl */`
+vec3 gKey = vec3(0.0), gKeyDir = vec3(0.0, 1.0, 0.0);
+#if NUM_DIR_LIGHTS > 0
+gKey = directionalLights[0].color * 0.3183; gKeyDir = directionalLights[0].direction;
+#endif
+float gNL = dot(normal, gKeyDir);
+float gSun = min(max(gKey.r, max(gKey.g, gKey.b)), 1.6);
+vec3 gRimCol = uRim + gKey * 0.18 * smoothstep(-0.25, 0.7, gNL);
+totalEmissiveRadiance += gRimCol * rim * (0.35 + vColor.rgb) * (0.75 + 0.65 * smoothstep(-0.4, 0.5, gNL));
+totalEmissiveRadiance += gSkin * vColor.rgb * vec3(0.2, 0.055, 0.03) * gSun * smoothstep(-0.45, 0.05, gNL) * smoothstep(0.5, 0.05, gNL);
+if (gHair > 0.0) {
+  vec3 gUp = viewMatrix[1].xyz, gV = normalize(vViewPosition);
+  vec3 gT = normalize(gUp - normal * dot(gUp, normal) + 1e-4);
+  float gTH = dot(gT, normalize(gV + gUp * 0.9)) + gRelief * 0.25;
+  float gBand = pow(max(1.0 - gTH * gTH, 0.0), 14.0);
+  vec3 gAir = vec3(0.12);
+  #if NUM_HEMI_LIGHTS > 0
+  gAir = hemisphereLights[0].skyColor * 0.3183;
+  #endif
+  totalEmissiveRadiance += gHair * gBand * (0.45 + 0.55 * vColor.rgb / (max(vColor.r, max(vColor.g, vColor.b)) + 0.05)) * (gAir * 0.14 + gKey * 0.05) * smoothstep(1.0, 0.7, graze);
+}
+`;
+
+/** Highlights of characters roll off early, so faces and pale cloth keep their form in full sun and beside the lantern. */
+const RIG_SHOULDER = /* glsl */`
+{
+  float gTop = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+  if (gTop > 0.5 && gEmit < 0.01) {
+    float gOver = gTop - 0.5, gTo = 0.5 + gOver / (1.0 + gOver * 0.9);
+    outgoingLight = mix(outgoingLight * (gTo / gTop), vec3(gTo), 0.2 * smoothstep(0.5, 1.5, gTop));
+  }
+}`;
+
 const DUSK_HEAD = `
-uniform float uDusk; uniform float uTime; uniform vec2 uSpan; varying vec3 vRest;
+uniform float uDusk; uniform float uTime; uniform vec2 uSpan;
 float duskHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float duskNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -416,6 +563,10 @@ const DEFAULT_CHAIN = { stiff: 70, damp: 9, drag: 0.11, sway: 0.03, swayFreq: 1.
  * @typedef {{geometry:THREE.BufferGeometry, bones:Array, boneNames:string[], joints:string[], sockets:Array, chains:Array,
  *   weapons:Array, dims:object, height:number, radius:number, refs:number, tris:number}} RigBlueprint
  */
+
+/** Small parts do not show in the shadow map: draw only the large ones there. */
+const shadowFrom = (renderer, object, camera, shadowCamera, geometry) => geometry.setDrawRange(0, geometry.userData.solid || Infinity);
+const shadowDone = (renderer, object, camera, shadowCamera, geometry) => geometry.setDrawRange(0, Infinity);
 
 /** Rig instance: bones, sockets, secondary motion, weapon bones and material effects for one character. */
 export class Rig {
@@ -464,6 +615,7 @@ export class Rig {
     this._solid = true; this._shadow = true;       // see setOpacity() and setShadow()
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = false;
+    this.mesh.onBeforeShadow = shadowFrom; this.mesh.onAfterShadow = shadowDone;
     this.skeleton = new THREE.Skeleton(palette, inverses);
     this.mesh.add(this.root);
     this.mesh.bind(this.skeleton, IDENTITY);
@@ -995,7 +1147,21 @@ function sculptLimbs(k) {
     // hand (closed fist, palm facing the body)
     const glove = (C.glove != null && (spec.hands === 'gloves' || spec.hands === 'glove' + S)) ? C.glove : null;
     const hc = glove ?? (spec.hands === 'claws' ? shade(C.skin, 0.8) : C.skin);
-    s.tube({
+    const fingers = spec.detail >= 1 && spec.hands !== 'claws', hm = glove != null ? 'leather' : 'skin';
+    if (fingers) {      // back of the hand, four fingers closed around the grip and a thumb laid across
+      s.tube({ seg, sq: 2.6, mat: hm, color: hc, cap: ['none', 'round'], capLen: 0.35, w: HD, rings: [
+        { p: [ax, wy + 0.004, 0], rx: 0.024 * hs, rz: 0.028 * hs }, { p: [ax + sd * 0.003 * hs, wy - 0.03 * hs, 0.002], rx: 0.022 * hs, rz: 0.043 * hs },
+        { p: [ax + sd * 0.008 * hs, wy - 0.066 * hs, 0.004], rx: 0.017 * hs, rz: 0.046 * hs }] });
+      for (let i = 0; i < 4; i++) {
+        const z = (0.037 - i * 0.0245) * hs, r = (0.0142 - Math.abs(i - 1.2) * 0.0012) * hs, y = wy - (0.066 - Math.abs(i - 1.3) * 0.004) * hs;
+        s.tube({ seg: 5, axes: 'zy', mat: hm, color: shade(hc, i % 2 ? 0.94 : 1.02), cap: ['round', 'round'], w: HD, rings: [
+          { p: [ax + sd * 0.014 * hs, y, z], r: r * 1.08 }, { p: [ax + sd * 0.017 * hs, y - 0.03 * hs, z], r },
+          { p: [ax - sd * 0.006 * hs, y - 0.047 * hs, z * 0.96], r: r * 0.96 }, { p: [ax - sd * 0.028 * hs, y - 0.026 * hs, z * 0.94], r: r * 0.85 }] });
+      }
+      s.tube({ seg: 5, axes: 'xz', mat: hm, color: shade(hc, 0.97), cap: ['round', 'round'], w: HD, rings: [
+        { p: [ax - sd * 0.004 * hs, wy - 0.022 * hs, 0.036 * hs], r: 0.016 * hs }, { p: [ax - sd * 0.02 * hs, wy - 0.05 * hs, 0.05 * hs], r: 0.0145 * hs },
+        { p: [ax - sd * 0.034 * hs, wy - 0.074 * hs, 0.036 * hs], r: 0.0115 * hs }] });
+    } else s.tube({
       seg: seg - 2, sq: 2.8, mat: glove != null ? 'leather' : 'skin', color: hc, cap: ['none', 'round'], w: HD,
       rings: [
         { p: [ax, wy + 0.004, 0], rx: 0.024 * hs, rz: 0.03 * hs },
@@ -1004,7 +1170,7 @@ function sculptLimbs(k) {
         { p: [ax - sd * 0.012 * hs, wy - 0.1 * hs, 0.006], rx: 0.024 * hs, rz: 0.034 * hs },
       ],
     });
-    s.ball([ax - sd * 0.016 * hs, wy - 0.045 * hs, 0.044 * hs], [0.016 * hs, 0.026 * hs, 0.018 * hs], { color: shade(hc, 0.95), mat: glove != null ? 'leather' : 'skin', w: HD, seg: 6, rows: 4 });
+    if (!fingers) s.ball([ax - sd * 0.016 * hs, wy - 0.045 * hs, 0.044 * hs], [0.016 * hs, 0.026 * hs, 0.018 * hs], { color: shade(hc, 0.95), mat: glove != null ? 'leather' : 'skin', w: HD, seg: 6, rows: 4 });
     if (spec.hands === 'claws') {
       for (let c = 0; c < 3; c++) {
         const z = (c - 1) * 0.026 * hs;
@@ -1019,6 +1185,22 @@ const HEAD_PROFILE = [ // [height, half width, half depth, forward offset] in he
   [0.0, 0.34, 0.36, 0.34], [0.07, 0.6, 0.64, 0.2], [0.2, 0.82, 0.86, 0.09], [0.36, 0.95, 0.97, 0.03], [0.52, 1.0, 1.0, 0],
   [0.68, 0.98, 1.0, -0.02], [0.8, 0.88, 0.92, -0.04], [0.88, 0.72, 0.76, -0.05], [0.94, 0.48, 0.52, -0.06],
 ];
+
+/** Ring heights of a head that shows a face (denser between chin and brow). */
+const FINE_HEAD = [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.31, 0.37, 0.43, 0.48, 0.53, 0.58, 0.64, 0.7, 0.77, 0.84, 0.9, 0.94];
+
+/**
+ * Relief of a face as an offset along the skull normal in head units: sockets, brow, cheekbones, the hollow below them, the
+ * swell of the mouth and the chin. x, z in half widths / depths, y in head heights.
+ */
+function faceForm(x, y, z, f) {
+  if (z < 0.15) return 0;
+  const ax = Math.abs(x), bump = (cx, cy, rx, ry) => { const a = (ax - cx) / rx, b = (y - cy) / ry; return Math.exp(-(a * a + b * b)); };
+  const v = -0.085 * bump(0.4, 0.495, 0.23, 0.062) + 0.04 * bump(0.36, 0.605, 0.34, 0.035) + 0.05 * bump(0.64, 0.38, 0.2, 0.06)
+    - 0.045 * bump(0.66, 0.2, 0.2, 0.08) + 0.05 * bump(0, 0.2, 0.27, 0.075) - 0.04 * bump(0, 0.125, 0.3, 0.018) + 0.07 * bump(0, 0.055, 0.24, 0.05)
+    + 0.03 * f.cheeks * bump(0.5, 0.31, 0.2, 0.06);
+  return v * smoothstep(0.15, 0.45, z);
+}
 
 function sculptHead(k) {
   const { s, D, C, spec } = k;
@@ -1051,10 +1233,12 @@ function sculptHead(k) {
     if (stubble) c = mixColor(c, stubble, 0.42 * smoothstep(hy + h * 0.36, hy + h * 0.2, y) * smoothstep(zc, zc + d * 0.3, z));
     return c;
   };
-  s.tube({
-    seg: D.seg + 6, mat: 'skin', color: C.skin, w: 'head', cap: ['flat', 'round'], capLen: 0.35, noise: 0.025, paint,
-    rings: prof.map(([y, rx, rz, cz], i) => ({ p: [0, hy + y * h, zc + cz * d], rx: rx * w, rz: rz * d, c: shade(C.skin, 0.9 + 0.1 * Math.min(1, i / 4)) })),
+  const fine = spec.detail >= 1, heights = fine ? FINE_HEAD : prof.map((q) => q[0]);
+  const [head0] = s.tube({
+    seg: fine ? 20 : D.seg + 6, mat: 'skin', color: C.skin, w: 'head', cap: ['flat', 'round'], capLen: 0.35, noise: 0.02, paint,
+    rings: heights.map((y) => { const q = at(y); return { p: [0, hy + y * h, q.cz], rx: q.rx, rz: q.rz, c: shade(C.skin, 0.9 + 0.1 * Math.min(1, y / 0.36)) }; }),
   });
+  if (fine) s.press(head0, (x, y, z) => faceForm((x) / w, (y - hy) / h, (z - zc) / d, f), w, d);
   // surface depth of the face at the eyes
   const eyeZ = zc + d * Math.sqrt(Math.max(0.05, 1 - (eyeX / w) * (eyeX / w)));
   for (const sd of [1, -1]) {
@@ -1063,15 +1247,24 @@ function sculptHead(k) {
       const es = f.eyeSize * (glow ? 1.1 : 1), narrow = f.eyes === 'narrow' ? 0.55 : 1;
       const rot = [0, sd * 0.38, -sd * 0.06], ball = (dx, dy, dz, r, color, mat) => s.ball([sd * eyeX + dx, eyeY + dy, eyeZ + dz], r, { color, mat, w: 'head', seg: 8, rows: 5, noise: 0, rot });
       if (glow) ball(0, 0, -d * 0.012, [w * 0.145 * es, h * 0.044 * es * narrow, d * 0.065], f.eyeColor ?? C.glow, 'eyeglow');
-      else {   // white, iris, a lid line that shapes the gaze and a spark of light
-        ball(0, 0, -d * 0.03, [w * 0.2 * es, h * 0.05 * es * narrow, d * 0.07], 0xd9d0c2, 'eye');
-        ball(-sd * w * 0.015, -h * 0.004, -d * 0.012, [w * 0.105 * es, h * 0.047 * es * narrow, d * 0.07], f.eyeColor ?? C.eye, 'eye');
-        ball(-sd * w * 0.045, h * 0.014 * narrow, d * 0.052, [w * 0.028, h * 0.012, d * 0.014], 0xffffff, [0.3, 0, 0.5]);
-        ball(sd * w * 0.01, h * 0.046 * es * narrow, -d * 0.02, [w * 0.225 * es, h * 0.014, d * 0.075], 0x1c1411, 'hair');
+      else {   // white, iris with pupil, a spark of light, and lids that lie over the ball
+        const lid = shade(C.skin, 0.86), iris = f.eyeColor ?? C.eye;
+        ball(0, 0, -d * 0.055, [w * 0.19 * es, h * 0.043 * es * narrow, d * 0.075], 0xc4bbae, 'eye');
+        ball(-sd * w * 0.015, -h * 0.002, -d * 0.03, [w * 0.096 * es, h * 0.042 * es * narrow, d * 0.07], iris, 'eye');
+        ball(-sd * w * 0.017, -h * 0.002, -d * 0.0, [w * 0.05 * es, h * 0.025 * es * narrow, d * 0.052], 0x0d0a09, 'eye');
+        ball(-sd * w * 0.05, h * 0.016 * narrow, d * 0.044, [w * 0.024, h * 0.0105, d * 0.012], 0xffffff, [0.3, 0, 0.5]);
+        const arc = (lift, bow, out, r0, color, mat) => s.tube({ seg: 5, axes: 'yz', mat, color, w: 'head', noise: 0, cap: ['round', 'round'],
+          rings: [-1, -0.5, 0, 0.5, 1].map((q) => { const x = eyeX + q * w * 0.215 * es; return { p: [sd * x, eyeY + h * (lift + bow * (1 - q * q)) * es * narrow + sd * 0 + (q > 0 ? h * 0.006 * q : -h * 0.004 * -q),
+            zc + d * (Math.sqrt(Math.max(0.05, 1 - (x / w) * (x / w))) - 0.012 + out)], rx: h * r0 * (1 - 0.45 * Math.abs(q)), rz: d * r0 * 0.9 }; }) });
+        arc(0.008, 0.041, 0.0, 0.024, lid, 'skin');
+        arc(0.0, 0.032, 0.024, 0.008, 0x20140f, 'cloth');
+        arc(-0.012, -0.04, -0.018, 0.013, shade(C.skin, 0.9), 'skin');
       }
       if (f.browSize > 0) {
-        s.ball([sd * eyeX * 1.04, eyeY + h * 0.088, eyeZ - d * 0.0], [w * 0.25 * f.browSize, h * 0.024 * f.browSize, d * 0.075],
-          { color: shade(C.brow ?? C.hair, 0.7), mat: 'hair', w: 'head', seg: 6, rows: 4, rot: [0, sd * 0.4, sd * (0.1 + f.brow)] });
+        const bs = f.browSize, tilt = f.brow;
+        s.tube({ seg: 5, axes: 'yz', mat: 'hair', color: shade(C.brow ?? C.hair, 0.72), w: 'head', noise: 0.04, cap: ['round', 'round'],
+          rings: [-0.95, -0.35, 0.3, 1].map((q, i) => { const x = eyeX * 1.05 + q * w * 0.25 * bs;
+            return { p: [sd * x, eyeY + h * (0.092 + 0.02 * (1 - q * q) + 0.045 * tilt * q), zc + d * (Math.sqrt(Math.max(0.05, 1 - (x / w) * (x / w))) + 0.018)], rx: h * [0.013, 0.021, 0.018, 0.006][i] * bs, rz: d * 0.03 }; }) });
       }
     }
     // ears
@@ -1091,19 +1284,33 @@ function sculptHead(k) {
     }
   }
   if (f.nose > 0) {
-    const nz = f.nose;
+    const nz = f.nose, nw = Math.sqrt(nz);
     s.tube({
-      seg: 6, mat: 'skin', color: shade(C.skin, 1.03), w: 'head', cap: ['none', 'round'], noise: 0.02,
+      seg: fine ? 8 : 6, mat: 'skin', color: shade(C.skin, 1.03), w: 'head', cap: ['none', 'round'], noise: 0.02, capLen: 0.45,
       rings: [
-        { p: [0, eyeY + h * 0.04, zc + d * 0.95], rx: w * 0.065, rz: d * 0.04 },
-        { p: [0, eyeY - h * 0.08, zc + d * (0.99 + 0.06 * nz)], rx: w * 0.095 * Math.sqrt(nz), rz: d * 0.08 * nz },
-        { p: [0, eyeY - h * 0.15, zc + d * (1.0 + 0.09 * nz)], rx: w * 0.135 * Math.sqrt(nz), rz: d * 0.1 * nz, c: mixColor(C.skin, 0xb86a50, 0.2) },
+        { p: [0, eyeY + h * 0.06, zc + d * 0.94], rx: w * 0.07, rz: d * 0.045 },
+        { p: [0, eyeY - h * 0.02, zc + d * (0.975 + 0.025 * nz)], rx: w * 0.068 * nw, rz: d * 0.065 * nz },
+        { p: [0, eyeY - h * 0.09, zc + d * (0.99 + 0.06 * nz)], rx: w * 0.088 * nw, rz: d * 0.085 * nz },
+        { p: [0, eyeY - h * 0.145, zc + d * (1.0 + 0.085 * nz)], rx: w * 0.118 * nw, rz: d * 0.1 * nz, c: mixColor(C.skin, 0xb86a50, 0.2) },
+        { p: [0, eyeY - h * 0.172, zc + d * (1.0 + 0.06 * nz)], rx: w * 0.09 * nw, rz: d * 0.075 * nz, c: shade(mixColor(C.skin, 0xb86a50, 0.2), 0.8) },
       ],
     });
+    if (fine) for (const sd of [1, -1]) s.ball([sd * w * 0.1 * nw, eyeY - h * 0.158, zc + d * (0.965 + 0.04 * nz)], [w * 0.058 * nw, h * 0.028, d * 0.065], { color: shade(mixColor(C.skin, 0xb86a50, 0.2), 0.93), mat: 'skin', w: 'head', seg: 6, rows: 4, noise: 0 });
   }
   if (f.mouth) {
-    const mz = at(0.2);
-    s.ball([0, hy + h * 0.2, mz.cz + mz.rz * 0.985], [w * 0.2, h * 0.012, d * 0.035], { color: f.lips ?? shade(mixColor(C.skin, 0x6a2018, 0.55), 0.62), mat: 'skin', w: 'head', seg: 6, rows: 4, noise: 0 });
+    const lips = rgb(f.lips ?? shade(mixColor(C.skin, 0x6a2018, 0.55), 0.72));
+    if (!fine) {
+      const mz = at(0.2);
+      s.ball([0, hy + h * 0.2, mz.cz + mz.rz * 0.985], [w * 0.2, h * 0.012, d * 0.035], { color: f.lips ?? shade(mixColor(C.skin, 0x6a2018, 0.55), 0.62), mat: 'skin', w: 'head', seg: 6, rows: 4, noise: 0 });
+    } else { // two lips with the dark seam between them, corners a touch raised
+      const lip = (dy, r0, out, color, wide) => s.tube({ seg: 5, axes: 'yz', mat: 'skin', color, w: 'head', noise: 0, cap: ['round', 'round'], rings: [-1, -0.55, 0, 0.55, 1].map((q) => {
+        const y = 0.198 + dy * (1 - 0.8 * q * q) + 0.008 * q * q, c = at(y), x = q * w * wide, F = faceForm(x / w, y, 0.95, f);
+        return { p: [x, hy + h * y, c.cz + c.rz * (Math.sqrt(1 - Math.min(0.8, (x / c.rx) ** 2)) + out) + F * d * 0.95], rx: h * r0 * (1 - 0.55 * q * q), rz: d * r0 * 1.2 };
+      }) });
+      lip(0.014, 0.0125, 0.0, shade(lips, 0.92), 0.245);
+      lip(-0.017, 0.0155, 0.0, shade(lips, 1.12), 0.2);
+      lip(0, 0.006, 0.022, shade(lips, 0.3), 0.235);
+    }
   }
 }
 
@@ -1122,8 +1329,11 @@ function hairCap(k, col, rows, thick = 0.05) {
   };
   const rings = rows.map(([y, phi]) => ring(y, phi, 1));
   rings.push(ring(0.8, 0, 1), ring(0.88, 0, 1), ring(0.94, 0, 1, off * 0.3), ring(0.94, 0, 0.5, h * 0.06 + off * 0.75), ring(0.94, 0, 0.02, h * 0.075 + off * 0.5));
-  s.tube({ seg: 26, mat: 'hair', color: col, w: 'head', rings, inner: shade(col, 0.35), thick: off * 0.7, noise: 0.1,
-    ripple: (th, t) => (Math.sin(th * 13) * 0.035 + Math.sin(th * 5 + 1) * 0.02) * (1 - t * t) });
+  // clumped strands: broad waves with sharper grooves between them, and a hem that ends in points
+  const clump = (th) => 1 - Math.abs(Math.sin(th * 6.5 + Math.sin(th * 3) * 0.6)), hem = 0.05 * h;
+  s.tube({ seg: k.spec.detail >= 1 ? 32 : 22, mat: 'hair', color: col, w: 'head', rings, inner: shade(col, 0.35), thick: off * 0.7, noise: 0.06,
+    ripple: (th, t) => (0.03 - clump(th) ** 3 * 0.085 + Math.sin(th * 5 + 1) * 0.02) * (1 - t * t),
+    lift: (th, t) => (t < 0.01 ? (clump(th) - 0.75) * hem : 0) });
 }
 
 const HAIRLINES = {
@@ -1139,7 +1349,7 @@ function sculptHair(k, hooded = false) {
   const hair = spec.hair, style = hair.style;
   if (style === 'bald' || style === 'none') return;
   const col = hair.color ?? C.hair;
-  const vol = hair.volume ?? 1;
+  const vol = hair.volume ?? 1, fine = spec.detail >= 1;
   if (hooded) { // only a fringe is visible under a raised hood
     s.ball([0, hy + h * 0.74, zc + d * 0.6], [w * 0.8, h * 0.12, d * 0.4], { color: shade(col, 0.85), mat: 'hair', w: 'head', seg: 8, rows: 5 });
     return;
@@ -1161,11 +1371,37 @@ function sculptHair(k, hooded = false) {
     s.tube({ seg: 5, mat: 'hair', color: hair.streak, w: 'head', cap: ['round', 'round'], axes: 'x',
       rings: [[0.76, 1.0], [0.9, 0.78], [1.0, 0.3], [1.0, -0.25], [0.9, -0.7]].map(([y, z], i) => ({ p: [-w * (0.34 + 0.05 * i), hy + h * y, zc + d * z], rx: w * 0.17 * (1 - 0.15 * i), rz: h * 0.045 })) });
   }
-  for (let i = 0; i < (hair.tuft ?? 0); i++) {   // stubborn tuft on the crown
+  /** Tapered lock of hair through points [x, y, z] (metres); r0 widest radius, flat = thickness share. */
+  const lock = (pts, r0, tone, flat = 0.6, axes = 'xz') => s.tube({ seg: 5, mat: 'hair', color: shade(col, tone), w: 'head', axes, cap: ['none', 'round'], capLen: 0.8, noise: 0.05,
+    rings: pts.map((p, i) => { const t = i / (pts.length - 1), r = r0 * (0.62 + 1.1 * t - 1.6 * t * t); return { p, rx: Math.max(r, r0 * 0.08), rz: Math.max(r * flat, r0 * 0.06) }; }) });
+  for (let i = 0; i < (hair.tuft ?? 0) && fine; i++) {   // stubborn tuft on the crown: curls that will not lie down
+    const a = (i / hair.tuft) * TAU + 0.4, ca = Math.cos(a), sa = Math.sin(a), up = 0.1 + 0.05 * ((i * 2) % 3);
+    lock([[ca * w * 0.16, hy + h * 0.98, zc - d * 0.1 + sa * d * 0.16], [ca * w * 0.3, hy + h * (1.0 + up * 0.6), zc - d * 0.1 + sa * d * 0.3],
+      [ca * w * 0.46, hy + h * (1.02 + up), zc - d * 0.08 + sa * d * 0.44], [ca * w * 0.64, hy + h * (0.99 + up * 0.95), zc - d * 0.04 + sa * d * 0.6], [ca * w * 0.66, hy + h * (0.95 + up * 0.7), zc + sa * d * 0.62]], w * 0.17, 1 + 0.12 * (i % 2), 0.9);
+  }
+  for (let i = 0; i < (hair.tuft ?? 0) && !fine; i++) {
     const a = (i / hair.tuft) * TAU, b = [Math.cos(a) * w * 0.25, hy + h * 1.0, zc - d * 0.1 + Math.sin(a) * d * 0.25];
     const e = [b[0] * 1.9, b[1] + h * (0.2 + 0.08 * (i % 2)), b[2] + Math.sin(a) * d * 0.25];
     s.rod(b, e, w * 0.2, w * 0.16, { color: shade(col, 1.05), mat: 'hair', w: 'head', seg: 6 });
     s.ball([e[0] * 1.25, e[1] + h * 0.02, e[2] + d * 0.08], w * 0.2, { color: shade(col, 1.25), mat: 'hair', w: 'head', seg: 6, rows: 5 });
+  }
+  if (style === 'curly' && fine) {   // rows of loose curls from crown to hairline, each rolling up at its tip
+    let seed = 11;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (const [row, [el, n, len, sweep]] of [[1.22, 6, 0.3, 0.2], [0.86, 10, 0.32, 0.26], [0.5, 12, 0.3, 0.24], [0.16, 11, 0.26, 0.2]].entries()) {
+      for (let i = 0; i < n; i++) {
+        const a = ((i + (row % 2) * 0.5) / n) * TAU + (rnd() - 0.5) * 0.25, turn = (rnd() < 0.5 ? -1 : 1) * sweep, L = len * vol * (0.85 + 0.35 * rnd());
+        const front = Math.sin(a);
+        if (row === 3 && front > 0.1) continue;                                  // keep the face free
+        if (row === 2 && front > 0.62) continue;
+        // scalp point with its outward, downward and sideways directions; the curl leaves the scalp, swings aside and rolls back in
+        const ce = Math.cos(el), se = Math.sin(el), ca = Math.cos(a), N = [ca * ce, se, front * ce], T = [ca * se, -ce, front * se], S = [-front, 0, ca];
+        const at3 = (down, out, aside) => [0, 1, 2].map((q) => [0, hy + h * 0.5, zc - d * 0.06][q] + [w, h * 0.49, d][q] * (N[q] * (1.02 + out) + T[q] * down * L * 2.1 + S[q] * aside));
+        lock([at3(-0.25, 0.0, 0), at3(0.2, 0.13, turn * 0.25), at3(0.62, 0.2, turn * 0.7), at3(0.92, 0.27, turn * 0.65), at3(1.02, 0.38, turn * 0.3)],
+          w * 0.185 * vol, 0.84 + rnd() * 0.34, 0.85, ce > 0.75 ? 'xz' : 'zx');
+      }
+    }
+    return;
   }
   if (style === 'curly') {
     let seed = 7;
@@ -1190,7 +1426,21 @@ function sculptHair(k, hooded = false) {
     }
     return;
   }
-  if (hair.fringe) { // side-swept fringe lock
+  if (fine && style === 'short') {   // hair combed back from the forehead in heavy, slightly unruly locks
+    for (const [row, [y0, z0, n, L]] of [[0.79, 0.78, 6, 0.62], [0.95, 0.3, 6, 0.6], [0.9, -0.38, 6, 0.5]].entries()) for (let i = 0; i < n; i++) {
+      const q = (i - (n - 1) / 2) / (n / 2), jit = Math.sin(i * 4.7 + row * 2.9), x = q * w * 0.82, drop = q * q;
+      const y = hy + h * (y0 - 0.1 * drop), z = zc + d * (z0 - 0.3 * drop), up = 0.125 - 0.02 * row + 0.03 * jit;
+      lock([[x, y, z], [x * 1.05 + jit * w * 0.03, y + h * up * (1.2 - row * 0.5), z - d * L * 0.35], [x * 1.1 + jit * w * 0.06, y + h * (up * 0.9 - row * 0.09 - 0.02 * drop), z - d * L * 0.85], [x * 1.12 + jit * w * 0.1, y + h * (0.02 - row * 0.2 - 0.06 * drop), z - d * L * 1.35]],
+        w * 0.23, 0.88 + 0.1 * ((i + row) % 3), 0.62, 'xy');
+    }
+  }
+  if (fine && (style === 'braid' || style === 'braids2' || style === 'long')) {   // locks that fall loose beside the face
+    for (const sd of [1, -1]) for (let i = 0; i < 3; i++) {
+      const y = 0.76 - i * 0.05, x = 0.5 + i * 0.22, z = 0.8 - i * 0.28;
+      lock([[sd * w * (x - 0.22), hy + h * (y + 0.13), zc + d * (z - 0.12)], [sd * w * (x + 0.12), hy + h * (y + 0.02), zc + d * z], [sd * w * (x + 0.36), hy + h * (y - 0.18), zc + d * (z - 0.12)], [sd * w * (0.98 + 0.05 * i), hy + h * (y - 0.42 - 0.05 * i), zc + d * (z - 0.3)], [sd * w * (0.94 + 0.07 * i), hy + h * (0.24 - 0.06 * i), zc + d * (z - 0.34)]],
+        w * 0.17, 0.92 + 0.08 * i, 0.55, 'zx');
+    }
+  } else if (hair.fringe && !fine) { // side-swept fringe lock
     s.ball([w * 0.25, hy + h * 0.8, zc + d * 0.74], [w * 0.62, h * 0.07, d * 0.3], { color: shade(col, 0.95), mat: 'hair', w: 'head', seg: 8, rows: 5, rot: [0.5, 0, -0.25] });
   }
   if (style === 'bun' || style === 'topknot') {
@@ -1219,7 +1469,11 @@ function sculptHair(k, hooded = false) {
     const piv = [0, stepL * half];
     for (let i = 0; i < n; i++) {
       const r = r0 * (1 - 0.4 * (i / n));
-      s.ball(pts[i], [r, r * 0.95, r], { color: shade(col, i % 2 ? 0.8 : 1.04), mat: 'hair', w: chainWeights(stepL * i, piv, names, parent), seg: 6, rows: 4, rot: [0, i * 0.8, 0.3] });
+      if (!fine) s.ball(pts[i], [r, r * 0.95, r], { color: shade(col, i % 2 ? 0.8 : 1.04), mat: 'hair', w: chainWeights(stepL * i, piv, names, parent), seg: 6, rows: 4, rot: [0, i * 0.8, 0.3] });
+      else for (const side of [1, -1]) {   // plaited: strands lean over each other left and right in turn
+        const off = side > 0 ? 0 : 0.5, q = [pts[i][0] + side * r * 0.42, pts[i][1] + dirv[1] * stepL * off, pts[i][2] + dirv[2] * stepL * off + r * 0.08 * side];
+        s.ball(q, [r * 0.62, r * 1.05, r * 0.72], { color: shade(col, side > 0 ? 1.04 : 0.86), mat: 'hair', w: chainWeights(stepL * (i + off), piv, names, parent), seg: 7, rows: 5, rot: [0, 0, side * 0.62] });
+      }
       if (hair.rings != null && i % 3 === 2) s.ball([pts[i][0], pts[i][1] + stepL * 0.45, pts[i][2]], [r * 1.12, r * 0.4, r * 1.12], { color: hair.rings, mat: 'gold', w: chainWeights(stepL * i, piv, names, parent), seg: 8, rows: 4 });
     }
     const at = (f) => [pts[n - 1][0] + dirv[0] * stepL * f, pts[n - 1][1] + dirv[1] * stepL * f, pts[n - 1][2] + dirv[2] * stepL * f];

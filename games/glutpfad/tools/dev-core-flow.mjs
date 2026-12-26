@@ -1,6 +1,6 @@
 // End-to-end check of the game shell through the real UI and real input devices:
 // title → class select → controls overview → chapter 1 → move/attack → HUD → pause/resume → auto-pause → phone turned
-// upright and back → pause during a dialogue → death → retry (rewards stay, none is paid twice) → reload → continue →
+// upright and back (details: dev-turned.mjs) → pause during a dialogue → death → retry (rewards stay, none is paid twice) → reload → continue →
 // Milo lost → chapter complete → camp (skills, equipment, merchant) → chapter selection → last chapter → credits → title.
 //   node tools/dev-core-flow.mjs [--mobile] [--quality low] [--class dwarf]
 // Screenshots go to dev/out/core-flow-<d|m>-*.png. Exit code 1 when a check fails or the console shows an error.
@@ -166,11 +166,11 @@ try {
       width: upright ? MOBILE.height : MOBILE.width, height: upright ? MOBILE.width : MOBILE.height });
     await turn(true);
     await page.waitForTimeout(500);
-    check(await glut(() => window.__glut.G.state === 'paused' && !!document.querySelector('.gp-rotate') && !document.querySelector('.gp-pause')),
-      'upright phone: frozen behind the rotate hint, no pause menu');
+    check(await glut(() => window.__glut.G.state === 'playing' && document.documentElement.classList.contains('is-turned') && !document.querySelector('.gp-pause')),
+      'upright phone: the stage turns and the game goes on');
     await turn(false);
     await page.waitForTimeout(500);
-    check(await glut(() => window.__glut.G.state === 'playing' && !document.querySelector('.gp-rotate')), 'turned back: the game goes on without a tap');
+    check(await glut(() => window.__glut.G.state === 'playing' && !document.documentElement.classList.contains('is-turned')), 'turned back: the stage lies straight, the game goes on');
     await page.locator('.gp-touch [data-action="pause"]').first().tap();
     await page.waitForTimeout(300);
     await turn(true);

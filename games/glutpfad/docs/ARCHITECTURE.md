@@ -9,7 +9,7 @@ beats or designs from existing books, films or games. Generic fantasy folk (elve
 > complete what is missing, then test. Do not rewrite from scratch. Harness pages and dev scripts with your prefix
 > under `dev/` and `tools/dev-*` are yours too.
 
-- Target: **smartphones and tablets in landscape** (touch), also playable with keyboard + mouse.
+- Target: **smartphones and tablets held sideways** (touch; the page itself may stay upright, see §3a), also playable with keyboard + mouse.
 - Look: dark, cinematic (filmic tonemapping, fog, soft shadows, bloom, grading) — within a mobile GPU budget.
 - Length: 10 chapters × ~12 minutes ≈ 2 hours.
 - In-game language: **German** (all player-facing text). Code, comments, identifiers: English.
@@ -39,7 +39,7 @@ Chapters: 1 Distelgrund (village, dusk) · 2 Flüsterwald (forest, night) · 3 M
 ## 1. Files and ownership
 
 ```
-index.html            shell page (canvas + #ui root), loads src/main.js as module          [core]
+index.html            shell page (#stage with canvas, #ui root and loading screen), loads core/stage.js, then main.js          [core]
 styles.css            all CSS                                                             [ui]
 vendor/three.min.js   three.js r188 ESM (do not edit)
 src/three.js          `export * from '../vendor/three.min.js'` — ALWAYS import three via this file
@@ -113,6 +113,25 @@ is frozen but rendering, particles and camera continue.
 `combat:start` · `combat:end` · `boss:start {actor,name}` · `boss:phase {actor,phase}` · `boss:end {actor}` ·
 `item:picked {item}` · `checkpoint {id}` · `settings:changed {settings}` · `quality:changed {tier}` · `ember:changed {value}`.
 
+## 3a. Stage (core/stage.js): the picture may lie turned on the page
+
+The game is always drawn in landscape, inside `#stage` (canvas, `#ui`, loading screen). When the page of a touch device is
+higher than wide (rotation lock, an app that only shows portrait, tablets too) the whole stage is turned clockwise by 90°
+(picture left = page top) and the player holds the device sideways. There is no blocking screen; a small upright note
+(ui/turnnote.js, `settings.seenTurnNote`) explains it once on the title. When the page itself turns, the stage lies straight
+again without a pause or reload; held fingers are let go. Frames too small for the UI get the smallest supported size, scaled down.
+```js
+stage.turned  stage.w  stage.h  stage.scale  stage.insets {t,r,b,l}  stage.narrow      // read-only, in stage pixels
+toStage(clientX, clientY, out?) -> {x,y}   stageRect(node) -> {left,top,right,bottom,width,height}   onStageChange(fn) -> off
+isTouchFirst()                             // finger as main pointer; ?touch=1|0 overrides it
+```
+Rules: pointer coordinates and `getBoundingClientRect()` are page pixels, pass them through `toStage`/`stageRect`; layout sizes
+(`clientWidth`, `offsetTop`, …) are stage pixels already. Never use `window.innerWidth/innerHeight` for layout. In CSS
+no `vw`/`vh`/`env()` and no width, height or orientation media queries inside the stage: use `cqw`/`cqh`/`cqmin`,
+`@container stage (…)` and `--sl --sr --st --sb` (insets of the picture). Scrollers need `touch-action: pan-x pan-y`, because
+browsers disagree on whether the axes turn with the element. On a turned stage `--sl` is at least 44 px: a host app's buttons
+in the page's top right corner lie at that end of the picture.
+
 ## 4. Game flow (core/game.js → `G.game`)
 
 ```js
@@ -122,7 +141,7 @@ G.game.continueGame()                  // last checkpoint of the chapter the sto
 G.game.playChapter(index)              // chapter selection: repeats a finished chapter, the story position is parked meanwhile
 await G.game.loadChapter(index, {fromCheckpoint:boolean})   // fade, dispose old level, build level, spawn party, start script
 G.game.setState(state)                 // emits state:changed
-G.game.pause({portrait?}) / resume()   // from playing, cutscene and dialogue; resume returns to the state it came from
+G.game.pause() / resume()              // from playing, cutscene and dialogue; resume returns to the state it came from
 G.game.claimReward(path) -> boolean    // true once per checkpoint and place in the script: a retry pays nothing twice
 G.game.failChapter(reason)             // state 'dead' → ui.showGameOver → retry from checkpoint
 G.game.retry()                         // reload chapter from last checkpoint
@@ -140,11 +159,11 @@ profile = { version:2, saveId, classId, difficulty:'story'|'normal'|'hard', leve
   chapterIndex:0, checkpoint:null|{id, beat:int, flags:{}, potions, found:[], granted:[path]},
   completed:[storyIndex], parked:null|{chapterIndex, checkpoint}, flags:{} /* finished:true after the last chapter */, stats:{kills:0, deaths:0, playTime:0, secrets:0} }
 settings = { quality:'auto'|'low'|'medium'|'high', music:0.7, sfx:0.9, camSens:1, invertY:false, lefty:false,
-  damageNumbers:true, vibration:true, seenControls:false }
+  damageNumbers:true, vibration:true, seenControls:false, seenTurnNote:false }
 ```
 Stored data always passes `sanitizeProfile`/`sanitizeSettings` (config.js) and `game.tidyProfile`: older versions are
 migrated, bad values fall back to defaults, unknown items and skills are dropped, a hero without gear gets the starter set.
-Holding the phone upright pauses behind the rotate hint and turning it back resumes – unless the player had paused.
+Turning the device never pauses the game (§3a).
 `G.save.loadProfile()`, `saveProfile()`, `loadSettings()`, `saveSettings()`, `hasSave()`, `clear()`.
 Storage: `localStorage` in try/catch (may be missing) **plus** the artifact `db` capability when available
 (see docs in the save module task). The game must run with no storage at all.
@@ -166,7 +185,7 @@ Q/E/R abilities, X ember, H potion, F interact, G command, Tab target, Esc/P pau
 Touch (ui/touch.js): left half = floating virtual stick; right half drag = camera; buttons bottom-right in an arc:
 large attack, dodge, block, three abilities with cooldown sweep, ember (glows when full), potion (count), contextual
 interact button (only visible when `G.ui.interactPrompt` is set), small command + target + pause buttons on top.
-`settings.lefty` mirrors the layout. All touch targets ≥ 56 CSS px, multi-touch safe.
+`settings.lefty` mirrors the layout. All touch targets ≥ 48 stage px, multi-touch safe.
 
 ## 6. Camera (core/camera.js → `G.cam`)
 
@@ -415,13 +434,13 @@ G.ui.interactPrompt = string|null  (setter shows/hides the contextual button/pro
 G.ui.damageNumber(worldPos, amount, {kind,crit,heal})   G.ui.setMarker(worldPos|null, label?)   // objective marker + off-screen arrow
 G.ui.showPause()  G.ui.showGameOver(reason) -> Promise<'retry'|'title'>
 G.ui.showChapterComplete(stats) -> Promise   G.ui.showCamp() -> Promise   // camp: recap, skills, equipment, merchant, continue
-G.ui.showCredits() -> Promise   G.ui.showSettings()   G.ui.showRotateHint(bool)
+G.ui.showCredits() -> Promise   G.ui.showSettings()
 ```
 HUD: hero HP + stamina (top-left), Milo HP + ember meter with portrait, objective (top-centre, small), potion count,
 ability cooldowns (on the touch buttons; separate row on desktop), lock-on reticle, hit vignette, low-HP pulse,
 level-up flourish, compass strip with objective direction. Style: dark parchment/brass, serif display font via system
 fonts, thin gold lines, restrained. Landscape-first, safe-area aware, readable on a 6" phone (min font 12px).
-The top-right 44 px stay free of controls (host buttons may float there). `G.touch.highlight(action|null)` puts the ring on a
+The top-right 44 px of the page stay free of controls (host buttons may float there). `G.touch.highlight(action|null)` puts the ring on a
 button, `G.touch.icon(action)` returns its picture. The first class selection leads to a one-screen controls overview
 (`settings.seenControls`), later under Pause → Steuerung. The title offers 'Kapitelauswahl' once a chapter is finished.
 
@@ -456,7 +475,8 @@ summary), `tools/playthrough.mjs --class elf` (one journey through all chapters,
 (random routes, reports where walking gets caught), `tools/dev-gauntlet.mjs` (every boss and enemy type against
 every class: balance table and rule checks), `tools/dev-core-flow.mjs [--mobile]` (whole flow through the real UI and input devices), `tools/dev-core-saves.mjs`
 (old and damaged saves), `tools/dev-core-camera.mjs` (camera in every chapter), `tools/dev-core-audio.mjs` (loudness, clicks),
-`tools/dev-ui.mjs [scenes|all] [sizes|all] [--notch] [--lefty]` (every screen at phone sizes with a layout audit),
+`tools/dev-ui.mjs [scenes|all] [sizes|upright|all] [--notch] [--lefty]` (every screen at phone sizes with a layout audit),
+`tools/dev-turned.mjs [sizes]` (upright page, turned stage: the whole UI, controls and a fight by real touches, turning in mid-game),
 `tools/dev-ui-test.mjs`, `tools/dev-story.mjs` (beats against mocks), `tools/shot.mjs`
 (screenshots; `--enemies wicht:3,schrat:1` or `--boss varga` stages a fight), `tools/perf.mjs` (update/render time, draw calls, triangles, lights, DOM writes against the §2 budget),
 `tools/validate.mjs` (chapter data).

@@ -4,7 +4,10 @@ import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
 import { clamp } from '../core/util.js';
 import { createPostFx } from './postfx.js';
-import { EnvBlend, relayEnv, syncFog } from './sky.js';
+import { EnvBlend, FOG_GLOW, relayEnv, syncFog } from './sky.js';
+import { createContactShadows } from './contact.js';
+import { createGroundLitter } from './scatter.js';
+import { createLanternHalo } from './halo.js';
 
 /**
  * Settings per quality tier. Other modules read the active one via G.renderer.tier
@@ -38,6 +41,21 @@ function softenPointLights() {
   chunk.lights_pars_begin = chunk.lights_pars_begin.replace(hard, '( pow( lightDistance, decayExponent ) + 2.0 )');
 }
 
+/**
+ * Haze lit by the sun: fog takes on the colour of sun or moon in its direction (the sky dome draws the same glow into its
+ * lowest band), so distances separate and light seems to stand in the air. Lit materials only; the sun is light 0.
+ */
+function lightTheFog() {
+  const chunk = THREE.ShaderChunk, plain = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
+  chunk.fog_fragment = chunk.fog_fragment.replace(plain, `
+  vec3 fogTone = fogColor;
+  #if ( defined( STANDARD ) || defined( LAMBERT ) ) && NUM_DIR_LIGHTS > 0
+    float fogSun = max( dot( normalize( - vViewPosition ), directionalLights[ 0 ].direction ), 0.0 );
+    fogTone += directionalLights[ 0 ].color * ${(FOG_GLOW / Math.PI).toFixed(4)} * ( fogSun * fogSun * fogSun );
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTone, fogFactor );`);
+}
+
 /** Guess a starting tier for 'auto' from coarse device hints. */
 function guessTier() {
   const nav = typeof navigator === 'undefined' ? {} : navigator;
@@ -58,6 +76,7 @@ export function createRenderer() {
   G.camera ??= new THREE.PerspectiveCamera(55, 16 / 9, 0.15, 600);
 
   const blend = new EnvBlend();
+  const contact = createContactShadows(), litter = createGroundLitter(), halo = createLanternHalo();
   let canvas = null, postfx = null, cssSized = false, lost = false, needsResize = true;
   let time = 0, frame = 0, lastNow = 0;
   const listeners = [];
@@ -188,6 +207,7 @@ export function createRenderer() {
       }
       R.three = three;
       softenPointLights();
+      lightTheFog();
       three.outputColorSpace = THREE.SRGBColorSpace;
       three.toneMapping = THREE.NoToneMapping;          // tonemapping happens in the composite pass
       three.shadowMap.enabled = true;
@@ -281,6 +301,9 @@ export function createRenderer() {
       if (blend.update(dt)) pushGrade();
       if (R.tier.shadowEvery > 1 && frame % R.tier.shadowEvery === 0) three.shadowMap.needsUpdate = true;
       G.level?.prepareView?.(G.camera);
+      contact.update(G.camera);
+      litter.update(G.camera, R.quality);
+      halo.update();
       three.info.reset();
       postfx.render(G.scene, G.camera, time);
       R.stats.calls = three.info.render.calls;
@@ -292,6 +315,9 @@ export function createRenderer() {
       for (const off of listeners) off();
       listeners.length = 0;
       postfx?.dispose();
+      contact.dispose();
+      litter.dispose();
+      halo.dispose();
       R.three?.dispose();
       R.three = null; R.postfx = postfx = null;
       if (G.renderer === R) G.renderer = null;

@@ -337,12 +337,12 @@ const BLADE_LOW = [0, 0, 0.55, 0.55], BLADE_TIP = [0.55, 0.55, 1];
 export function buildGrass(variant, look) {
   const rng = makeRng(400 + variant * 53), g = new Geo(410 + variant);
   const tip = look.grass[1], root = mixColor(look.grass[0], tip, 0.3);
-  const blades = variant === 2 ? 13 : 15, tall = variant === 1 ? 1.25 : 1;
+  const blades = variant === 2 ? 11 : 13, tall = variant === 1 ? 1.25 : 1;
   for (let k = 0; k < blades; k++) {
     const a = rng() * TAU, d = Math.sqrt(rng()) * 1.1, h = rng.range(0.2, 0.46) * tall;
     g.at(Math.cos(a) * d, -0.03, Math.sin(a) * d, rng() * TAU);
     g.color(root, mixColor(tip, 0x8a8a48, rng() * 0.3)).wind(0, 1);
-    blade(g, rng.range(0.035, 0.065), h, rng.range(0.08, 0.26), rng.range(-0.12, 0.12));
+    blade(g, rng.range(0.04, 0.075), h, rng.range(0.08, 0.26), rng.range(-0.12, 0.12));
     g.end();
   }
   if (variant === 2) {       // a seed head on a thin stalk

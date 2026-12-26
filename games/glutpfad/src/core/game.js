@@ -56,7 +56,6 @@ class Game {
     this.warp = 1;                  // the shell's own time warp (slow motion), multiplied onto G.timeScale
     this.warpTo = 1; this.warpHold = 0;
     this.resumeTo = 'playing';      // state the pause returns to
-    this.portrait = false;          // paused because the phone is held upright (no menu, ends by itself)
     this.title = null;              // {level, milo, light, angle, x, y, z} while the title diorama exists
     this.token = 0;                 // bumped by every flow change; stale async flows compare and stop
     this.raf = 0; this.lastNow = 0; this.saveT = 0;
@@ -113,7 +112,10 @@ class Game {
     );
   }
 
-  /** Ask for fullscreen and a landscape lock. Must run inside a tap handler; refusals are normal in frames. */
+  /**
+   * Ask for fullscreen and a landscape lock. Must run inside a tap handler; refusals are normal in frames. Where the page
+   * stays upright the stage lies turned instead (core/stage.js).
+   */
   enterFullscreen() {
     try {
       const root = document.documentElement;
@@ -286,23 +288,17 @@ class Game {
     G.events.emit('state:changed', { from, to });
   }
 
-  /**
-   * Freeze the game: world, cutscene or dialogue. Opens the pause menu unless the phone was merely turned upright;
-   * that pause ends by itself through resume() when the phone is turned back.
-   * @param {{portrait?:boolean}} [opts]
-   */
-  pause({ portrait = false } = {}) {
+  /** Freeze the game (world, cutscene or dialogue) and open the pause menu. */
+  pause() {
     if (this.loading || this.failing || this.ending || !CLOCK_STATES[G.state]) return;
     this.resumeTo = G.state;
-    this.portrait = portrait;
     this.setState('paused');
-    if (!portrait) G.ui.showPause();
+    G.ui.showPause();
   }
 
   /** Close the pause menu and continue. */
   resume() {
     if (G.state !== 'paused') return;
-    this.portrait = false;
     G.ui.hidePause?.();
     this.setState(this.resumeTo);
     this.lastNow = performance.now();
@@ -341,7 +337,7 @@ class Game {
     const input = G.input;
     G.debug?.beforeFrame?.(rdt);
     input.update(rdt);
-    if (input.pressed('pause')) { if (G.state !== 'paused') this.pause(); else if (!this.portrait) this.resume(); }
+    if (input.pressed('pause')) { if (G.state !== 'paused') this.pause(); else this.resume(); }
 
     const sim = SIM_STATES[G.state] === true && !this.loading;
     const dt = sim ? rdt * G.timeScale * this.updateWarp(rdt) : 0;
@@ -480,7 +476,7 @@ class Game {
     if (!chapter) throw new Error(`Kapitel „${ref}“ wurde nicht gefunden.`);
     const token = ++this.token;
     const profile = G.profile;
-    this.loading = true; this.failing = null; this.ending = false; this.portrait = false; this.warp = 1; this.warpHold = 0;
+    this.loading = true; this.failing = null; this.ending = false; this.warp = 1; this.warpHold = 0;
     this.setState('menu');
     await G.ui.fade(true, FADE_OUT);
     if (token !== this.token) return;

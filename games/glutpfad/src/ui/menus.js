@@ -1,9 +1,10 @@
-// Full-screen menus: title, chapter select, class select, controls overview, loading, rotate hint, pause, settings,
+// Full-screen menus: title, chapter select, class select, controls overview, loading, pause, settings,
 // game over, chapter summary, camp (recap / skills / equipment / merchant), credits. Every control is a real <button>/<input>, so touch,
 // mouse and keyboard all work; arrow keys move the focus spatially, Escape goes back.
 import { G } from '../core/ctx.js';
 import { CLASS_IDS, HERO_NAMES } from '../story/schema.js';
 import { CHAPTERS } from '../story/chapters/index.js';
+import { stage, toStage, stageRect } from '../core/stage.js';
 import { clamp01, resolveText } from '../core/util.js';
 import {
   el, clear, icon, iconFor, button, onPress, sfx, markup, cssColor, fmtTime, fmtPlayTime, fmtInt, isTouchDevice, currentClassId,
@@ -20,6 +21,7 @@ const BLANK_PROFILE = { classId: 'human', level: 1, xp: 0, skillPoints: 0, skill
 const QUALITY_UI = [{ id: 'auto', name: 'Automatisch' }, { id: 'low', name: 'Niedrig' }, { id: 'medium', name: 'Mittel' }, { id: 'high', name: 'Hoch' }];
 const FIRST_CONTROLS = 9;      // controls explained before the first journey; the rest is found in the pause menu
 const CREDITS_SPEED = 30;      // px per second
+const SLIDER_THUMB = 22;       // px, .gp-slider in styles.css
 
 let flameId = 0;
 
@@ -79,7 +81,6 @@ function requirementsOf(node) {
 export function createMenus(layer, root) {
   const stack = [];
   let loadingEl = null, loadingText = null, loadingFill = null, loadingTip = null, tipTimer = 0, tipIndex = -1;
-  let rotateEl = null;
   let pauseScreen = null, pauseResolve = null;
 
   // ================================================================ screen stack
@@ -127,12 +128,12 @@ export function createMenus(layer, root) {
     if (list.length === 0) return;
     const cur = document.activeElement;
     if (!list.includes(cur)) { list[0].focus(); return; }
-    const a = cur.getBoundingClientRect();
+    const a = stageRect(cur);
     const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     let best = null, bestScore = Infinity;
     for (const n of list) {
       if (n === cur) continue;
-      const b = n.getBoundingClientRect();
+      const b = stageRect(n);
       const ox = b.left + b.width / 2 - ax, oy = b.top + b.height / 2 - ay;
       const along = ox * dx + oy * dy - (dx ? a.width + b.width : a.height + b.height) / 2;
       if (along < -4) continue;             // beside it, not in that direction
@@ -171,7 +172,34 @@ export function createMenus(layer, root) {
     paint();
     input.addEventListener('input', () => { paint(); out.textContent = fmt(Number(input.value)); onInput(Number(input.value)); });
     input.addEventListener('change', () => onCommit());
+    dragOnTurnedStage(input);
     return el('label', 'gp-row gp-row--slider', el('span', 'gp-row__label', label), input, out);
+  }
+
+  /** Browsers disagree on dragging a range input that lies turned, so there the finger is followed here. */
+  function dragOnTurnedStage(input) {
+    const at = { x: 0, y: 0 };
+    let start = null;             // value at pointerdown while a finger is on the slider
+    const follow = (e) => {
+      const r = stageRect(input);
+      toStage(e.clientX, e.clientY, at);
+      const share = clamp01((at.x - r.left - SLIDER_THUMB / 2) / (r.width - SLIDER_THUMB)), was = input.value;
+      input.value = String(Number(input.min) + share * (input.max - input.min));       // the input rounds to its step
+      if (input.value !== was) input.dispatchEvent(new Event('input'));
+    };
+    input.addEventListener('touchstart', (e) => { if (stage.turned) e.preventDefault(); }, { passive: false });
+    input.addEventListener('pointerdown', (e) => {
+      if (!stage.turned || start !== null) return;
+      e.preventDefault();
+      input.setPointerCapture(e.pointerId);
+      start = input.value;
+      follow(e);
+    });
+    input.addEventListener('pointermove', (e) => { if (start !== null) follow(e); });
+    input.addEventListener('lostpointercapture', () => {
+      if (start !== null && input.value !== start) input.dispatchEvent(new Event('change'));
+      start = null;
+    });
   }
 
   function toggle(label, value, onChange) {
@@ -227,7 +255,7 @@ export function createMenus(layer, root) {
         el('div', 'gp-title__inner', logo('lg'),
           el('nav', 'gp-title__menu', cont, chapters, fresh),
           el('nav', 'gp-title__minor', settings, credits)),
-        el('p', 'gp-title__hint', 'Am besten im Querformat und mit Ton'));
+        el('p', 'gp-title__hint', 'Am besten quer gehalten und mit Ton'));
       s.focus = fresh;
       open(s, null);
       const checkSave = () => Promise.resolve(G.save?.hasSave?.()).then((v) => {
@@ -355,7 +383,7 @@ export function createMenus(layer, root) {
     });
   }
 
-  // ================================================================ loading + rotate hint
+  // ================================================================ loading
   function nextTip() {
     tipIndex = (tipIndex + 1 + (tipIndex < 0 ? Math.floor(Math.random() * LORE_TIPS.length) : 0)) % LORE_TIPS.length;
     loadingTip.classList.remove('is-in');
@@ -390,16 +418,6 @@ export function createMenus(layer, root) {
     if (!loadingEl?.isConnected) return;
     clearInterval(tipTimer);
     loadingEl.remove();
-  }
-
-  /** Show / hide the "rotate your device" overlay. */
-  function showRotateHint(on) {
-    if (!rotateEl) {
-      rotateEl = el('section', 'gp-screen gp-rotate', icon('rotate'),
-        el('h2', 'gp-h2', 'Bitte Gerät drehen'), el('p', 'gp-sub', 'Glutpfad wird im Querformat gespielt.'));
-    }
-    if (on && !rotateEl.isConnected) layer.append(rotateEl);
-    else if (!on) rotateEl.remove();
   }
 
   // ================================================================ settings
@@ -1133,7 +1151,7 @@ export function createMenus(layer, root) {
 
   // ================================================================ public
   return {
-    showTitle, showClassSelect, showLoading, hideLoading, showRotateHint, showSettings, showPause, showGameOver,
+    showTitle, showClassSelect, showLoading, hideLoading, showSettings, showPause, showGameOver,
     showChapterComplete, showCamp, showCredits,
 
     /** Close the pause menu from outside (game resumed by key). */

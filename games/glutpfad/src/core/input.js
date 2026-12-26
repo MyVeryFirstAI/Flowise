@@ -7,6 +7,7 @@
 //   look.dx turn right +,  look.dy look down + (radians this frame, sensitivity and invertY applied)
 import { G } from './ctx.js';
 import { ACTIONS } from '../story/schema.js';
+import { stage, isTouchFirst } from './stage.js';
 import { clamp } from './util.js';
 
 /** Bit per input source, so one source releasing an action never cancels another one holding it. */
@@ -41,15 +42,6 @@ const MAX_LOOK_PER_FRAME = 0.7;
 const MAX_LOCK_FAILURES = 2;        // unanswered/refused pointer-lock requests before falling back to drag-look
 const LOCK_RETRY_MS = 1500;         // browsers refuse to re-lock right after Esc; wait before asking again
 const ESC_DEDUPE_MS = 300;          // Esc that leaves pointer lock may or may not also arrive as a key event
-
-function detectTouchDevice() {
-  if (typeof window === 'undefined') return false;
-  const forced = new URLSearchParams(window.location.search).get('touch');
-  if (forced === '1') return true;
-  if (forced === '0') return false;
-  if (typeof window.matchMedia === 'function') return window.matchMedia('(pointer: coarse)').matches;
-  return (navigator.maxTouchPoints ?? 0) > 0;
-}
 
 function isTextField(el) {
   if (!el || !el.tagName) return false;
@@ -100,7 +92,7 @@ export function createInput(canvas) {
   const input = {
     move: { x: 0, y: 0 },
     look: { dx: 0, dy: 0 },
-    isTouch: detectTouchDevice(),
+    isTouch: isTouchFirst(),
     /** 'keyboard' | 'touch' | 'gamepad' — the device used last (for prompts). */
     device: 'keyboard',
     pointerLocked: false,
@@ -203,7 +195,7 @@ export function createInput(canvas) {
     setAction(action, down) { markDevice('touch'); setAction(action, down, SRC.touch); },
     /** Touch controls: analogue stick, x right +, y forward +, length ≤ 1. */
     setStick(x, y) { stick.x = enabled ? x : 0; stick.y = enabled ? y : 0; },
-    /** Touch controls: camera drag in CSS pixels (right +, down +). */
+    /** Touch controls: camera drag in stage pixels (right +, down +). */
     addLookPixels(dx, dy) {
       if (!enabled) return;
       touchLook.x += dx * TOUCH_RAD_PER_PX * sens;
@@ -373,8 +365,9 @@ export function createInput(canvas) {
     if (!enabled) return;
     // Locked: free look. Not locked: drag-look while any mouse button is held on the canvas.
     if (!input.pointerLocked && mouseButtons === 0) return;
-    lookAcc.x += (e.movementX || 0) * MOUSE_RAD_PER_PX * sens;
-    lookAcc.y += (e.movementY || 0) * MOUSE_RAD_PER_PX * sens;
+    const mx = e.movementX || 0, my = e.movementY || 0;
+    lookAcc.x += (stage.turned ? my : mx) * MOUSE_RAD_PER_PX * sens;
+    lookAcc.y += (stage.turned ? -mx : my) * MOUSE_RAD_PER_PX * sens;
   }
 
   // ---------------------------------------------------------------------------------------------- gamepad

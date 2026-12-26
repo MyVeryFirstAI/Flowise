@@ -106,6 +106,18 @@ const LEAFY_RIM = /* glsl */`
   }
 `;
 
+/** Light that comes through leaves and blades when one looks toward sun or moon, and a faint glow on their lee side. */
+const TRANSLUCENT = (grass) => /* glsl */`
+  #include <emissivemap_fragment>
+  #if NUM_DIR_LIGHTS > 0
+  ${grass ? '' : 'if (vMapUv.x > 64.0)'} {
+    float tThrough = max(dot(normalize(-vViewPosition), directionalLights[0].direction), 0.0);
+    float tLee = ${grass ? '0.0' : 'max(-dot(normalize(vNormal), directionalLights[0].direction), 0.0)'};
+    totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * vec3(0.36, 0.38, 0.14) * (tThrough * tThrough * tThrough * ${grass ? '0.55' : '0.9'} + tLee * 0.3);
+  }
+  #endif
+`;
+
 function inject(mat, def) {
   const glowK = { value: def.glow ?? 0 };
   mat.onBeforeCompile = (shader) => {
@@ -125,6 +137,7 @@ function inject(mat, def) {
       fs = fs.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);\nnonPerturbedNormal = normal;');
     }
     if (def.leafy) fs = fs.replace('#include <map_fragment>', LEAFY_RIM);
+    if (def.leafy || def.wind === 'grass') fs = fs.replace('#include <emissivemap_fragment>', TRANSLUCENT(def.wind === 'grass'));
     if (def.glow) {
       fs = fs.replace('#include <common>', '#include <common>\nuniform float uGlowK;\nvarying float vGlow;');
       fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow * uGlowK);');

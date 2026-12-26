@@ -238,6 +238,18 @@ function blend(fa, fb, { freq = 4, lo = 0.46, hi = 0.58, settle = 0, seed = 1 })
   };
 }
 
+/** Snow that has settled on the ledges of a rock face: broken horizontal bands instead of spots. */
+function ledges(fa, fb, { strata = 4, cover = 0.5, seed = 1 }) {
+  const pa = { r: 0, g: 0, b: 0, h: 0 }, pb = { r: 0, g: 0, b: 0, h: 0 };
+  return (u, v, o) => {
+    fa(u, v, pa); fb(u, v, pb);
+    const band = 0.5 + 0.5 * Math.sin((v * strata + fbm(u, v, 2, 2, 3, seed) * 1.2) * TAU);
+    const patch = fbm(u, v, 4, 9, 4, seed + 5), keep = smoothstep(0.36, 0.6, fbm(u, v, 3, 3, 2, seed + 9));   // ledges break off and end
+    const t = smoothstep(0.5, 0.74, (band * 0.3 + patch * 0.8) * (0.62 + 0.42 * keep) + (cover - 0.5) * 0.5) * 0.8;
+    o.r = lerp(pa.r, pb.r, t); o.g = lerp(pa.g, pb.g, t); o.b = lerp(pa.b, pb.b, t); o.h = lerp(pa.h, pb.h, t);
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Baking: pattern → canvas textures (albedo + optional normal map from the height field)
 // ---------------------------------------------------------------------------------------------
@@ -567,15 +579,15 @@ const BIOME_DEFS = {
     base: snow({ white: 0xaab3bd, shade: 0x7b899c, seed: 361 }),
     path: blend(snow({ white: 0x919ba6, shade: 0x677483, seed: 363 }),
       rock({ dark: 0x35373a, mid: 0x5f6468, light: 0x868c90, freq: 5, seed: 365 }), { freq: 6, lo: 0.5, hi: 0.58, seed: 367 }),
-    cliff: blend(rock({ dark: 0x1f2124, mid: 0x44484d, light: 0x6c7278, freq: 3, strata: 4, seed: 369 }),
-      snow({ white: 0xa9b1bb, shade: 0x828e9d, seed: 371 }), { freq: 4, lo: 0.52, hi: 0.6, settle: 0.8, seed: 373 }),
+    cliff: ledges(rock({ dark: 0x23262a, mid: 0x4a4f55, light: 0x70777e, freq: 3, strata: 4, seed: 369 }),
+      snow({ white: 0xa9b1bb, shade: 0x828e9d, seed: 371 }), { strata: 4, cover: 0.52, seed: 373 }),
   }),
   ruins: () => ({
     base: blend(soil({ dark: 0x33353a, mid: 0x5c5f66, light: 0x868991, freq: 6, grain: 0.45, seed: 381 }),
       grass({ dark: 0x2e322f, mid: 0x51564f, light: 0x777b72, seed: 383 }), { freq: 5, lo: 0.52, hi: 0.62, seed: 385 }),
     path: cobble({ stone: 0x807c76, stoneB: 0x625e5a, mortar: 0x3a3733, freq: 11, seed: 387 }),
-    cliff: blend(tiles({ stone: 0x6d675e, stoneB: 0x504c46, gap: 0x24221f, nx: 3, ny: 6, offset: 0.5, bevel: 0.1, wear: 1.2, seed: 389 }),
-      rock({ dark: 0x2a2824, mid: 0x55514a, light: 0x777268, seed: 391 }), { freq: 3, lo: 0.48, hi: 0.56, seed: 393 }),
+    cliff: blend(rock({ dark: 0x2a2824, mid: 0x55514a, light: 0x7a746a, freq: 3, strata: 5, cracks: 0.7, seed: 391 }),
+      soil({ dark: 0x33353a, mid: 0x55585d, light: 0x7a7d83, freq: 6, grain: 0.45, seed: 389 }), { freq: 4, lo: 0.5, hi: 0.66, settle: 0.5, seed: 393 }),
   }),
   grove: () => ({
     base: grass({ dark: 0x2c3d3a, mid: 0x556c64, light: 0x86a096, dry: 0xaab4c2, dryAmount: 0.4, seed: 401 }),
@@ -588,8 +600,8 @@ const BIOME_DEFS = {
     base: blend(soil({ dark: 0x444a52, mid: 0x6e757e, light: 0x8e959e, freq: 6, grain: 0.4, seed: 421 }),
       snow({ white: 0xb0b8c2, shade: 0x828e9e, seed: 423 }), { freq: 9, lo: 0.44, hi: 0.62, settle: -0.4, seed: 425 }),
     path: ice({ base: 0x88a6b8, deep: 0x4a6d86, crack: 0xcfdfe8, freq: 4, seed: 427 }),
-    cliff: blend(rock({ dark: 0x0f1114, mid: 0x262a30, light: 0x444a52, freq: 3, strata: 5, cracks: 0.9, seed: 429 }),
-      ice({ base: 0x9ec2d8, deep: 0x5a86a4, crack: 0xeaf6fc, freq: 6, seed: 431 }), { freq: 4, lo: 0.56, hi: 0.62, seed: 433 }),
+    cliff: ledges(rock({ dark: 0x1c2027, mid: 0x3a424c, light: 0x5d6773, freq: 3, strata: 5, cracks: 0.9, seed: 429 }),
+      snow({ white: 0xa9b7c6, shade: 0x7489a0, seed: 431 }), { strata: 5, cover: 0.42, seed: 433 }),
   }),
   citadel: () => ({
     base: tiles({ stone: 0x45434c, stoneB: 0x35333c, gap: 0x1a191f, nx: 4, ny: 4, bevel: 0.05, wear: 0.5, seed: 441 }),

@@ -1,19 +1,21 @@
 // UI facade (G.ui): an HTML/CSS overlay inside #ui composed of the HUD, story presentation and menus.
 // createUI() only builds the object; all DOM work starts in init().
 import { G } from '../core/ctx.js';
+import { stage, onStageChange } from '../core/stage.js';
 import { clamp } from '../core/util.js';
 import { el, isTouchDevice } from './kit.js';
 import { createHud } from './hud.js';
 import { createMenus } from './menus.js';
 import { createDialogue } from './dialogue.js';
 import { createMarkers } from './markers.js';
+import { showTurnNote } from './turnnote.js';
 
 const HOST_TIMEOUT = 250;     // ms without a host update before the UI animates itself
-// Footprint of the touch controls (ui/touch.js): they scale with the viewport relative to 844×390 and keep
+// Footprint of the touch controls (ui/touch.js): they scale with the stage relative to 844×390 and keep
 // the stick within TOUCH_STICK_SPAN px of one side and the button cluster within TOUCH_CLUSTER_SPAN px of the
 // other. styles.css mirrors these numbers for the subtitle column (.gp-hud__bc).
 const TOUCH_REF_W = 844, TOUCH_REF_H = 390, TOUCH_SCALE_MIN = 0.86, TOUCH_SCALE_MAX = 1.3;
-const TOUCH_STICK_SPAN = 184, TOUCH_CLUSTER_SPAN = 272;
+const TOUCH_STICK_SPAN = 184, TOUCH_STICK_SPAN_NARROW = 156, TOUCH_CLUSTER_SPAN = 272;
 
 /**
  * Create the UI system. Call `init()` once the page has a #ui element (it is created when missing).
@@ -26,20 +28,19 @@ export function createUI(rootEl) {
   let root = null, hud = null, menus = null, dialogue = null, markers = null;
   let lastNow = 0, lastHost = 0, lastState = null, raf = 0;
   let cinematic = false;
-  let portraitQuery = null;
   let layers = [];
-  let safe = null;              // spans the width between the side safe areas (notch)
   const offs = [];
 
   function measure() {
-    view.w = root.clientWidth || window.innerWidth || 1;
-    view.h = root.clientHeight || window.innerHeight || 1;
+    root.classList.toggle('is-narrow', stage.narrow);
+    view.w = root.clientWidth || stage.w;
+    view.h = root.clientHeight || stage.h;
     // Side insets for edge-clamped markers: on touch they stay between the stick and the button cluster.
     if (isTouchDevice()) {
       const u = clamp(Math.min(view.w / TOUCH_REF_W, view.h / TOUCH_REF_H), TOUCH_SCALE_MIN, TOUCH_SCALE_MAX);
-      const stick = TOUCH_STICK_SPAN * u, cluster = TOUCH_CLUSTER_SPAN * u;
-      view.padL = safe.offsetLeft + (G.settings?.lefty ? cluster : stick);
-      view.padR = view.w - safe.offsetLeft - safe.offsetWidth + (G.settings?.lefty ? stick : cluster);
+      const stick = (stage.narrow ? TOUCH_STICK_SPAN_NARROW : TOUCH_STICK_SPAN) * u, cluster = TOUCH_CLUSTER_SPAN * u;
+      view.padL = stage.insets.l + (G.settings?.lefty ? cluster : stick);
+      view.padR = stage.insets.r + (G.settings?.lefty ? stick : cluster);
     } else {
       view.padL = view.padR = Math.min(64, view.w * 0.08);
     }
@@ -83,12 +84,10 @@ export function createUI(rootEl) {
     measure();
   }
 
-  /** A phone held upright freezes the game behind the rotate hint; turning it back continues where it stopped. */
-  function onPortraitChange() {
-    const on = portraitQuery.matches;
-    menus.showRotateHint(on);
-    if (on) G.game?.pause?.({ portrait: true });
-    else if (G.game?.portrait) G.game.resume();
+  /** First start on a page that stays upright: say once how to hold the device. */
+  function offerTurnNote() {
+    if (!stage.turned || G.settings?.seenTurnNote !== false) return;
+    offs.push(showTurnNote(() => { G.settings.seenTurnNote = true; G.save?.saveSettings?.(); }));
   }
 
   function bindEvents() {
@@ -110,7 +109,6 @@ export function createUI(rootEl) {
     on('chapter:loaded', () => { hud.reset(); markers.set(null); dialogue.clearBarks(); ui.setObjective(''); });
     on('state:changed', (p) => {
       if (p?.from === 'paused' || p?.to === 'playing') menus.hidePause();
-      if (p?.to === 'playing' && portraitQuery.matches) queueMicrotask(onPortraitChange);     // loaded while held upright
     });
   }
 
@@ -129,8 +127,7 @@ export function createUI(rootEl) {
       }
       root.classList.add('gp-ui');
       ui.root = root;
-      safe = el('i', 'gp-safe');
-      const hudLayer = el('div', 'gp-layer gp-layer--hud', safe);
+      const hudLayer = el('div', 'gp-layer gp-layer--hud');
       const storyLayer = el('div', 'gp-layer gp-layer--story');
       const menuLayer = el('div', 'gp-layer gp-layer--menu');
       layers = [hudLayer, storyLayer, menuLayer];
@@ -142,17 +139,14 @@ export function createUI(rootEl) {
 
       const ro = new ResizeObserver(measure);
       ro.observe(root);
-      offs.push(() => ro.disconnect());
+      offs.push(() => ro.disconnect(), onStageChange(measure));     // the insets can change without the size
       window.addEventListener('keydown', onKeyDown, true);
       offs.push(() => window.removeEventListener('keydown', onKeyDown, true));
-      portraitQuery = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 900px)');
-      portraitQuery.addEventListener('change', onPortraitChange);
-      offs.push(() => portraitQuery.removeEventListener('change', onPortraitChange));
 
       bindEvents();
       measure();
       applySettings();
-      if (portraitQuery.matches) menus.showRotateHint(true);
+      offerTurnNote();
       lastNow = performance.now();
       raf = requestAnimationFrame(watchdog);
     },
@@ -180,7 +174,7 @@ export function createUI(rootEl) {
       menus.hideLoading();
       for (const layer of layers) layer.remove();       // other modules (touch controls) keep their own nodes
       layers = [];
-      root.classList.remove('gp-ui', 'is-touch', 'is-lefty', 'is-dialogue', 'is-cinematic', 'has-menu', 'has-prompt');
+      root.classList.remove('gp-ui', 'is-touch', 'is-narrow', 'is-lefty', 'is-dialogue', 'is-cinematic', 'has-menu', 'has-prompt');
       root = null; ui.root = null;
     },
 
@@ -197,7 +191,6 @@ export function createUI(rootEl) {
     showCamp: (nextChapter) => menus.showCamp(nextChapter),
     showCredits: (opts) => menus.showCredits(opts),
     showSettings: () => menus.showSettings(),
-    showRotateHint: (on) => menus.showRotateHint(!!on),
     /** True while a menu screen is open. */
     get menuOpen() { return menus?.open ?? false; },
 

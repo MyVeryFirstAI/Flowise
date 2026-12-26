@@ -2,6 +2,7 @@
 // buttons on top. Builds its own DOM under the given root and injects its own <style> once.
 // All touches are tracked per pointer id, so moving, turning the camera and holding buttons work together.
 import { G } from '../core/ctx.js';
+import { stage, toStage, onStageChange } from '../core/stage.js';
 import { clamp, clamp01, smoothstep } from '../core/util.js';
 
 const STYLE_ID = 'gp-touch-style';
@@ -141,7 +142,7 @@ const CSS = `
 .gp-mini.is-active{color:#fff0cc}
 
 .gp-interact{border-radius:999px;border:1.5px solid rgba(222,182,108,.8);padding:0 20px 0 12px;gap:8px;
-  justify-content:flex-start;white-space:nowrap;max-width:44vw;font-size:16px;letter-spacing:.01em;color:#f3ddb0;
+  justify-content:flex-start;white-space:nowrap;max-width:44cqw;font-size:16px;letter-spacing:.01em;color:#f3ddb0;
   background:linear-gradient(to bottom,rgba(58,46,32,.78),rgba(14,11,8,.84));
   box-shadow:0 2px 12px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,228,170,.12);
   opacity:0;visibility:hidden;transform:translateY(8px);
@@ -178,8 +179,9 @@ function injectStyle() {
 
 const R_INNER = 98, R_OUTER = 170;          // arc radii around the attack button (CSS px at scale 1)
 const ATTACK = { size: 88, margin: 22, bottom: 20 };
-const STICK = { radius: 58, knob: 54, dead: 0.14, restX: 110, restY: 106, zone: 0.46 };
+const STICK = { radius: 58, knob: 54, dead: 0.14, restX: 110, restXNarrow: 82, restY: 106, zone: 0.46 };
 const MINI = { size: 56, gap: 2, top: 46, side: 6 };   // below the strip a host app may cover with its own buttons
+const SHORT = 350;                          // below this stage height the cluster moves down to stay clear of the system buttons
 const DRAG_LOOK_THRESHOLD = 12;             // px before a held attack/block finger starts turning the camera
 
 /** Buttons on the thumb arcs: `deg` is measured at the attack button from "inward" (0°) up to "above" (90°). */
@@ -227,11 +229,6 @@ export function createTouchControls(root, opts = {}) {
   layer.className = 'gp-touch';
   layer.hidden = true;
   layer.setAttribute('data-gp', 'touch');
-
-  const probe = document.createElement('div');   // resolves the safe-area insets to pixels
-  probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;' +
-    'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
-  layer.appendChild(probe);
 
   // --- stick
   const stickEl = document.createElement('div');
@@ -304,8 +301,9 @@ export function createTouchControls(root, opts = {}) {
   // --- state
   /** pointerId → {kind:'stick'|'look'|'button', button, x, y, t, startX, startY, dragging} */
   const pointers = new Map();
+  const point = { x: 0, y: 0 };     // scratch: the current event in stage pixels
   const stick = { cx: 0, cy: 0, restX: 0, restY: 0, radius: STICK.radius, pointer: null };
-  const view = { w: 0, h: 0, scale: 1, lefty: false, insets: { t: 0, r: 0, b: 0, l: 0 } };
+  const view = { w: 0, h: 0, scale: 1, lefty: false, turned: stage.turned, insets: stage.insets };
   const cache = { classDef: undefined, level: -1, emberStep: -1, emberFull: false, potions: -1, prompt: undefined,
     mode: undefined, locked: undefined, accent: undefined, attackIcon: 'sword', blockIcon: 'shield', abilitiesMap: undefined };
   let abilities = opts.abilities ?? null;
@@ -319,27 +317,19 @@ export function createTouchControls(root, opts = {}) {
 
   // ---------------------------------------------------------------------------------------------- layout
 
-  function readInsets() {
-    const cs = getComputedStyle(probe);
-    view.insets.t = parseFloat(cs.paddingTop) || 0;
-    view.insets.r = parseFloat(cs.paddingRight) || 0;
-    view.insets.b = parseFloat(cs.paddingBottom) || 0;
-    view.insets.l = parseFloat(cs.paddingLeft) || 0;
-  }
-
-  /** Recompute all positions for the current viewport, safe area and handedness. */
+  /** Recompute all positions for the current stage size, safe area and handedness. */
   function layout() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const { w, h } = stage;
     const s = clamp(Math.min(w / 844, h / 390), 0.86, 1.3);
     const lefty = !!G.settings?.lefty;
-    view.w = w; view.h = h; view.scale = s; view.lefty = lefty;
-    readInsets();
+    view.w = w; view.h = h; view.scale = s; view.lefty = lefty; view.insets = stage.insets;
     const ins = view.insets;
     const sideInset = lefty ? ins.l : ins.r;        // inset on the side that holds the action cluster
 
     // Action cluster: centres measured from the cluster corner, mirrored for left-handed play.
     const ax = sideInset + (ATTACK.margin + ATTACK.size / 2) * s;
-    const ay = ins.b + (ATTACK.bottom + ATTACK.size / 2) * s;
+    const bottom = h < SHORT ? Math.max(ATTACK.bottom * s, ins.b + 4) : ins.b + ATTACK.bottom * s;
+    const ay = bottom + ATTACK.size / 2 * s;
     let clusterEdge = 0;
     for (const def of ARC_BUTTONS) {
       const b = buttons.get(def.id);
@@ -356,7 +346,7 @@ export function createTouchControls(root, opts = {}) {
     // Interact pill: bottom row, just inward of the cluster.
     const pillH = 56 * Math.min(s, 1.15);
     interact.el.style.height = `${pillH}px`;
-    interact.el.style.bottom = `${ins.b + (ATTACK.bottom + 4) * s}px`;
+    interact.el.style.bottom = `${bottom + 4 * s}px`;
     interact.el.style.left = lefty ? `${clusterEdge + 14 * s}px` : 'auto';
     interact.el.style.right = lefty ? 'auto' : `${clusterEdge + 14 * s}px`;
 
@@ -377,7 +367,7 @@ export function createTouchControls(root, opts = {}) {
     stickEl.style.marginLeft = stickEl.style.marginTop = `${-base / 2}px`;
     knobEl.style.width = knobEl.style.height = `${knob}px`;
     knobEl.style.marginLeft = knobEl.style.marginTop = `${-knob / 2}px`;
-    const restFromEdge = (lefty ? ins.r : ins.l) + STICK.restX * s;
+    const restFromEdge = (lefty ? ins.r : ins.l) + (stage.narrow ? STICK.restXNarrow : STICK.restX) * s;
     stick.restX = lefty ? w - restFromEdge : restFromEdge;
     stick.restY = h - ins.b - STICK.restY * s;
     if (stick.pointer === null) placeStick(stick.restX, stick.restY, 0, 0);
@@ -413,19 +403,19 @@ export function createTouchControls(root, opts = {}) {
     return view.lefty ? x > view.w * (1 - STICK.zone) : x < view.w * STICK.zone;
   }
 
-  function startStick(rec, e) {
-    stick.pointer = e.pointerId;
+  function startStick(rec, id, p) {
+    stick.pointer = id;
     rec.kind = 'stick';
     const m = stick.radius + 12, ins = view.insets;
-    const cx = clamp(e.clientX, ins.l + m, view.w - ins.r - m);
-    const cy = clamp(e.clientY, ins.t + m, view.h - ins.b - m);
+    const cx = clamp(p.x, ins.l + m, view.w - ins.r - m);
+    const cy = clamp(p.y, ins.t + m, view.h - ins.b - m);
     stickEl.classList.add('is-active');
     placeStick(cx, cy, 0, 0);
-    moveStick(e);
+    moveStick(p);
   }
 
-  function moveStick(e) {
-    let dx = e.clientX - stick.cx, dy = e.clientY - stick.cy;
+  function moveStick(p) {
+    let dx = p.x - stick.cx, dy = p.y - stick.cy;
     const d = Math.hypot(dx, dy);
     const R = stick.radius;
     if (d > R) {
@@ -448,10 +438,10 @@ export function createTouchControls(root, opts = {}) {
     G.input?.setStick(0, 0);
   }
 
-  function feedLook(rec, e) {
-    const dx = e.clientX - rec.x, dy = e.clientY - rec.y;
-    const dtMs = Math.max(4, e.timeStamp - rec.t);
-    rec.x = e.clientX; rec.y = e.clientY; rec.t = e.timeStamp;
+  function feedLook(rec, p, time) {
+    const dx = p.x - rec.x, dy = p.y - rec.y;
+    const dtMs = Math.max(4, time - rec.t);
+    rec.x = p.x; rec.y = p.y; rec.t = time;
     // Slight acceleration: slow drags stay precise, quick flicks turn further.
     const speed = Math.hypot(dx, dy) / dtMs * 1000;
     const gain = 0.85 + 0.6 * smoothstep(250, 1700, speed);
@@ -463,28 +453,29 @@ export function createTouchControls(root, opts = {}) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     try { layer.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
-    const rec = { kind: 'look', button: null, x: e.clientX, y: e.clientY, t: e.timeStamp,
-      startX: e.clientX, startY: e.clientY, dragging: false };
+    const p = toStage(e.clientX, e.clientY, point);
+    const rec = { kind: 'look', button: null, x: p.x, y: p.y, t: e.timeStamp, startX: p.x, startY: p.y, dragging: false };
     pointers.set(e.pointerId, rec);
     const b = byElement.get(e.target.closest?.('.gp-btn'));
     if (b) {
       rec.kind = 'button'; rec.button = b;
       pressButton(b);
-    } else if (stick.pointer === null && isStickSide(e.clientX)) {
-      startStick(rec, e);
+    } else if (stick.pointer === null && isStickSide(p.x)) {
+      startStick(rec, e.pointerId, p);
     }
   }
 
   function onPointerMove(e) {
     const rec = pointers.get(e.pointerId);
     if (!rec) return;
-    if (rec.kind === 'stick') moveStick(e);
-    else if (rec.kind === 'look') feedLook(rec, e);
+    const p = toStage(e.clientX, e.clientY, point);
+    if (rec.kind === 'stick') moveStick(p);
+    else if (rec.kind === 'look') feedLook(rec, p, e.timeStamp);
     else if (rec.button.dragLook) {
       // Holding attack (charging) or block (aiming) and sliding the same thumb turns the camera.
-      if (!rec.dragging && Math.hypot(e.clientX - rec.startX, e.clientY - rec.startY) > DRAG_LOOK_THRESHOLD) {
-        rec.dragging = true; rec.x = e.clientX; rec.y = e.clientY; rec.t = e.timeStamp;
-      } else if (rec.dragging) feedLook(rec, e);
+      if (!rec.dragging && Math.hypot(p.x - rec.startX, p.y - rec.startY) > DRAG_LOOK_THRESHOLD) {
+        rec.dragging = true; rec.x = p.x; rec.y = p.y; rec.t = e.timeStamp;
+      } else if (rec.dragging) feedLook(rec, p, e.timeStamp);
     }
   }
 
@@ -670,11 +661,12 @@ export function createTouchControls(root, opts = {}) {
     G.events.on('settings:changed', () => { if (visible) layout(); }),
     G.events.on('input:device', () => refresh()),
     G.events.on('input:reset', () => releaseAll()),
+    onStageChange(() => {
+      if (view.turned !== stage.turned) releaseAll();      // the fingers now lie somewhere else in the picture
+      view.turned = stage.turned;
+      if (visible) layout();
+    }),
   ];
-  const onResize = () => { if (visible) layout(); };
-  window.addEventListener('resize', onResize);
-  window.addEventListener('orientationchange', onResize);
-  window.visualViewport?.addEventListener('resize', onResize);
 
   const api = {
     /** Root element of the controls. */
@@ -710,9 +702,6 @@ export function createTouchControls(root, opts = {}) {
       clearTimeout(hideTimer);
       releaseAll();
       for (const off of unsubscribe) off();
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
-      window.visualViewport?.removeEventListener('resize', onResize);
       layer.remove();
     },
   };

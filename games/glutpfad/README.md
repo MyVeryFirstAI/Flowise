@@ -1,7 +1,8 @@
 # Glutpfad – Die letzte Flamme
 
 Ein eigenständiges 3D-Fantasy-Action-Abenteuer für den Browser – gedacht für Smartphones und Tablets im
-Querformat, ebenso spielbar mit Tastatur und Maus.
+Querformat, ebenso spielbar mit Tastatur und Maus. Bleibt die Seite hochkant (Drehsperre, App nur im Hochformat), liegt das
+ganze Spiel um 90 Grad gedreht im Bild: Man hält das Gerät einfach quer.
 
 Über dem Land Aldermark liegt das Verlöschen: Jedes Feuer stirbt, die Sonne verblasst, und aus der kalten Dämmerung
 kommen die Fahlen. Der Halbling **Milo Distelkamm** trägt die letzte lebendige Herdglut in seiner Laterne. Du bist
@@ -51,7 +52,8 @@ index.html            Seite mit Canvas, UI-Wurzel und Start-/Fehleranzeige
 styles.css            gesamtes CSS der Oberfläche
 vendor/               three.js (ESM, unverändert)
 src/main.js           erzeugt alle Systeme und startet das Spiel
-src/core/             Spielablauf (game.js), Speichern (save.js), Einstellwerte (config.js), Eingabe, Kamera
+src/core/             Spielablauf (game.js), Speichern (save.js), Einstellwerte (config.js), Bühne (stage.js: dreht das Bild auf
+                      hochkanten Seiten), Eingabe, Kamera
 src/render/           Renderer, Nachbearbeitung, Himmel, Wetter, Partikel, Materialien, freie Sicht auf die Figur (sight.js)
 src/world/            Gelände, Kollision, Wegfindung, Wasser, Requisiten und Bauwerke
 src/entities/         Figuren-Rig und Animation, Spielfigur, Milo, Gegner, Bosse, NPCs, Geschosse
@@ -102,7 +104,8 @@ Gesamtprüfung sind die ersten vier Befehle.
 | `node tools/dev-core-camera.mjs` | Kamera an Wänden, in engen Gassen und in allen Boss-Arenen |
 | `node tools/dev-walk.mjs` | läuft zufällige Wege in jedem Kapitel ab und meldet Stellen, an denen man hängen bleibt |
 | `node tools/dev-core-saves.mjs` | alte und beschädigte Spielstände |
-| `node tools/dev-ui.mjs all 844,932 --notch` | jeder Bildschirm in Telefongrößen mit Prüfung auf Überlappungen |
+| `node tools/dev-ui.mjs all 844,932 --notch` | jeder Bildschirm in Telefongrößen mit Prüfung auf Überlappungen (`upright` statt der Größen: hochkant gehaltene Geräte) |
+| `node tools/dev-turned.mjs` | gedrehtes Bild auf hochkanter Seite: Menüs, Dialog, Entscheidung, Stick, Kamera, alle Tasten und ein Kampf mit echten Berührungen, Drehen mitten im Spiel |
 | `node tools/perf.mjs` | misst Simulations- und Renderzeit, Draw-Calls, Dreiecke, Lichter und DOM-Schreibzugriffe mit 12 Gegnern an der dichtesten Stelle (`--chapter all`, `--quality low,medium`, `--enemies`, `--frames`, `--poi`, `--desktop`) und prüft das Budget |
 
 Im Browser hilft `?debug=1` mit weiteren Parametern: `class=elf|dwarf|human`, `chapter=<Nummer>|sandbox`,
@@ -117,7 +120,7 @@ brauchen einen laufenden Server; wie sie aufgerufen werden, steht im Kopf jeder 
 
 - Kein Mensch hat das Spiel bisher auf diesem Stand durchgespielt. Schwierigkeit, Verständlichkeit, Humor und Tempo sind nur
   mit dem Autopiloten und an Bildschirmfotos geprüft, die Spielzeit ist gerechnet.
-- Kein echtes Telefon oder Tablet: Touch, Hochkant-Hinweis und Displaygrößen wurden im Headless-Browser nachgestellt. Bildrate,
+- Kein echtes Telefon oder Tablet: Touch, das gedrehte Bild auf hochkanten Seiten und Displaygrößen wurden im Headless-Browser nachgestellt. Bildrate,
   Erwärmung und Akkuverbrauch auf echten Geräten sind unbekannt; gemessen sind Draw-Calls, Dreiecke und Rechenzeit der
   Simulation, gerendert wurde dabei in Software.
 - Nur Chromium. Safari (iPhone, iPad) und Firefox sind ungeprüft, vor allem Ton, Vollbild und WebGL-Eigenheiten.

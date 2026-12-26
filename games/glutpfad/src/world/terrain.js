@@ -2,7 +2,7 @@
 // derived fields (normals, corridor edge distance, walk blocking) and chunked, splat-shaded meshes.
 import * as THREE from '../three.js';
 import { clamp, clamp01, lerp, smoothstep, fbm2, noise2, ridged2 } from '../core/util.js';
-import { groundTextures } from '../render/materials.js';
+import { getNoiseTexture, groundTextures } from '../render/materials.js';
 
 /** Steepest slope an actor can walk on. */
 export const MAX_SLOPE_DEG = 40;
@@ -206,6 +206,7 @@ uniform sampler2D tBase;
 uniform sampler2D tPath;
 uniform sampler2D tCliff;
 uniform sampler2D tControl;
+uniform sampler2D tVary;
 uniform vec3 uColBase;
 uniform vec3 uColPath;
 uniform vec3 uColCliff;
@@ -214,6 +215,7 @@ uniform vec4 uScale;
 uniform vec2 uInvSize;
 uniform vec2 uCliffRange;
 uniform float uTintMax;
+uniform float uDamp;
 uniform float uGrainNorm;
 uniform float uCliffNorm;
 #ifdef TERRAIN_DETAIL
@@ -224,7 +226,7 @@ varying vec3 vTerrPos;
 varying vec3 vTerrN;
 `;
 // Replaces <map_fragment>: control texture = (path, wetness, tint mask, macro shade). Path and cliff are sampled only
-// where they show (explicit gradients, so the branches are safe): plain ground costs three texture reads.
+// where they show (explicit gradients, so the branches are safe): plain ground costs four texture reads (three on low).
 const TERRAIN_MAP_FRAG = /* glsl */`
 vec3 tN = normalize(vTerrN);
 vec2 tUv = vTerrPos.xz;
@@ -244,10 +246,20 @@ float tFar = smoothstep(8.0, 70.0, length(vViewPosition));
 tBaseCol = mix(tBaseCol, texture2D(tBase, tUv.yx * uScale.y).rgb, tFar * 0.7 + 0.2);
 #endif
 tBaseCol *= uColBase;
+// patches a few steps wide: paler and darker, warmer and cooler, so open ground is not one even carpet
+vec4 tVar = texture2D(tVary, tUv * 0.043 + tUv.yx * 0.011);
+tBaseCol *= (0.7 + 0.6 * tVar.r) * (1.0 + (tVar.g - 0.5) * vec3(0.3, 0.06, -0.24));
+float tRelief = 0.0;
 float tTint = tCtl.b * uTintMax * smoothstep(0.5, 0.2, tSlope + (tGrain - 0.5) * 0.25);
 vec3 tCol = mix(tBaseCol, uColTint * (0.72 + 0.56 * tGrain), tTint);
 float tPathW = smoothstep(0.26, 0.62, tCtl.r + (tGrain - 0.5) * 0.36);
-if (tPathW > 0.004) tCol = mix(tCol, textureGrad(tPath, tUv * uScale.z, tDx.xz * uScale.z, tDy.xz * uScale.z).rgb * uColPath, tPathW * 0.94);
+float tDamp = 0.0;
+if (tPathW > 0.004) {
+  vec3 tPathCol = textureGrad(tPath, tUv * uScale.z, tDx.xz * uScale.z, tDy.xz * uScale.z).rgb;
+  tDamp = tPathW * smoothstep(0.58, 0.8, tVar.g + (0.5 - tVar.r) * 0.3) * uDamp;      // damp hollows: darker, and they mirror lights
+  tRelief = tPathCol.g * tPathW;
+  tCol = mix(tCol, tPathCol * uColPath * (0.8 + 0.4 * tVar.r) * (1.0 - 0.35 * tDamp), tPathW * 0.94);
+}
 float tCliffW = smoothstep(uCliffRange.x, uCliffRange.y, tSlope + (tGrain - 0.5) * 0.14 + (tCtl.a - 0.5) * 0.1);
 if (tCliffW > 0.004) {
   float tWx = tN.x * tN.x, tWz = tN.z * tN.z;
@@ -260,6 +272,7 @@ if (tCliffW > 0.004) {
   vec2 tBx = vec2(tDx.x + tDx.z, tDx.y) * uScale.w * 0.19, tBy = vec2(tDy.x + tDy.z, tDy.y) * uScale.w * 0.19;
   float tMass = clamp(textureGrad(tCliff, tBig, tBx, tBy).g * uCliffNorm, 0.0, 1.0);
   tCliffCol = mix(tCliffCol, vec3(tMass) / max(uCliffNorm, 1e-3), tFar * 0.55) * (0.5 + tMass);
+  tRelief = mix(tRelief, tCliffCol.g, tCliffW);
   tCol = mix(tCol, tCliffCol * uColCliff, tCliffW);
 }
 tCol *= (0.5 + tCtl.a) * (1.0 - 0.5 * tCtl.g);
@@ -267,6 +280,7 @@ diffuseColor.rgb *= tCol;
 `;
 const TERRAIN_ROUGH_FRAG = /* glsl */`
 roughnessFactor = mix(roughnessFactor, 0.32, tCtl.g * 0.85);
+roughnessFactor = mix(roughnessFactor, 0.62, tDamp);
 `;
 const TERRAIN_NORMAL_FRAG = /* glsl */`
 #ifdef TERRAIN_FACET
@@ -276,6 +290,13 @@ normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPo
 vec3 tDn = texture2D(tDetailN, tUv * uScale.x).xyz * 2.0 - 1.0;
 float tDnW = uDetail * (1.0 - tPathW) * (1.0 - tCliffW) * (1.0 - smoothstep(14.0, 45.0, length(vViewPosition)));
 normal = normalize(normal + (viewMatrix * vec4(tDn.x, 0.0, tDn.y, 0.0)).xyz * tDnW);
+// paving stones and rock catch the light by the brightness of their own texture (derivatives, no further read)
+float tRel = 0.075 * max(tPathW, tCliffW) * (1.0 - smoothstep(9.0, 26.0, length(vViewPosition)));
+if (tRel > 0.002) {
+  vec3 tSx = dFdx(vViewPosition), tSy = dFdy(vViewPosition), tR1 = cross(tSy, normal), tR2 = cross(normal, tSx);
+  float tDet = dot(tSx, tR1);
+  normal = normalize(abs(tDet) * normal - sign(tDet) * tRel * (clamp(dFdx(tRelief), -0.12, 0.12) * tR1 + clamp(dFdy(tRelief), -0.12, 0.12) * tR2));
+}
 #endif
 `;
 
@@ -848,6 +869,8 @@ export class Terrain {
       uGrainNorm: { value: gt?.base?.isTexture && gt.colors?.base?.isColor ? 0.5 / Math.max(0.02, gt.colors.base.g) : 1 },
       uCliffNorm: { value: cliff.tex === grain ? 1 : 0.5 / Math.max(0.02, gt.colors?.cliff?.g ?? 0.5) },
       tDetailN: { value: detail },
+      tVary: { value: getNoiseTexture() },
+      uDamp: { value: this.style.snow || this.style.blocks ? 0 : 0.8 },
       uDetail: { value: 0.3 },
     };
     if (detail && (detail.wrapS !== THREE.RepeatWrapping || detail.wrapT !== THREE.RepeatWrapping)) {

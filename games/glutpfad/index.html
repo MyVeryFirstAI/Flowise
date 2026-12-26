@@ -15,8 +15,7 @@
   #boot {
     position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
     box-sizing: border-box; background: #050404; color: #e9dfc8; text-align: center;
-    padding: max(24px, env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px))
-      max(24px, env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left, 0px));
+    padding: max(24px, var(--st, 0px)) max(24px, var(--sr, 0px)) max(24px, var(--sb, 0px)) max(24px, var(--sl, 0px));
     font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   }
   #boot[hidden] { display: none; }
@@ -31,13 +30,15 @@
 </style>
 </head>
 <body>
-<canvas id="game" tabindex="-1" aria-label="Spielansicht"></canvas>
-<div id="ui"></div>
-<div id="boot" role="status" aria-live="polite">
-  <div>
-    <h1>Glutpfad</h1>
-    <p id="boot-text">Die Glut wird entfacht …</p>
-    <button id="boot-reload" type="button" hidden>Neu laden</button>
+<div id="stage">
+  <canvas id="game" tabindex="-1" aria-label="Spielansicht"></canvas>
+  <div id="ui"></div>
+  <div id="boot" role="status" aria-live="polite">
+    <div>
+      <h1>Glutpfad</h1>
+      <p id="boot-text">Die Glut wird entfacht …</p>
+      <button id="boot-reload" type="button" hidden>Neu laden</button>
+    </div>
   </div>
 </div>
 <script>
@@ -74,6 +75,7 @@
     }
   })();
 </script>
+<script type="module" src="src/core/stage.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

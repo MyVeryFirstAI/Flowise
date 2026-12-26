@@ -87,8 +87,29 @@ float hash12(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+// Edge smoothing without a pass of its own: contrast between the four diagonal neighbours gives the direction of an edge,
+// two more reads along it blend it. Works on compressed brightness, so glowing edges do not win over dark ones.
+float edgeLuma(vec3 c) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)) * uExposure * 2.0; return l / (1.0 + l); }
+vec3 smoothEdges(vec3 m) {
+  float nw = edgeLuma(texture(tScene, vUv + uTexel * vec2(-0.75, 0.75)).rgb), ne = edgeLuma(texture(tScene, vUv + uTexel * vec2(0.75, 0.75)).rgb);
+  float sw = edgeLuma(texture(tScene, vUv + uTexel * vec2(-0.75, -0.75)).rgb), se = edgeLuma(texture(tScene, vUv + uTexel * vec2(0.75, -0.75)).rgb);
+  float lm = edgeLuma(m), lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
+  if (hi - lo < max(0.035, hi * 0.13)) return m;
+  vec2 dir = vec2((sw + se) - (nw + ne), (ne + se) - (nw + sw));
+  float small = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((nw + ne + sw + se) * 0.03, 0.008));
+  dir = clamp(dir * small, -6.0, 6.0) * uTexel;
+  vec3 a = texture(tScene, vUv + dir * -0.1667).rgb, b = texture(tScene, vUv + dir * 0.1667).rgb;
+  vec3 c = texture(tScene, vUv + dir * -0.5).rgb, d = texture(tScene, vUv + dir * 0.5).rgb;
+  float wa = 1.0 - edgeLuma(a) * 0.9, wb = 1.0 - edgeLuma(b) * 0.9, wc = 1.0 - edgeLuma(c) * 0.9, wd = 1.0 - edgeLuma(d) * 0.9;
+  vec3 near = (a * wa + b * wb) / (wa + wb), wide = (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
+  float lw = edgeLuma(wide);
+  return lw < lo || lw > hi ? near : wide;
+}
 void main() {
   vec3 col = texture(tScene, vUv).rgb;
+#ifdef USE_EDGES
+  col = smoothEdges(col);
+#endif
 #ifdef USE_SHARPEN
   vec3 blur = texture(tScene, vUv + vec2(uTexel.x, 0.0)).rgb + texture(tScene, vUv - vec2(uTexel.x, 0.0)).rgb
             + texture(tScene, vUv + vec2(0.0, uTexel.y)).rgb + texture(tScene, vUv - vec2(0.0, uTexel.y)).rgb;
@@ -196,6 +217,7 @@ export function createPostFx(three) {
     const defines = { EXPOSURE_BIAS: hdr ? '1.5' : '1.8' };       // the 8-bit fallback clips highlights, so it runs a little hotter
     if (options.bloom) defines.USE_BLOOM = 1;
     if (options.sharpen) defines.USE_SHARPEN = 1;
+    if (options.samples < 2) defines.USE_EDGES = 1;
     composite = pass(COMPOSITE_FRAG, compositeUniforms, defines);
   }
 
@@ -246,7 +268,7 @@ export function createPostFx(three) {
       const maxSamples = three.capabilities.maxSamples ?? 0;
       samples = Math.min(samples, maxSamples);
       const targetsChanged = bloom !== options.bloom || bloomDiv !== options.bloomDiv || samples !== options.samples;
-      const shaderChanged = bloom !== options.bloom || sharpen !== options.sharpen;
+      const shaderChanged = bloom !== options.bloom || sharpen !== options.sharpen || (samples < 2) !== (options.samples < 2);
       options.bloom = bloom; options.bloomDiv = bloomDiv; options.samples = samples; options.sharpen = sharpen;
       if (targetsChanged || !sceneTarget) buildTargets();
       if (shaderChanged || !composite) buildComposite();

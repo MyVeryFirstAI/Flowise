@@ -2,6 +2,7 @@
 // interact prompt, hit vignette, toasts, chapter banner, level-up flourish, damage numbers and the Milo alarm.
 // State is read from G every frame; the DOM is only touched when a displayed value actually changed.
 import { G } from '../core/ctx.js';
+import { stage } from '../core/stage.js';
 import { clamp, clamp01, angleDiff, easeOutCubic } from '../core/util.js';
 import {
   el, icon, iconFor, bar, setText, setFill, setFlag, miloPortrait, cssColor, isTouchDevice, currentClassId,
@@ -575,7 +576,7 @@ export function createHud(layer, markers, root) {
       let slot = null;
       for (let i = 0; i < TOAST_POOL; i++) if (toastPool[i].t > 0 && toastPool[i].msg === msg) slot = toastPool[i];
       if (!slot) {
-        const room = layer.clientHeight < PHONE_HEIGHT ? TOASTS_ON_PHONE : TOAST_POOL;
+        const room = stage.narrow ? 1 : layer.clientHeight < PHONE_HEIGHT ? TOASTS_ON_PHONE : TOAST_POOL;
         for (let i = 0; i < room; i++) if (toastPool[i].t <= 0) { slot = toastPool[i]; break; }
         if (!slot) { slot = toastPool[0]; for (let i = 1; i < room; i++) if (toastPool[i].t < slot.t) slot = toastPool[i]; }
         toasts.append(slot.node);

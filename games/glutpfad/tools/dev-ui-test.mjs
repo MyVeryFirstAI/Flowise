@@ -392,11 +392,12 @@ for (const touch of [true, false]) {
   check('touch: ability row and prompt pill hidden (touch controls own them)', t.touch && t.abilities === 'none' && t.prompt === 'none' && t.hasPrompt && t.pill, JSON.stringify(t));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
-  const rot = await page.evaluate(() => ({ hint: !!document.querySelector('.gp-rotate'), paused: !!document.querySelector('.gp-pause') }));
-  check('portrait: rotate hint shown and game paused', rot.hint && rot.paused, JSON.stringify(rot));
+  const rot = await page.evaluate(() => ({ turned: document.documentElement.classList.contains('is-turned'), paused: !!document.querySelector('.gp-pause'),
+    w: document.getElementById('ui').clientWidth, h: document.getElementById('ui').clientHeight }));
+  check('portrait: the stage lies turned, nothing pauses', rot.turned && !rot.paused && rot.w === 844 && rot.h === 390, JSON.stringify(rot));
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(300);
-  check('landscape: rotate hint removed', await page.evaluate(() => !document.querySelector('.gp-rotate')));
+  check('landscape: the stage lies straight', await page.evaluate(() => !document.documentElement.classList.contains('is-turned') && document.getElementById('stage').style.transform === ''));
   await page.close();
 }
 
