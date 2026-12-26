@@ -102,17 +102,19 @@ export class Player extends Actor {
   }
 
   /**
-   * Recompute all stats from the profile (level, skills, equipment). Call after anything in the profile changed.
+   * Recompute all stats from the profile (level, skills, equipment). Call after anything in the profile changed. Life and
+   * stamina keep their share of the maximum, so changing gear back and forth neither heals nor hurts.
    * @param {boolean} [full] also refill hp and stamina
    */
   applyStats(full = false) {
     const d = this.derived = computeStats(this._profile());
     const cls = this.classDef, blk = cls.block;
     this.level = d.level;
-    const hpGain = Math.max(0, d.hpMax - this.hpMax), stGain = Math.max(0, d.staminaMax - this.staminaMax);
+    const hpShare = full || !(this.hpMax > 0) ? 1 : this.hp / this.hpMax;
+    const stShare = full || !(this.staminaMax > 0) ? 1 : this.stamina / this.staminaMax;
     this.hpMax = d.hpMax; this.staminaMax = d.staminaMax;
-    this.hp = full ? d.hpMax : Math.min(d.hpMax, this.hp + hpGain);
-    this.stamina = full ? d.staminaMax : Math.min(d.staminaMax, this.stamina + stGain);
+    this.hp = Math.min(d.hpMax, hpShare * d.hpMax);
+    this.stamina = Math.min(d.staminaMax, stShare * d.staminaMax);
     const b = this.base;
     b.atk = d.atk; b.def = d.def; b.speed = d.speed; b.critChance = d.critChance; b.critMult = d.critMult; b.poise = d.poise;
     Object.assign(this.resist, d.resist);

@@ -123,17 +123,27 @@ export default {
     { do: 'milo', light: 0 },
     { do: 'ember', value: 0 },
     { do: 'title', async: true },
+    // While the narrator speaks, Milo walks up the road and back, so that he stands face to face with the hero.
+    { do: 'teleport', to: [176, 26], yaw: -0.36, fade: false },
+    { do: 'milo', mode: 'stay', at: [174.4, 31] },
     { do: 'cutscene', shots: [
       { from: [188, 11, 46], lookAt: [150, 4, 104], to: [177, 11, 74], lookAtTo: [100, 5, 134], dur: 5.5, say: [{ who: 'narrator', text: 'Seit drei Tagen fällt Asche auf Distelgrund. Niemand weiß, was da verbrannt ist.' }] },
+    ] },
+    { do: 'milo', mode: 'stay', at: [175.5, 27.3] },
+    { do: 'cutscene', shots: [
       { from: [176, 14, 208], lookAt: [180, 1, 240], to: [172, 11, 216], lookAtTo: [204, 6, 288], dur: 4.5, say: [{ who: 'narrator', text: 'Heute Abend ist das vorletzte Feuer des Dorfes erloschen.' }] },
+      { from: [175.65, 1.1, 26.25], to: [175.6, 1.05, 26.4], lookAt: [175.35, 0.82, 27.7], dur: 6.2, say: [
+        { who: 'milo', text: 'Nicht erschrecken! Ich bin bloß Milo. Und das hier ist bloß eine Laterne. Sie ist aus.' }] },
+      { from: [177, 1.4, 28.8], to: [176.9, 1.35, 28.6], lookAt: [175.9, 1.05, 26], dur: 5, say: [
+        { who: 'hero', text: { elf: 'Das sehe ich. Und du hältst sie hoch wie einen Schild.', dwarf: 'Eine Laterne, die aus ist, nennt man bei uns einen Eimer.', human: 'Eine kalte Laterne als Wegzeichen. Das ist neu. Wer schickt dich?' } }] },
+      { from: [178.6, 1.3, 27.9], lookAt: [175.6, 0.95, 27.1], dur: 6.8, say: [
+        { who: 'milo', text: 'Veit schickt mich, der Lampenwart. Ich soll Hilfe holen. Du hast Waffen, also bist du die Hilfe.' }] },
+      { from: [176.9, 1.35, 28.6], to: [176.8, 1.3, 28.4], lookAt: [175.9, 1.05, 26], dur: 5.8, say: [
+        { who: 'hero', text: { elf: 'Ich gehe seit Tagen der Asche nach. Sie zieht zu euch wie ein Zug Krähen.', dwarf: 'Ich wollte ein Bett und eine Suppe. Na schön. Erst die Hilfe, dann die Suppe.', human: 'Solche Asche habe ich schon einmal fallen sehen. Geh voraus, Milo.' } }] },
+      { from: [175.6, 1.05, 26.4], to: [175.55, 1, 26.5], lookAt: [175.35, 0.82, 27.7], dur: 6, say: [
+        { who: 'milo', text: 'Es sind kleine graue Dinger. Sie gehen dahin, wo es noch warm ist. Also zu uns.' }] },
     ] },
-    { do: 'say', lines: [
-      { who: 'milo', text: 'Nicht erschrecken! Ich bin bloß Milo. Und das hier ist bloß eine Laterne. Sie ist aus.' },
-      { who: 'hero', text: { elf: 'Das sehe ich. Und du hältst sie hoch wie einen Schild.', dwarf: 'Eine Laterne, die aus ist, nennt man bei uns einen Eimer.', human: 'Eine kalte Laterne als Wegzeichen. Das ist neu. Wer schickt dich?' } },
-      { who: 'milo', text: 'Veit schickt mich, der Lampenwart. Ich soll Hilfe holen. Du hast Waffen, also bist du die Hilfe.' },
-      { who: 'hero', text: { elf: 'Ich gehe seit Tagen der Asche nach. Sie zieht zu euch wie ein Zug Krähen.', dwarf: 'Ich wollte ein Bett und eine Suppe. Na schön. Erst die Hilfe, dann die Suppe.', human: 'Solche Asche habe ich schon einmal fallen sehen. Geh voraus, Milo.' } },
-      { who: 'milo', text: 'Es sind kleine graue Dinger. Sie gehen dahin, wo es noch warm ist. Also zu uns.' },
-    ] },
+    { do: 'milo', mode: 'follow' },
     { do: 'hint', action: 'move', wait: true, text: { touch: 'Schiebe den linken Daumen über den Bildschirm, um zu gehen.', keys: 'Mit W, A, S und D läufst du.' } },
     { do: 'hint', action: 'look', wait: true, text: { touch: 'Wische rechts über den Bildschirm, um dich umzusehen.', keys: 'Bewege die Maus, um dich umzusehen.' } },
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Da vorn ist der Heuacker. Sonst brüllt der alte Kümmel, wenn man quer durchläuft.' }] },
@@ -185,16 +195,17 @@ export default {
     // ── 4. Farewell at the Lampenhaus ──
     { do: 'music', track: 'sorrow' },
     { do: 'goto', to: [196, 285], r: 5, text: 'Geh zum Lampenhaus' },
+    { do: 'teleport', to: [196.4, 285.2], yaw: 0.8 },
     { do: 'milo', mode: 'stay', at: [198.8, 287.8] },
     { do: 'cutscene', shots: [
       { from: [188, 2.8, 281], lookAt: [202, 3, 290], to: [193.5, 1.8, 288.5], lookAtTo: [200.4, 1.4, 289.2], dur: 5, say: [{ who: 'veit', text: 'Da bist du ja. Und nicht allein. Gut, Junge. Gut.' }] },
-    ] },
-    { do: 'say', lines: [
-      { who: 'veit', text: 'Schau in die Schale. Mehr ist von der Herdglut nicht übrig. Sie passt jetzt in eine Laterne.' },
-      { who: 'milo', text: 'Dann nimm du sie. Ich trage solange deine Tasche.' },
-      { who: 'veit', text: 'Mir würde sie die Hände verbrennen. Dich kennt sie. Du fütterst sie jeden Abend, seit du neun bist.' },
-      { who: 'milo', text: 'Das war doch nur Harz. Und ein bisschen Gesinge.' },
-      { who: 'veit', text: 'Eben.' },
+      { from: [197.8, 1.8, 289.3], to: [198.3, 1.7, 289.6], lookAt: [201.4, 1.25, 290.7], dur: 6.6, say: [
+        { who: 'veit', text: 'Schau in die Schale. Mehr ist von der Herdglut nicht übrig. Sie passt jetzt in eine Laterne.' }] },
+      { from: [201.2, 1.5, 287.8], lookAt: [198.4, 1, 287.4], dur: 4.2, say: [{ who: 'milo', text: 'Dann nimm du sie. Ich trage solange deine Tasche.' }] },
+      { from: [197.9, 1.3, 289], lookAt: [200.4, 1.5, 289.2], dur: 7, say: [
+        { who: 'veit', text: 'Mir würde sie die Hände verbrennen. Dich kennt sie. Du fütterst sie jeden Abend, seit du neun bist.' }] },
+      { from: [201.2, 1.5, 287.8], lookAt: [198.4, 1, 287.4], dur: 4, say: [{ who: 'milo', text: 'Das war doch nur Harz. Und ein bisschen Gesinge.' }] },
+      { from: [197.9, 1.3, 289], to: [198.3, 1.35, 289], lookAt: [200.4, 1.5, 289.2], dur: 2.6, say: [{ who: 'veit', text: 'Eben.' }] },
     ] },
     { do: 'milo', light: 1 },
     { do: 'sfx', name: 'heal', vol: 0.6 },
@@ -204,7 +215,7 @@ export default {
         { who: 'veit', text: 'Bring sie auf den Hügel, zum alten Dorffeuer.' },
         { who: 'veit', text: 'Die Fahlen laufen der Wärme nach. Also heize ich hier noch einmal kräftig ein.' }] },
       { from: [201.2, 1.5, 287.8], lookAt: [198.8, 1.05, 287.8], dur: 3.2, say: [{ who: 'milo', text: 'Und dann kommst du nach.' }] },
-      { from: [197.9, 1.3, 289], lookAt: [200.4, 1.5, 289.2], dur: 6, say: [{ who: 'veit', text: 'Holz liegt oben, unter der Plane. Das grobe zuerst, Milo. Nicht wieder alles auf einmal.' }] },
+      { from: [197.9, 1.3, 289], lookAt: [200.4, 1.5, 289.2], dur: 6, say: [{ who: 'veit', text: 'Holz liegt oben, unter der Plane. Das Grobe zuerst, Milo. Nicht wieder alles auf einmal.' }] },
       { from: [201.2, 1.5, 287.8], lookAt: [198.8, 1.05, 287.8], to: [200.6, 1.35, 287.8], dur: 3.6, say: [{ who: 'milo', text: 'Ja, Veit. Du kommst doch nach?' }] },
       { from: [197.9, 1.3, 289], lookAt: [200.4, 1.5, 289.2], to: [198.6, 1.4, 289], dur: 4.6, say: [{ who: 'veit', text: 'Ich schließe nur noch ab.' }] },
     ] },
@@ -225,7 +236,7 @@ export default {
     { do: 'escort', text: 'Begleite Milo zur Scheune der Kümmels', speed: 2.4, path: [[190, 294], [180, 306], [168, 316]],
       waves: [{ atPoint: 0, groups: [{ type: 'wicht', count: 3, at: [178, 304], spread: 7 }] }] },
     { do: 'hint', action: 'block', dur: 13, text: {
-      touch: { elf: 'Halte den Schild-Knopf: Du zielst ruhiger und triffst härter.', any: 'Der Große holt aus? Halte den Schild-Knopf und blocke.' },
+      touch: { elf: 'Halte den Knopf mit dem Fadenkreuz: Du zielst ruhiger und triffst härter.', any: 'Der Große holt aus? Halte den Schild-Knopf und blocke.' },
       keys: { elf: 'Halte die rechte Maustaste: Du zielst ruhiger und triffst härter.', any: 'Der Große holt aus? Halte die rechte Maustaste und blocke.' } } },
     { do: 'fight', text: 'Besiege den Anführer der Wichte', groups: [{ type: 'wicht', count: 1, at: [156, 322], spread: 4, elite: true }, { type: 'wicht_speer', count: 2, at: [154, 314], spread: 7 }] },
     { do: 'interact', text: 'Befreie die Kümmels', object: 'balken', prompt: 'Balken wegreißen', set: { broken: true } },
@@ -243,16 +254,20 @@ export default {
     // ── 6. The light goes out ──
     { do: 'goto', to: 'obstgarten', r: 8, text: 'Steig durch den Obstgarten hinauf' },
     { do: 'music', track: 'sorrow' },
+    { do: 'teleport', to: [111, 393], yaw: 2.4, fade: false },
+    { do: 'milo', mode: 'stay', at: [113.6, 391.2] },
     { do: 'cutscene', shots: [{ from: [193.2, 4.6, 285], lookAt: [201.6, 0.8, 291.2], to: [194.2, 4.2, 285.8], dur: 3 }] },
     { do: 'object', id: 'hauslicht', set: { lit: false } },
-    { do: 'cutscene', shots: [{ from: [194.2, 4.2, 285.8], lookAt: [201.6, 0.8, 291.2], dur: 4 }] },
-    { do: 'say', lines: [
-      { who: 'milo', text: 'Da unten, das Lampenhaus. Eben war da noch Licht.' },
-      { who: 'hero', text: { elf: 'Ich habe es auch gesehen.', dwarf: 'Ich weiß, Kleiner. Ich weiß.', human: 'Er hat uns den Weg freigehalten. Bis hierher.' } },
-      { who: 'milo', text: 'Er wollte doch nur abschließen.' },
-      { who: 'hero', text: { elf: 'Setz dich, wenn du musst. Ich stehe so lange.', dwarf: 'Heul ruhig. Ich hab noch jeden Helm vollgeheult. Und dann gehen wir da hoch.', human: 'Ich könnte jetzt etwas Kluges sagen. Es würde nicht helfen.' } },
-      { who: 'milo', text: 'Das grobe Holz zuerst. Hat er gesagt.' },
+    { do: 'cutscene', shots: [
+      { from: [194.2, 4.2, 285.8], lookAt: [201.6, 0.8, 291.2], dur: 4 },
+      { from: [109.6, 2.7, 396], to: [110, 2.5, 395.5], lookAt: [131.7, 0, 369.7], dur: 4.6, say: [{ who: 'milo', text: 'Da unten, das Lampenhaus. Eben war da noch Licht.' }] },
+      { from: [114.4, 1.35, 389.9], lookAt: [112.2, 1.05, 392.2], dur: 4, say: [{ who: 'hero', text: { elf: 'Ich habe es auch gesehen.', dwarf: 'Ich weiß, Kleiner. Ich weiß.', human: 'Er hat uns den Weg freigehalten. Bis hierher.' } }] },
+      { from: [114.3, 1.05, 390.4], to: [114.15, 1.05, 390.6], lookAt: 'milo', dur: 2.2 },
+      { from: [114.15, 1.05, 390.6], to: [114.1, 1.05, 390.7], lookAt: 'milo', dur: 3.4, say: [{ who: 'milo', text: 'Er wollte doch nur abschließen.' }] },
+      { from: [114.4, 1.35, 389.9], lookAt: [112.2, 1.05, 392.2], dur: 5.8, say: [{ who: 'hero', text: { elf: 'Setz dich, wenn du musst. Ich stehe so lange.', dwarf: 'Heul ruhig. Ich hab noch jeden Helm vollgeheult. Und dann gehen wir da hoch.', human: 'Ich könnte jetzt etwas Kluges sagen. Es würde nicht helfen.' } }] },
+      { from: [114.1, 1.05, 390.7], lookAt: 'milo', dur: 4, say: [{ who: 'milo', text: 'Das grobe Holz zuerst. Hat er gesagt.' }] },
     ] },
+    { do: 'milo', mode: 'follow' },
     { do: 'checkpoint', id: 'cp_obstgarten' },
 
     // ── 7. The hill: hiding Milo, defending him, Glutstoß ──
@@ -262,13 +277,13 @@ export default {
       { who: 'milo', text: 'Voll nasser Asche. Seit fünfzig Jahren hat hier keiner gefegt.' },
       { who: 'hero', text: { elf: 'Wie lange brauchst du?', dwarf: 'Dann feg. Ich fege hier unten.', human: 'Du räumst auf, ich halte dir den Rücken frei.' } },
     ] },
-    { do: 'defend', text: 'Beschütze Milo, während er Holz schichtet', at: [168, 457], duration: 40, task: 'repair', waves: [
+    { do: 'defend', label: 'Milo schichtet Holz', text: 'Beschütze Milo, während er Holz schichtet', label: 'Milo schichtet das Holz', at: [168, 457], duration: 40, task: 'repair', waves: [
       { t: 2, groups: [{ type: 'wicht', count: 4, at: 'hillNord', spread: 8 }] },
       { t: 15, groups: [{ type: 'wicht_speer', count: 2, at: 'hillOst', spread: 7 }, { type: 'wicht', count: 1, at: 'hillOst', spread: 7 }] },
       { t: 29, groups: [{ type: 'wicht', count: 4, at: 'hillWest', spread: 8 }] },
     ] },
     { do: 'say', lines: [
-      { who: 'milo', text: 'Fertig! Grobes unten, feines oben. Jetzt brauche ich nur noch … oh.' },
+      { who: 'milo', text: 'Fertig! Grobes unten, Feines oben. Jetzt brauche ich nur noch … oh.' },
       { who: 'milo', text: 'Sie sind überall. Und die Laterne wird heiß. Richtig heiß, {hero}!' },
     ] },
     { do: 'ember', value: 100 },
@@ -283,7 +298,7 @@ export default {
 
     // ── 8. The Dorffeuer ──
     { do: 'say', lines: [
-      { who: 'milo', text: 'Die Schale hängt zu hoch. Veit hatte dafür einen Hocker.' },
+      { who: 'milo', text: 'Die Schale hängt zu hoch. Veit hätte dafür einen Hocker.' },
       { who: 'hero', text: { elf: 'Dann steig auf meine Hände. Du wiegst weniger als eine Eule.', dwarf: 'Du bittest eine Zwergin um Höhe? Das erzähle ich noch meinen Enkeln.', human: 'Auf meine Schultern. Und bitte nicht am Kragen festhalten.' } },
     ] },
     { do: 'interact', text: 'Hebe Milo zur Feuerschale hoch', object: 'dorffeuer', prompt: 'Milo hochheben', set: { lit: true } },
@@ -291,7 +306,7 @@ export default {
     { do: 'weather', kind: 'embers', intensity: 0.8 },
     { do: 'milo', light: 1.2 },
     { do: 'cutscene', shots: [
-      { from: [157, 1.6, 444], lookAt: [172, 7, 462], to: [150, 6, 438], lookAtTo: [172, 12, 462], dur: 5.5, say: [{ who: 'milo', text: 'Das grobe zuerst.' }] },
+      { from: [157, 1.6, 444], lookAt: [172, 7, 462], to: [150, 6, 438], lookAtTo: [172, 12, 462], dur: 5.5, say: [{ who: 'milo', text: 'Das Grobe zuerst.' }] },
     ] },
     { do: 'object', id: 'schale_5', set: { lit: true } }, { do: 'object', id: 'schale_6', set: { lit: true } }, { do: 'object', id: 'schale_4', set: { lit: true } },
     { do: 'object', id: 'schale_1', set: { lit: true } }, { do: 'object', id: 'schale_2', set: { lit: true } }, { do: 'object', id: 'schale_3', set: { lit: true } }, { do: 'object', id: 'festfeuer', set: { lit: true } },
@@ -314,21 +329,33 @@ export default {
         { who: 'milo', text: 'Warum schauen mich jetzt alle an?' }, { who: 'milo', text: 'Oh. Nein. Ich wollte eigentlich nur Laternen putzen.' }] },
     ] },
     { do: 'milo', mode: 'follow' },
-    { do: 'give', xp: 25, gold: 30 },
     { do: 'say', lines: [
       { who: 'hero', text: { elf: 'Dann putzt du sie eben unterwegs. Ich kenne den Weg durch den Wald.', dwarf: 'Du trägst, ich räume alles weg, was dir im Weg steht. Abgemacht?', human: 'Mit so etwas fängt niemand freiwillig an. Ich begleite dich.' } },
     ] },
+    { do: 'give', xp: 25, gold: 30 },
 
     // ── 9. North gate: the hat ──
-    { do: 'npc', id: 'henna', model: 'villager_eldress', name: 'Älteste Henna', at: [165.5, 546], yaw: 3.1 },
-    { do: 'goto', to: [169, 541], r: 6, text: 'Geh hinunter zum Nordtor' },
-    { do: 'say', lines: [
-      { who: 'henna', text: 'Ich war im Lampenhaus. Die Tür stand offen. Kein Kampf, kein Mensch. Nur das hier hing am Haken.' },
-      { who: 'milo', text: 'Sein Hut. Und die Pfeife.' },
-      { who: 'henna', text: 'Sie war noch warm.' },
-      { who: 'milo', text: 'Der Hut ist mir zu groß.' },
-      { who: 'henna', text: 'Ihm auch. Er hat ihn vierzig Jahre lang trotzdem getragen.' },
+    { do: 'npc', id: 'henna', model: 'villager_eldress', name: 'Älteste Henna', at: [166.4, 545.4], yaw: 3.1 },
+    { do: 'thing', id: 'hut', kind: 'hat', on: 'henna' },
+    { do: 'goto', to: [168, 541], r: 3, text: 'Geh hinunter zum Nordtor' },
+    { do: 'teleport', to: [168.4, 541.2], yaw: -0.3 },
+    { do: 'milo', mode: 'stay', at: [166.5, 544.8] },
+    { do: 'cutscene', shots: [
+      { from: [169.8, 1.7, 543.2], to: [169.3, 1.5, 543.8], lookAt: [166.4, 1.1, 544.7], dur: 7, say: [
+        { who: 'henna', text: 'Ich war im Lampenhaus. Die Tür stand offen. Kein Kampf, kein Mensch. Nur das hier hing am Haken.' }] },
     ] },
+    { do: 'thing', id: 'hut', on: 'milo' },
+    { do: 'cutscene', shots: [
+      { from: [168, 1.05, 545.9], to: [167.8, 1, 545.8], lookAt: [166.5, 0.75, 544.8], dur: 3.8, say: [{ who: 'milo', text: 'Sein Hut. Und die Dochtschere.' }] },
+      { from: [165.7, 1.45, 544.1], lookAt: [166.4, 1.3, 545.4], dur: 2.8, say: [{ who: 'henna', text: 'Sie war noch warm.' }] },
+    ] },
+    { do: 'thing', id: 'hut', on: 'milo', socket: 'head' },
+    { do: 'cutscene', shots: [
+      { from: [167.4, 1.2, 545], lookAt: 'milo', dur: 3.4, say: [{ who: 'milo', text: 'Der Hut ist mir zu groß.' }] },
+      { from: [163.2, 1.5, 544], to: [163.5, 1.4, 544.2], lookAt: [166.4, 1.05, 544.7], dur: 5, say: [{ who: 'henna', text: 'Ihm auch. Er hat ihn vierzig Jahre lang trotzdem getragen.' }] },
+    ] },
+    { do: 'thing', id: 'hut', remove: true },
+    { do: 'milo', mode: 'follow' },
     { do: 'object', id: 'tor_nord', set: { open: true } },
     { do: 'goto', to: 'exit', r: 8, text: 'Verlasse Distelgrund durch das Nordtor' },
     { do: 'end' },

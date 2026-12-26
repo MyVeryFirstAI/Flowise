@@ -10,7 +10,116 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="styles.css">
+<!-- preload:start (written by tools/preload.mjs) -->
+<link rel="modulepreload" href="src/core/stage.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="src/core/ctx.js">
+<link rel="modulepreload" href="src/core/config.js">
+<link rel="modulepreload" href="src/core/save.js">
+<link rel="modulepreload" href="src/core/game.js">
+<link rel="modulepreload" href="src/core/input.js">
+<link rel="modulepreload" href="src/core/camera.js">
+<link rel="modulepreload" href="src/render/renderer.js">
+<link rel="modulepreload" href="src/render/sky.js">
+<link rel="modulepreload" href="src/render/weather.js">
+<link rel="modulepreload" href="src/render/particles.js">
+<link rel="modulepreload" href="src/audio/audio.js">
+<link rel="modulepreload" href="src/ui/ui.js">
+<link rel="modulepreload" href="src/ui/touch.js">
+<link rel="modulepreload" href="src/combat/combat.js">
+<link rel="modulepreload" href="src/combat/progression.js">
+<link rel="modulepreload" href="src/combat/classes.js">
+<link rel="modulepreload" href="src/combat/abilities.js">
+<link rel="modulepreload" href="src/combat/items.js">
+<link rel="modulepreload" href="src/entities/projectiles.js">
+<link rel="modulepreload" href="src/entities/creatures.js">
+<link rel="modulepreload" href="src/entities/enemyTypes.js">
+<link rel="modulepreload" href="src/entities/bosses.js">
+<link rel="modulepreload" href="src/story/script.js">
+<link rel="modulepreload" href="src/core/events.js">
+<link rel="modulepreload" href="src/three.js">
+<link rel="modulepreload" href="src/core/util.js">
+<link rel="modulepreload" href="src/world/level.js">
+<link rel="modulepreload" href="src/world/props.js">
+<link rel="modulepreload" href="src/render/warmup.js">
+<link rel="modulepreload" href="src/entities/player.js">
+<link rel="modulepreload" href="src/entities/halfling.js">
+<link rel="modulepreload" href="src/entities/enemy.js">
+<link rel="modulepreload" href="src/entities/npc.js">
+<link rel="modulepreload" href="src/entities/characters.js">
+<link rel="modulepreload" href="src/story/chapters/index.js">
+<link rel="modulepreload" href="src/story/schema.js">
+<link rel="modulepreload" href="src/render/adaptive.js">
+<link rel="modulepreload" href="src/render/postfx.js">
+<link rel="modulepreload" href="src/render/contact.js">
+<link rel="modulepreload" href="src/render/scatter.js">
+<link rel="modulepreload" href="src/render/halo.js">
+<link rel="modulepreload" href="src/render/materials.js">
+<link rel="modulepreload" href="src/audio/sfx.js">
+<link rel="modulepreload" href="src/audio/music.js">
+<link rel="modulepreload" href="src/ui/kit.js">
+<link rel="modulepreload" href="src/ui/hud.js">
+<link rel="modulepreload" href="src/ui/menus.js">
+<link rel="modulepreload" href="src/ui/dialogue.js">
+<link rel="modulepreload" href="src/ui/markers.js">
+<link rel="modulepreload" href="src/ui/turnnote.js">
+<link rel="modulepreload" href="src/entities/creatures/parts.js">
+<link rel="modulepreload" href="src/entities/creatures/wichte.js">
+<link rel="modulepreload" href="src/entities/creatures/enemies.js">
+<link rel="modulepreload" href="src/entities/creatures/beasts.js">
+<link rel="modulepreload" href="src/entities/creatures/bosses.js">
+<link rel="modulepreload" href="src/entities/creatures/vhar.js">
+<link rel="modulepreload" href="src/entities/creatures/npcs.js">
+<link rel="modulepreload" href="src/entities/creatures/kit.js">
+<link rel="modulepreload" href="src/entities/creatures/dims.js">
+<link rel="modulepreload" href="src/world/things.js">
+<link rel="modulepreload" href="src/story/beats/index.js">
+<link rel="modulepreload" href="src/story/beats/helpers.js">
+<link rel="modulepreload" href="src/story/converse.js">
+<link rel="modulepreload" href="vendor/three.min.js">
+<link rel="modulepreload" href="src/world/terrain.js">
+<link rel="modulepreload" href="src/world/collision.js">
+<link rel="modulepreload" href="src/world/nav.js">
+<link rel="modulepreload" href="src/world/water.js">
+<link rel="modulepreload" href="src/world/props/batch.js">
+<link rel="modulepreload" href="src/world/props/fire.js">
+<link rel="modulepreload" href="src/world/props/mats.js">
+<link rel="modulepreload" href="src/render/sight.js">
+<link rel="modulepreload" href="src/world/props/geo.js">
+<link rel="modulepreload" href="src/world/props/model.js">
+<link rel="modulepreload" href="src/world/props/look.js">
+<link rel="modulepreload" href="src/world/props/vegetation.js">
+<link rel="modulepreload" href="src/world/props/rocks.js">
+<link rel="modulepreload" href="src/world/props/structures.js">
+<link rel="modulepreload" href="src/world/props/lines.js">
+<link rel="modulepreload" href="src/world/props/objects.js">
+<link rel="modulepreload" href="src/entities/actor.js">
+<link rel="modulepreload" href="src/entities/rig.js">
+<link rel="modulepreload" href="src/entities/anim.js">
+<link rel="modulepreload" href="src/entities/weapons.js">
+<link rel="modulepreload" href="src/entities/creatures/heroes.js">
+<link rel="modulepreload" href="src/story/chapters/ch00_sandbox.js">
+<link rel="modulepreload" href="src/story/chapters/ch01.js">
+<link rel="modulepreload" href="src/story/chapters/ch02.js">
+<link rel="modulepreload" href="src/story/chapters/ch03.js">
+<link rel="modulepreload" href="src/story/chapters/ch04.js">
+<link rel="modulepreload" href="src/story/chapters/ch05.js">
+<link rel="modulepreload" href="src/story/chapters/ch06.js">
+<link rel="modulepreload" href="src/story/chapters/ch07.js">
+<link rel="modulepreload" href="src/story/chapters/ch08.js">
+<link rel="modulepreload" href="src/story/chapters/ch09.js">
+<link rel="modulepreload" href="src/story/chapters/ch10.js">
+<link rel="modulepreload" href="src/ui/fallback.js">
+<link rel="modulepreload" href="src/render/portraits.js">
+<link rel="modulepreload" href="src/entities/creatures/clips.js">
+<link rel="modulepreload" href="src/story/beats/flow.js">
+<link rel="modulepreload" href="src/story/beats/dialogue.js">
+<link rel="modulepreload" href="src/story/beats/objectives.js">
+<link rel="modulepreload" href="src/story/beats/encounters.js">
+<link rel="modulepreload" href="src/world/props/buildings.js">
+<link rel="modulepreload" href="src/world/props/monuments.js">
+<link rel="modulepreload" href="src/combat/status.js">
+<!-- preload:end -->
 <style>
   #boot {
     position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
@@ -22,6 +131,10 @@
   #boot h1 { margin: 0 0 12px; font-size: 30px; font-weight: 600; letter-spacing: 0.08em; color: #f0d9a0; }
   #boot p { margin: 0 auto; max-width: 34em; font-size: 16px; line-height: 1.5; color: #b3a892; }
   #boot.is-error p { color: #e9dfc8; }
+  #boot-bar { width: min(260px, 60%); height: 3px; margin: 18px auto 0; background: rgba(201, 164, 92, 0.22); }
+  #boot-bar i { display: block; height: 100%; background: #c9a45c; transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.3s; }
+  #boot #boot-count { margin-top: 8px; font-size: 13px; color: #857b69; }
+  #boot.is-error #boot-bar, #boot.is-note #boot-bar, #boot.is-error #boot-count, #boot.is-note #boot-count { display: none; }
   #boot button {
     margin-top: 20px; min-height: 48px; padding: 0 28px; font: inherit; font-size: 16px; color: #0b0a09;
     background: #c9a45c; border: 0; border-radius: 4px; cursor: pointer;
@@ -37,6 +150,8 @@
     <div>
       <h1>Glutpfad</h1>
       <p id="boot-text">Die Glut wird entfacht …</p>
+      <div id="boot-bar" aria-hidden="true"><i></i></div>
+      <p id="boot-count" aria-hidden="true">&nbsp;</p>
       <button id="boot-reload" type="button" hidden>Neu laden</button>
     </div>
   </div>
@@ -52,17 +167,57 @@
       reload.hidden = false;
       text.textContent = message || 'Das Spiel konnte nicht gestartet werden. Bitte lade die Seite neu.';
     };
-    window.__glutReady = function () { booted = true; box.hidden = true; };
+    window.__glutReady = function () { booted = true; box.hidden = true; clearInterval(watch); };
+    /* Notice over the running game (graphics lost); null takes it away again. */
+    window.__glutNote = function (message, withReload) {
+      if (message === null) { if (booted && box.className === 'is-note') { box.className = ''; box.hidden = true; } return; }
+      box.hidden = false;
+      box.className = 'is-note';
+      reload.hidden = !withReload;
+      text.textContent = message;
+    };
+
+    /* How many of the game's files have arrived, and a way out when nothing arrives any more. */
+    var bar = document.querySelector('#boot-bar i'), count = document.getElementById('boot-count');
+    var want = {}, total = 0, done = 0, news = Date.now(), slow = false, first = text.textContent;
+    function expect(href) { want[new URL(href, document.baseURI).href] = 1; total++; }
+    [].forEach.call(document.querySelectorAll('link[rel=modulepreload]'), function (l) { expect(l.getAttribute('href')); });
+    expect('styles.css');
+    function setSlow(on) {
+      if (on === slow || booted || box.className === 'is-error') return;
+      slow = on;
+      reload.hidden = !on;
+      text.textContent = on ? 'Die Verbindung ist langsam. Es wird weiter geladen – oder du lädst die Seite neu.' : first;
+    }
+    var watch = setInterval(function () { if (done < total && Date.now() - news > 20000) setSlow(true); }, 1000);
+    try {
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (e) {
+          if (want[e.name] !== 1) return;
+          want[e.name] = 2; done++; news = Date.now();
+        });
+        bar.style.transform = 'scaleX(' + (done / total).toFixed(3) + ')';
+        count.textContent = done < total ? done + ' von ' + total : ' ';
+        if (Date.now() - news < 1000) setSlow(false);
+      }).observe({ type: 'resource', buffered: true });
+    } catch (err) { /* no progress display then */ }
     function loadFailed(detail) {
       if (!booted) window.__glutFail('Das Spiel konnte nicht geladen werden' + (detail ? ' (' + detail + ')' : '') + '. Bitte lade die Seite neu.');
     }
+    /* Code that a host app or an extension puts into the page fails here too; that is no reason to stop loading. */
+    var home = new URL('.', document.baseURI).href;
+    function foreign(message, source) {
+      return message === 'Script error.' || message.indexOf('ResizeObserver') >= 0 || !!source && source.indexOf(home) < 0;
+    }
     window.addEventListener('error', function (e) {
       var el = e.target;
-      if (el && el.tagName === 'SCRIPT') loadFailed('eine Spieldatei fehlt');
-      else if (e.message) loadFailed(e.message);
+      if (el && el.tagName === 'SCRIPT') { if (el.src.indexOf(home) === 0) loadFailed('eine Spieldatei fehlt'); }
+      else if (el && el.tagName === 'LINK' && el.rel === 'stylesheet') loadFailed('eine Spieldatei fehlt');
+      else if (e.message && !foreign(e.message, e.filename)) loadFailed(e.message);
     }, true);
     window.addEventListener('unhandledrejection', function (e) {
-      loadFailed(e.reason && e.reason.message ? e.reason.message : '');
+      var reason = e.reason || {}, message = String(reason.message || '');
+      if (!foreign(message, reason.stack || 'unknown')) loadFailed(message);
     });
     var probe = document.createElement('canvas'), gl = null;
     try { gl = probe.getContext('webgl2') || probe.getContext('webgl'); } catch (err) { gl = null; }
@@ -75,6 +230,7 @@
     }
   })();
 </script>
+<link rel="stylesheet" href="styles.css">
 <script type="module" src="src/core/stage.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>

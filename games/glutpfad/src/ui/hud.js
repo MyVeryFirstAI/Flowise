@@ -393,17 +393,23 @@ export function createHud(layer, markers, root) {
     }
   }
 
+  /** Cutscenes and talks have the picture to themselves: messages are hidden and wait. */
+  const storyOn = () => cinematic || G.state === 'cutscene' || G.state === 'dialogue';
+
   function updateTimers(dt) {
+    const story = storyOn();
+    if (!story && held.length) for (const [text, opts] of held.splice(0)) api.toast(text, opts);
+    if (!story && heldLevel !== null) { const level = heldLevel; heldLevel = null; api.levelUp(level); }
     for (let i = 0; i < TOAST_POOL; i++) {
       const t = toastPool[i];
-      if (t.t <= 0) continue;
+      if (t.t <= 0 || story) continue;
       t.t -= dt;
       if (t.t <= 0) { t.msg = ''; t.out = false; t.node.classList.remove('is-on', 'is-out'); }
       else if (t.t < 0.35 && !t.out) { t.out = true; t.node.classList.add('is-out'); }
     }
     if (hintT > 0 && hudOn) { hintT -= dt; if (hintT <= 0) { hintSpec = null; paintHint(); } }
     if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) banner.classList.remove('is-on'); }
-    if (levelT > 0) { levelT -= dt; if (levelT <= 0) levelup.classList.remove('is-on'); }
+    if (levelT > 0 && !story) { levelT -= dt; if (levelT <= 0) levelup.classList.remove('is-on'); }
     if (hit > 0) hit = Math.max(0, hit - dt * 1.8);
     if (Math.abs(hit - lastHit) > 0.02 || (hit === 0 && lastHit !== 0)) {
       lastHit = hit;
@@ -411,8 +417,11 @@ export function createHud(layer, markers, root) {
     }
   }
 
+  const held = [];              // messages that came up during a cutscene or talk
+  let heldLevel = null;
+
   // ---------------------------------------------------------------- public HUD object
-  return {
+  const api = {
     root: hudRoot,
     /** Bottom-centre column; the subtitle stack is mounted here. */
     bottomStack: bottomCentre,
@@ -572,6 +581,7 @@ export function createHud(layer, markers, root) {
     toast(text, opts) {
       const msg = String(text ?? '');
       if (!msg) return;
+      if (storyOn()) { if (!held.some((h) => h[0] === msg)) held.push([msg, opts]); return; }
       const dur = opts?.dur ?? 3.2;
       let slot = null;
       for (let i = 0; i < TOAST_POOL; i++) if (toastPool[i].t > 0 && toastPool[i].msg === msg) slot = toastPool[i];
@@ -607,6 +617,7 @@ export function createHud(layer, markers, root) {
 
     /** Level-up flourish. */
     levelUp(level) {
+      if (storyOn()) { heldLevel = level ?? G.profile?.level ?? ''; return; }
       if (levelT > 2.2) return;                       // already showing (event + direct call)
       setText(lvlNum, String(level ?? G.profile?.level ?? ''));
       levelup.classList.remove('is-on');
@@ -640,6 +651,7 @@ export function createHud(layer, markers, root) {
 
     /** Clear transient state (new chapter / back to title). */
     reset() {
+      held.length = 0; heldLevel = null;
       for (const d of dmgPool) { d.active = false; d.node.style.opacity = '0'; }
       for (const t of toastPool) { t.t = 0; t.msg = ''; t.out = false; t.node.classList.remove('is-on', 'is-out'); }
       bannerT = 0; levelT = 0; hit = 0;
@@ -648,4 +660,5 @@ export function createHud(layer, markers, root) {
       reviveOverride = -1;
     },
   };
+  return api;
 }

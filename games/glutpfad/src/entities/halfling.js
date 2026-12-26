@@ -135,7 +135,7 @@ const BARKS = {
   task_ignite: ['Gib mir einen Moment. Altes Holz will überredet werden.', 'Komm schon, Glühchen. Nur ein Funke.'],
   task_unlock: ['Ein Schloss. Veit hat mir das eine oder andere gezeigt.'],
   task_read: ['Die Schrift ist alt. Ich brauche etwas Zeit.'],
-  task_pray: ['Still jetzt. Das Glutgebet verträgt keine Eile.'],
+  task_pray: ['Pst. Ich muss erst freundlich fragen.'],
   task_repair: ['Das kriege ich hin. Halt sie mir bloß vom Leib!'],
   taskDone: [
     'Geschafft!',
@@ -156,7 +156,7 @@ const BARKS = {
     'Ich warte hier. Ganz klein und ganz still.',
   ],
   light: ['Zu mir! Ins Licht!', 'Hierher, {hero}! Bei der Laterne bist du sicher!'],
-  boss: ['Der ist … größer als alle anderen.', 'Den schaffen wir. Sag mir, dass wir den schaffen.'],
+  boss: ['Das schaffen wir. Sag mir, dass wir das schaffen.', 'Nicht hinsehen, Glühchen. Ich sehe auch nicht hin.'],
   seen_wicht: ['Fahlwichte! Klein, aber sie beißen.'],
   seen_wicht_speer: ['Der da wirft Speere – duck dich!'],
   seen_wicht_schamane: ['Der mit den Knochen ruft die anderen. Den zuerst!'],
@@ -438,7 +438,7 @@ export class Halfling extends Actor {
 
   _onAnyDeath(e) {
     const a = e.actor;
-    if (!a || a.faction !== 'enemy' || this.downed) return;
+    if (!a || a.faction !== 'enemy' || a.dissolved || this.downed) return;
     const byHero = e.killer === G.player;
     if (!byHero && this.distanceTo(a) > 20) return;
     const gain = G.player?.derived?.emberGain ?? 1;
@@ -507,7 +507,7 @@ export class Halfling extends Actor {
 
     ageThreats(dt);
     if (this.downed) {
-      this.downedTimer -= dt;
+      if (G.state === 'playing') this.downedTimer -= dt;          // nobody can help him up during a cutscene
       if (this.downedTimer <= 0 && !this._failed) { this._failed = true; this.downedTimer = 0; G.game?.failChapter?.('milo'); }
     } else {
       if (G.state === 'playing' && G.input?.pressed?.('command')) this._toggleCommand();

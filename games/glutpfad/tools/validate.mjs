@@ -1,6 +1,7 @@
 // Static chapter validator (Node, no browser):  node tools/validate.mjs [chapterId …]
 // Checks every chapter definition against the contract (docs/ARCHITECTURE.md §12) and the id registry
 // (src/story/schema.js), estimates the playtime per chapter and exits non-zero when errors were found.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -190,6 +191,11 @@ function npcOptions(c, where, n) {
   if (n.wander !== undefined && typeof n.wander !== 'boolean') number(c, where, n.wander, 'wander', { min: 0, max: 20 });
   if (n.ally !== undefined && typeof n.ally !== 'boolean') oneOf(c, where, n.ally, NPC_ROLES, 'ally');
   oneOf(c, where, n.order, NPC_ORDERS, 'order', false);
+  if (n.pose !== undefined && n.pose !== null) oneOf(c, where, n.pose, S.NPC_POSES, 'pose');
+  number(c, where, n.spirit, 'spirit', { min: 0.05, max: 1, required: false });
+  number(c, where, n.glow, 'glow', { min: 0, max: 4, required: false });
+  if (n.aura !== undefined && n.aura !== null) number(c, where, n.aura, 'aura', { min: 0, max: 0xffffff, integer: true });
+  if (n.look !== undefined && !isObj(n.look)) err(c, where, '"look" must be an object (options of buildCharacter)');
 }
 
 /** Interactive object reference; returns its prop definition or null. */
@@ -333,6 +339,7 @@ const BEATS = {
   defend(b, c, where) {
     text(c, where, b.text, 'text');
     oneOf(c, where, b.task, S.MILO_TASKS, 'task');
+    if (b.label !== undefined) text(c, where, b.label, 'label');
     const prop = objectRef(c, where, b.object, 'object', false);
     if (b.set !== undefined) statePatch(c, where, b.set, prop);
     const e = newEstimate();
@@ -505,12 +512,28 @@ const BEATS = {
       c.present.delete(b.id);
       return newEstimate();
     }
-    oneOf(c, where, b.model, S.STORY_MODELS, 'model');
-    text(c, where, b.name, 'name');
-    position(c, where, b.at, 'at');
+    const here = c.present.has(b.id);            // somebody who is there already only changes what the beat names
+    if (!here || b.model !== undefined) oneOf(c, where, b.model, S.STORY_MODELS, 'model');
+    if (!here || b.name !== undefined) text(c, where, b.name, 'name');
+    if (!here || b.at !== undefined) position(c, where, b.at, 'at');
     number(c, where, b.yaw, 'yaw', { required: false });
     npcOptions(c, where, b);
     c.present.add(b.id); c.speakers.add(b.id);
+    return newEstimate();
+  },
+
+  thing(b, c, where) {
+    if (!isStr(b.id)) err(c, where, 'missing "id"');
+    c.things ??= new Set();
+    if (b.remove) { if (!c.things.has(b.id)) err(c, where, `removes thing "${b.id}" that does not exist`); c.things.delete(b.id); return newEstimate(); }
+    oneOf(c, where, b.kind, S.THINGS, 'kind', !c.things.has(b.id));
+    if (b.on !== undefined) {
+      if (b.on !== 'hero' && b.on !== 'milo' && !c.present.has(b.on)) err(c, where, `"on": npc "${b.on}" is not present`);
+      oneOf(c, where, b.socket, S.THING_SOCKETS, 'socket', false);
+    } else if (!Array.isArray(b.at) || b.at.length !== 3 || !b.at.every(Number.isFinite)) err(c, where, '"at" must be [x, height above ground, z] (or give "on")');
+    number(c, where, b.scale, 'scale', { min: 0.2, max: 4, required: false });
+    number(c, where, b.rot, 'rot', { required: false });
+    c.things.add(b.id);
     return newEstimate();
   },
 
@@ -932,7 +955,9 @@ async function main() {
     errors += result.errors.length;
   }
   console.log(errors ? `\n${errors} Fehler gefunden.` : '\nKeine Fehler.');
-  process.exit(errors ? 1 : 0);
+  const preload = spawnSync(process.execPath, [fileURLToPath(new URL('./preload.mjs', import.meta.url)), '--check'], { encoding: 'utf8' });
+  if (preload.status) console.log(preload.stdout.trim());
+  process.exit(errors || preload.status ? 1 : 0);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main();

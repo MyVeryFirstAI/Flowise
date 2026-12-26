@@ -322,7 +322,15 @@ function normalFromHeight(height, size, strength) {
  * Evaluate a pattern into textures.
  * @returns {{map: THREE.Texture, normalMap: THREE.Texture|null, average: THREE.Color}}
  */
-function bake(size, fn, { normal = 0 } = {}) {
+function bake(size, fn, opts) { return finish(bakeRows(size, fn, opts)); }
+
+/** Run a baking generator to its end at once. */
+function finish(rows) {
+  for (;;) { const r = rows.next(); if (r.done) return r.value; }
+}
+
+/** bake() as a generator that pauses after every few rows, so that loading can share the thread. */
+function* bakeRows(size, fn, { normal = 0 } = {}) {
   const n = size * size;
   const pixels = new Uint8ClampedArray(n * 4);
   const height = normal > 0 ? new Float32Array(n) : null;
@@ -337,6 +345,7 @@ function bake(size, fn, { normal = 0 } = {}) {
       if (height) height[i] = px.h;
       ar += px.r ** 2.2; ag += px.g ** 2.2; ab += px.b ** 2.2;
     }
+    if ((y & 7) === 7) yield;
   }
   const average = new THREE.Color(clamp01(ar / n), clamp01(ag / n), clamp01(ab / n));     // linear mean, as the shader sees it
   return {
@@ -347,11 +356,12 @@ function bake(size, fn, { normal = 0 } = {}) {
 }
 
 /** Normal map only (for terrain detail). */
-function bakeNormal(size, fn, strength) {
+function* bakeNormalRows(size, fn, strength) {
   const height = new Float32Array(size * size);
   const px = { r: 0, g: 0, b: 0, h: 0.5 };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) { fn((x + 0.5) / size, (y + 0.5) / size, px); height[y * size + x] = px.h; }
+    if ((y & 7) === 7) yield;
   }
   return finishTexture(canvasFrom(size, normalFromHeight(height, size, strength)), false);
 }
@@ -523,7 +533,7 @@ export function getMaterial(name) {
   } else {
     mat = new THREE.MeshStandardMaterial(def.params);
     if (def.normalOnly) {
-      mat.normalMap = bakeNormal(def.size, def.pattern, def.normalOnly);
+      mat.normalMap = finish(bakeNormalRows(def.size, def.pattern, def.normalOnly));
     } else {
       const tex = bake(def.size, def.pattern, { normal: def.normal ?? 0 });
       if (def.emissiveFromMap) mat.emissiveMap = tex.map; else mat.map = tex.map;
@@ -624,15 +634,43 @@ function disposeGroundSet(set) {
  * @returns {{base: THREE.Texture, path: THREE.Texture, cliff: THREE.Texture, detailNormal: THREE.Texture,
  *            colors: {base: THREE.Color, path: THREE.Color, cliff: THREE.Color}}}
  */
-export function groundTextures(biome) {
+export function groundTextures(biome) { return finish(groundRows(biome)); }
+
+/**
+ * groundTextures() in slices, for the loading step; the result waits in the cache.
+ * @param {string} biome @param {(share:number)=>Promise<void>} pause awaited about every 40 ms with the share done (0…1)
+ */
+export async function prepareGround(biome, pause) {
+  const rows = groundRows(biome);
+  let at = performance.now();
+  for (let r = rows.next(); !r.done; r = rows.next()) {
+    if (performance.now() - at < 40) continue;
+    await pause(r.value);
+    at = performance.now();
+  }
+}
+
+/** Yields the share of the work done so far; returns the set. */
+function* groundRows(biome) {
   const key = BIOME_DEFS[biome] ? biome : 'meadow';
   let set = groundCache.get(key);
   if (set) { groundCache.delete(key); groundCache.set(key, set); return set; }   // refresh LRU order
-  const def = BIOME_DEFS[key]();
-  const base = bake(512, def.base), path = bake(256, def.path), cliff = bake(256, def.cliff);
+  const def = BIOME_DEFS[key](), total = 512 * 512 + 3 * 256 * 256;
+  let done = 0;
+  function* part(rows, size) {
+    for (;;) {
+      const r = rows.next();
+      if (r.done) return r.value;
+      done += size * 8;
+      yield done / total;
+    }
+  }
+  const base = yield* part(bakeRows(512, def.base), 512);
+  const path = yield* part(bakeRows(256, def.path), 256);
+  const cliff = yield* part(bakeRows(256, def.cliff), 256);
+  const detailNormal = yield* part(bakeNormalRows(256, def.base, 1.6), 256);
   set = {
-    base: base.map, path: path.map, cliff: cliff.map,
-    detailNormal: bakeNormal(256, def.base, 1.6),
+    base: base.map, path: path.map, cliff: cliff.map, detailNormal,
     colors: { base: base.average, path: path.average, cliff: cliff.average },
   };
   groundCache.set(key, set);

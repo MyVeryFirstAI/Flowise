@@ -3,7 +3,9 @@
 // talents learned, better gear and potions bought and worn. The save is carried along; in one chapter the page is reloaded
 // at a checkpoint and the journey continued from the title screen.
 //   node tools/playthrough.mjs [--class elf] [--choice 0] [--secrets all|none|half] [--seed 1] [--reload ch05]
-//                              [--difficulty normal] [--desktop] [--shots] [--json dev/out/journey.json]
+//                              [--difficulty normal] [--desktop | --viewport 390x844] [--shots] [--json dev/out/journey.json]
+// --viewport 390x844 plays on a phone held upright, where the game turns its picture. Also fails when the page asks for a
+// file outside index.html, styles.css, vendor/ and src/ or for anything from another host.
 // Prints level, gear, gold and loss per chapter. Exit code 1 when anything gets stuck, an error is reported or state is lost.
 import fs from 'node:fs';
 import { parseArgs, startServer, openBrowser, outPath } from './dev-core-lib.mjs';
@@ -11,9 +13,11 @@ import { parseArgs, startServer, openBrowser, outPath } from './dev-core-lib.mjs
 const args = parseArgs();
 const mobile = !args.desktop, classId = args.class ?? 'elf', reloadIn = args.reload ?? 'ch05';
 const server = await startServer();
-const session = await openBrowser({ mobile });
+const [vw, vh] = String(args.viewport ?? '').split('x').map(Number);
+const session = await openBrowser({ mobile, viewport: vw && vh ? { width: vw, height: vh } : undefined });
 const { page, errors } = session;
-const problems = [], rows = [];
+const problems = [], rows = [], asked = new Set();
+page.on('request', (q) => { if (!/^(data|blob):/.test(q.url())) asked.add(q.url().split('?')[0]); });
 const fail = (text) => { console.log(`  FAIL ${text}`); problems.push(text); };
 const glut = (fn, arg) => page.evaluate(fn, arg);
 const press = async (selector, hasText) => {
@@ -190,6 +194,9 @@ try {
   await session.close();
   server.stop();
 }
+const outside = [...asked].filter((url) => !url.startsWith(server.base) || !/^(index\.html|styles\.css|(vendor|src)\/.+|favicon\.ico)?$/.test(url.slice(server.base.length)));
+if (outside.length) fail(`asked for ${outside.slice(0, 5).join(', ')}`);
+console.log(`  ${asked.size} files loaded, all of them index.html, styles.css, vendor/ or src/: ${outside.length ? 'no' : 'yes'}`);
 console.log(`  total ${rows.reduce((s, r) => s + r.minutes, 0).toFixed(1)} simulated minutes without reading time, ${rows.reduce((s, r) => s + r.deaths, 0)} deaths`);
 if (typeof args.json === 'string') fs.writeFileSync(outPath(args.json), JSON.stringify(rows));
 console.log(problems.length ? `\n${problems.length} problem(s)` : '\njourney completed');

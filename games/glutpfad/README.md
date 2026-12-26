@@ -6,7 +6,7 @@ ganze Spiel um 90 Grad gedreht im Bild: Man hält das Gerät einfach quer.
 
 Über dem Land Aldermark liegt das Verlöschen: Jedes Feuer stirbt, die Sonne verblasst, und aus der kalten Dämmerung
 kommen die Fahlen. Der Halbling **Milo Distelkamm** trägt die letzte lebendige Herdglut in seiner Laterne. Du bist
-sein Schutz – als Elfin **Sylwen** (Bogen, Naturmagie), Zwergin **Dagna** (Axt, Schild, Runen) oder Mensch **Kael**
+sein Schutz – als Elfin **Sylwen** (Bogen, Naturmagie), Zwergin **Hilka** (Axt, Schild, Runen) oder Mensch **Kael**
 (Schwert, Feuer und Blitz) – und bringst ihn von Wachfeuer zu Wachfeuer.
 
 Zehn Kapitel mit je eigener Landschaft, eigenem Boss und einem Nachtlager danach (Talente, Ausrüstung, Händler), drei
@@ -100,6 +100,11 @@ Gesamtprüfung sind die ersten vier Befehle.
 | `node tools/shot.mjs --chapter sandbox --class elf --poi arena --out dev/out/x.png` | Bildschirmfoto an einem Ort (`--mobile`, `--top`, `--yaw`, `--nohud`, `--chapter title`), mit `--enemies wicht:3,schrat:1` oder `--boss varga` mitten im Kampf |
 | `node tools/dev-core-flow.mjs [--mobile]` | kompletter Ablauf über die echte Oberfläche: Titel, Klassenwahl, Spielen, Pause, Tod, Fortsetzen, Abspann |
 | `node tools/dev-core.mjs` | Tests des Speichersystems (lokal, Cloud-Abgleich, Neulade-Schnappschuss) |
+| `node tools/dev-rules.mjs` | Regeln rund um Ausrüstung, Belohnungen, Entscheidungen, Rastplatz und Kapitelwiederholung |
+| `node tools/dev-page.mjs` | langsames und fehlerhaftes Laden, fremde Fehlermeldungen, verlorene Grafik, stehengebliebener Ton |
+| `node tools/dev-adaptive.mjs` | automatische Qualität auf simulierten Geräten (ohne Browser) |
+| `node tools/dev-warmup.mjs --chapters 1,6` | zählt Shader, die erst während des Spielens entstehen (Soll: keine) |
+| `node tools/preload.mjs` | schreibt die Vorladeliste in `index.html` neu; nötig, wenn Dateien dazukommen oder wegfallen (`--check` prüft nur) |
 | `node tools/dev-gauntlet.mjs` | jeder Boss und jeder Gegnertyp gegen jede Klasse: Balance-Tabelle und Regelprüfungen |
 | `node tools/dev-core-camera.mjs` | Kamera an Wänden, in engen Gassen und in allen Boss-Arenen |
 | `node tools/dev-walk.mjs` | läuft zufällige Wege in jedem Kapitel ab und meldet Stellen, an denen man hängen bleibt |

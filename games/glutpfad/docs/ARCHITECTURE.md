@@ -28,7 +28,7 @@ The player is Milo's protector, chosen at the start:
 | classId | Name | Folk | Role |
 |---|---|---|---|
 | `elf` | **Sylwen Nachtlaub** | Elfin, Waldläuferin | bow (ranged, charged shots), nature magic, very mobile |
-| `dwarf` | **Dagna Erzhand** | Zwergin, Runenkriegerin | axe + shield (melee tank, strong block), rune magic |
+| `dwarf` | **Hilka Erzhand** | Zwergin, Runenkriegerin | axe + shield (melee tank, strong block), rune magic |
 | `human` | **Kael Rabenmark** | Mensch, Klingenmagier | sword (balanced melee combos), fire/lightning magic |
 
 Milo is AI-controlled, weak, must survive. If he is downed the player has limited time to revive him.
@@ -54,6 +54,8 @@ src/core/input.js     unified input (keyboard, mouse, touch, gamepad optional)  
 src/core/camera.js    third-person camera controller + cinematic camera                    [input]
 src/ui/touch.js       on-screen touch controls                                             [input]
 src/render/renderer.js, postfx.js, sky.js, weather.js, particles.js, materials.js, sight.js [render]
+src/render/adaptive.js  automatic quality (pure logic, no WebGL); warmup.js  models and shaders prepared while loading   [render]
+src/render/contact.js, scatter.js, halo.js, portraits.js   contact shadows, ground litter, lantern halo, hero portraits   [render]
 src/world/terrain.js, level.js, collision.js, nav.js, water.js                             [world]
 src/world/props.js (+ src/world/props/*.js)   prop/structure builders, instancing          [props]
 src/entities/rig.js, anim.js, characters.js, weapons.js                                    [rig]
@@ -61,7 +63,7 @@ src/entities/creatures.js (+ creatures/*.js)  enemy/boss/NPC visuals            
 src/entities/actor.js, player.js, projectiles.js                                           [combat]
 src/combat/combat.js, abilities.js, classes.js, items.js, progression.js, status.js       [combat]
 src/entities/enemy.js, enemyTypes.js, halfling.js, bosses.js, npc.js                       [ai]
-src/story/script.js (+ beats/*.js), chapters/index.js, chapters/chNN.js                    [story] / chapter authors
+src/story/script.js (+ beats/*.js), converse.js, chapters/index.js, chapters/chNN.js                    [story] / chapter authors
 src/ui/ui.js, hud.js, menus.js, dialogue.js, markers.js                                    [ui]
 src/audio/audio.js, music.js, sfx.js                                                       [audio]
 src/debug/debug.js    test hooks + autopilot bot (window.__glut)                           [core]
@@ -111,7 +113,8 @@ is frozen but rendering, particles and camera continue.
 `actor:died {actor,killer}` · `actor:healed {target,amount}` · `player:levelup {level}` · `player:xp {amount}` ·
 `halfling:downed` · `halfling:revived` · `halfling:channel {task,progress}` · `objective:changed {text,detail,progress}` ·
 `combat:start` · `combat:end` · `boss:start {actor,name}` · `boss:phase {actor,phase}` · `boss:end {actor}` ·
-`item:picked {item}` · `checkpoint {id}` · `settings:changed {settings}` · `quality:changed {tier}` · `ember:changed {value}`.
+`item:picked {item}` · `checkpoint {id}` · `settings:changed {settings}` · `quality:changed {tier}` · `ember:changed {value}` ·
+`graphics:lost` · `graphics:restored` (WebGL context).
 
 ## 3a. Stage (core/stage.js): the picture may lie turned on the page
 
@@ -157,10 +160,19 @@ Profile (persisted) and settings:
 profile = { version:2, saveId, classId, difficulty:'story'|'normal'|'hard', level:1, xp:0, skillPoints:0, skills:{[id]:rank},
   equipment:{weapon:id|null, armor:id|null, trinket:id|null}, inventory:[itemId], potions:2, gold:0,
   chapterIndex:0, checkpoint:null|{id, beat:int, flags:{}, potions, found:[], granted:[path]},
-  completed:[storyIndex], parked:null|{chapterIndex, checkpoint}, flags:{} /* finished:true after the last chapter */, stats:{kills:0, deaths:0, playTime:0, secrets:0} }
+  completed:[storyIndex], parked:null|{chapterIndex, checkpoint, flags /* at the time of parking */},
+  atCamp:bool /* the camp before chapterIndex is still ahead: continueGame opens it first */, flags:{} /* finished:true after the last chapter */, stats:{kills:0, deaths:0, playTime:0, secrets:0} }
 settings = { quality:'auto'|'low'|'medium'|'high', music:0.7, sfx:0.9, camSens:1, invertY:false, lefty:false,
-  damageNumbers:true, vibration:true, seenControls:false, seenTurnNote:false }
+  damageNumbers:true, vibration:true, seenControls:false, seenTurnNote:false,
+  autoTier:null /* tier 'auto' settled on, per device, never sent to the cloud */ }
 ```
+Repeating a chapter: story flags decided differently there are carried into the parked checkpoint when the chapter is finished; when it
+is left half way, the flags from the time of parking return.
+Cloud: profiles of the same journey (`saveId`) are compared by `stats.playTime`, different journeys by `savedAt`; nothing is written while a
+newer stored journey waits for the title.
+Loop: a slow picture (up to `MAX_FRAME`) is simulated in two steps when a step is cheap; touch devices skip pictures that follow within
+`MIN_FRAME_MS`; behind a menu that covers the game only every `MENU_FRAME_MS` is drawn. When the graphics context is lost the game pauses, says so
+through `__glutNote` (index.html) and offers a reload after `GRAPHICS_WAIT` seconds.
 Stored data always passes `sanitizeProfile`/`sanitizeSettings` (config.js) and `game.tidyProfile`: older versions are
 migrated, bad values fall back to defaults, unknown items and skills are dropped, a hero without gear gets the starter set.
 Turning the device never pauses the game (§3a).
@@ -232,6 +244,18 @@ Chapter authors do not need to brighten dark presets by hand.
 
 Clear view: `render/sight.js`. Props and enemies between the follow camera and the hero are dithered away in a cone (`uSight`, set per frame
 in `level.prepareView`; off in cutscenes). New prop or character materials take part through `SIGHT_PARS` / `sightBody()`.
+Automatic quality (`adaptive.js`): windows of 45 frames (24 when far too slow) are judged by their mean without one-off hitches (more than
+2.5 × the median). It lowers the resolution first, then the tier; when less resolution does not help it tries the next tier once and returns
+if that is no use either (`capped`). A setting that failed right after a raise is blocked for minutes. Touch devices never climb above
+'medium', and the drawing buffer is limited in every tier (2.5 MP touch, 4.2 MP desktop).
+
+**No shader may be built during play.** `warmup.js` runs at the end of loading: it builds every model the chapter mentions (including summons),
+all projectile kinds, weather layers and boss hazards, links all shaders with `compileAsync` and draws each kind of mesh once. New effects with
+own materials have to be in the scene by then (`visible = false` is enough). Never toggle `material.transparent`, `defines` or the number of
+lights at runtime; characters fade with `rig.setOpacity` (dithered, same shader). Check: `tools/dev-warmup.mjs`.
+Small character parts (eyes, fingers, buttons) are left out of the shadow pass, the final pass smooths edges when the tier has no multisampling.
+`heroPortrait(id, opts)` (portraits.js) returns a canvas for menus; call it only while a menu is open.
+
 Materials: `materials.js` exports shared procedural textures/materials: `getMaterial(name)` for
 `'bark' 'leaf' 'pine' 'rock' 'stone_wall' 'wood' 'thatch' 'metal' 'dark_metal' 'cloth' 'leather' 'skin' 'snow' 'ice'
 'moss' 'crystal' 'ember' 'water'` and `groundTextures(biome)` for terrain. Quality tiers decide shadow map size,
@@ -240,7 +264,7 @@ pixel ratio cap, bloom on/off, grass density, the point-light pools (§2) and th
 
 Triangles: right before every frame the renderer calls `G.level.prepareView(camera)`. Scattered props are drawn only within
 their range and inside the view sector (plus the cells right around the camera); trees have three levels of detail. When a frame
-exceeds the goal of the tier (low 230k, medium 310k, high 600k) the ranges shrink step by step (to 45 % at most) and grow back
+exceeds the goal of the tier (low 230k, medium 262k, high 600k) the ranges shrink step by step (to 45 % at most) and grow back
 later, so a dense chapter costs draw distance instead of frame rate. Only the nearest characters cast shadows
 (`tier.actorShadows`: low 5, medium 8, high 24; party and bosses always do).
 
@@ -306,7 +330,8 @@ Classes (combat/classes.js): `CLASSES[classId] = {id,name,folk,title,desc,color,
 perLevel:{…}, weapon, basic, abilities:[id,id,id], passives:[…], skillTree:[{id,name,desc,maxRank,requires?,effect}]}`.
 `ABILITIES[id] = {id,name,desc,icon,cooldown,unlockLevel,…}`. Progression: `G.progression.addXp(n)`, level cap 20,
 skill point per level, `spendSkill(id)`. Items (items.js): `ITEMS[id] = {id,name,desc,slot,rarity,classes?,mods:{…}}`;
-`grantItem(id)`, `equip(id)`.
+`grantItem(id)`, `giveItem(id) -> {item, duplicateGold}`, `equip(id)`; `G.game.grant(reward)` returns what was really given and
+`rewardLines(reward, given)` words it. `dmgPct` raises every kind of damage; class items only carry kinds their class deals.
 
 Ember meter: `G.halfling.ember` 0..100 (fills from kills/damage near Milo). Action `ember` at 100 triggers
 **Glutstoß**: large light burst around Milo (damage + stagger to Fahle, heals party, brief slow-motion).
@@ -374,11 +399,11 @@ Text may contain `{hero}` (protector's first name) and class-specific variants:
 | do | fields | behaviour |
 |---|---|---|
 | `title` | – | chapter title card |
-| `say` | `lines:[{who,text,dur?}]`, `mode:'box'|'bark'` (default box), `lookAt?` (default: the camera turns to a speaker nearby) | box: freezes world (`dialogue` state), tap to advance; bark: subtitles during play, non-blocking for the world but the beat waits unless `async:true` |
-| `cutscene` | `shots:[{from,lookAt,to?,lookAtTo?,dur,say?:[lines]}]` | cinematic bars, camera shots (positions `[x,y,z]` with y relative to ground, or poi name), skippable |
+| `say` | `lines:[{who,text,dur?}]`, `mode:'box'|'bark'` (default box), `lookAt?` (default: a shot of whoever speaks, see `src/story/converse.js`; the camera only turns toward a voice it cannot show) | box: freezes world (`dialogue` state), tap to advance; bark: subtitles during play, non-blocking for the world but the beat waits unless `async:true` |
+| `cutscene` | `shots:[{from,lookAt,to?,lookAtTo?,dur,say?:[lines]}]` | cinematic bars, camera shots (positions `[x,y,z]` with y relative to ground, or poi name); skipping also passes the cutscenes that follow directly |
 | `goto` | `to, r=6, text, withMilo=true` | objective marker; done when player (and Milo if withMilo) are within r |
 | `fight` | `text, groups:[{type,count,at,spread=5,elite?,level?}]`, `waves?:[[groups],…]`, `music?` | spawn; done when all are dead (waves: next when ≤1 left) |
-| `defend` | `text, at, duration, task:'ignite'|'unlock'|'read'|'pray'|'repair', object?, waves:[{t,groups}]` | Milo walks to `at` and channels; progress bar; pauses while Milo is hit/downed; done at 100 % and remaining enemies flee or die |
+| `defend` | `text, at, duration, task:'ignite'|'unlock'|'read'|'pray'|'repair', object?, label?, waves:[{t,groups}]` | Milo walks to `at` and channels; progress bar; pauses while Milo is hit/downed; done at 100 % and remaining enemies flee or die |
 | `survive` | `text, duration, waves:[{t,groups}]` | timer objective |
 | `collect` | `text, kind, items:[{at}], count?` | glowing pickups; done at count |
 | `interact` | `text, object, prompt, set?:{…state}` | player uses object; then state patch applied |
@@ -388,7 +413,8 @@ Text may contain `{hero}` (protector's first name) and class-specific variants:
 | `boss` | `id, at, intro?:[lines], text` | boss bar, music, phases; done at death |
 | `choice` | `prompt, options:[{text, set?:{flag:val}, run?:[beats]}]` | dialogue choice |
 | `give` | `xp?, gold?, item?, potions?` | reward toast |
-| `npc` | `id, model, name, at, yaw?, wander?, ally?, order?` / `remove:true` | spawn/re-place/despawn NPC. `wander`: true or metres; `ally`: true, `'soldier'` or `'archer'` fights along (default for `elf_guard`, `dwarf_guard`; never dies); `order`: `'hold'` (default), `'follow'` the hero, `'guard'` Milo |
+| `npc` | `id, model, name, at, yaw?, wander?, ally?, order?, look?, pose?, spirit?, aura?, glow?` / `remove:true, fade?` | spawn/re-place/despawn NPC. `wander`: true or metres; `ally`: true, `'soldier'` or `'archer'` fights along (default for `elf_guard`, `dwarf_guard`; never dies); `order`: `'hold'` (default), `'follow'` the hero, `'guard'` Milo; `look`: options of `buildCharacter`; `pose`: resting clip; `spirit` 0..1 see-through |
+| `thing` | `id, kind, at:[x,h,z], rot?, scale?` / `id, kind?, on, socket?` / `id, remove:true` | small thing put down or carried by hero, Milo or an npc (`src/world/things.js`) |
 | `npcMove` | `id, to, speed?` | NPC walks |
 | `object` | `id, set:{…}` | set object state |
 | `env` | `set:{…env}, dur=4` | lerp environment |
@@ -408,7 +434,7 @@ Text may contain `{hero}` (protector's first name) and class-specific variants:
 
 `G.script` API: `start(chapter, {fromCheckpoint})`, `update(dt)`, `skip()` (dialogue/cutscene), `objective {text,detail,progress}`,
 `beatIndex`, `debugCompleteBeat()` (tests), `running`. Checkpoint resume = rebuild level, fast-forward all beats before
-the checkpoint in *replay mode* (only `object env weather music milo ember flag npc teleport` take effect instantly), place the
+the checkpoint in *replay mode* (only `object env weather music milo ember flag npc thing teleport` take effect instantly), place the
 party at the checkpoint beat's position, continue. Rewards already paid since that checkpoint are not paid again.
 
 Notes for authors:
@@ -452,6 +478,8 @@ G.audio.playSfx(name, {pos?, vol?, pitch?})      // SFX in schema.js
 G.audio.setMusic(trackId, {fade=2})  G.audio.setIntensity(0..1)   // combat layer crossfade
 G.audio.setAmbience(id)  G.audio.stinger(name)  G.audio.setVolumes({music, sfx})  G.audio.update(dt)  G.audio.suspend()/resume()
 ```
+While a chapter loads, three seconds of music are scheduled ahead. After a return to the page the audio clock is checked; a dead context is
+restarted, then replaced at the next tap.
 Original procedural score: per track a mode/scale, tempo, instrumentation (drone/pad, plucked/bowed lead, low drums),
 generative melody with motifs, combat layer. No existing melodies. Mix targets, checked by `tools/dev-core-audio.mjs`: tracks
 within ±3 dB of each other, combat layer ≤ +4 dB, ambience at least 3 dB below the music, effects peak above the music and

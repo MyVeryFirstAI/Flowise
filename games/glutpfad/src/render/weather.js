@@ -257,6 +257,9 @@ export function createWeather() {
       }
     },
 
+    /** Build the layers of these kinds unseen, so that a change of weather needs no new shader. */
+    prepare(kinds) { for (const kind of kinds) if (Object.hasOwn(KINDS, kind)) layersOf(kind); },
+
     /** Wind strength 0..1 used when no sky system provides one. */
     setWind(w) { wind = clamp(w, 0, 1); },
 

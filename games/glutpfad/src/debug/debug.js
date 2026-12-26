@@ -463,6 +463,7 @@ class Autopilot {
  */
 export function installDebug(opts = {}) {
   const game = G.game;
+  if (G.renderer?.three) G.renderer.three.debug.checkShaderErrors = true;      // slow, but broken shaders show up in the tools
   const bot = new Autopilot();
   const timeline = [];
   const report = { deaths: [], complete: null, errors: [] };

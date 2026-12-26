@@ -29,18 +29,18 @@ on the courage of those who stand near it. When Milo despairs, it dims (this is 
 - **Sylwen Nachtlaub** (elf protector) — Waldläuferin from Glockenhain, over two hundred years old, dry, precise,
   patient; has watched the forest fade and blames herself for leaving her post. Speaks sparingly, with images from
   nature.
-- **Dagna Erzhand** (dwarf protector) — Runenkriegerin from Tiefenhall, loud, warm, stubborn, loves forge-craft and
+- **Hilka Erzhand** (dwarf protector) — Runenkriegerin from Tiefenhall, loud, warm, stubborn, loves forge-craft and
   bad jokes; left the mine when its Great Forge went cold and her clan gave up. Swears by anvils ("Bei Amboss und
   Esse!").
 - **Kael Rabenmark** (human protector) — Klingenmagier, a former officer of the fallen city Aldenthal who studied
   the old flame-lore; quiet guilt about the night the city burned; wry, formal, protective.
 - **Veit Binsenweis** — old lamp-warden of Distelgrund, Milo's master. In chapter 1 he hands Milo the lantern, bolts
   himself in and heats the lamp-house to draw the Fahlen away. The house is later found empty; only his hat and his
-  warm pipe are left. Nobody says "dead"; the Flüsterwald, which keeps the voices of fires that went out, speaks with
+  wick scissors (Dochtschere) are left. He smokes no pipe. Nobody says "dead"; the Flüsterwald, which keeps the voices of fires that went out, speaks with
   his voice in chapter 2.
 - **Älteste Henna Krautwurz** — village elder, practical. **Grete and Jost Kümmel** — farmers; Grete wants her pot back.
 - **Irla Fennmoor** — ferrywoman and ranger of Moorwacht (ch. 3), brusque, helpful. Calls Milo "Laternenjunge".
-- **Hauptmann Varga Rotdorn** — bandit captain of the Räuberpass (ch. 4), formerly a toll-keeper who fed her
+- **Hauptfrau Varga Rotdorn** — bandit captain of the Räuberpass (ch. 4), formerly a toll-keeper who fed her
   people by robbing when the fires died. Can be spared (flag `vargaSpared`) — then she helps in
   ch. 8 and ch. 10. Calls Milo "Barfuß". Her people: **Rupp** (once a shepherd), **Hanne** (crossbow), **Tamme**.
 - **Meister Borgrim Kohlbart** — last smith of Tiefenhall (ch. 5), gruff dwarf, guards the cold
@@ -75,11 +75,12 @@ says he is tired (ch06), is told that a keeper has to choose (ch08), answers Vha
 lights the Morgenfeuer because he wants to (ch10). "Das Grobe zuerst" is Veit's rule in ch01 and Milo's in ch10.
 
 **Sylwen** left her post for one summer because she was tired; since then the silver leaves never stop falling. Goes
-back so that Runja can sit down. **Dagna** left Tiefenhall in anger (hook 41) and is afraid to return; ch05 brings her
+back so that Runja can sit down. **Hilka** left Tiefenhall in anger (hook 41) and is afraid to return; ch05 brings her
 home. **Kael** was lieutenant at the south gate of Aldenthal, obeyed the order to keep the gates shut and told Mirle to
 wait at the well; in ch09 he does something nobody ordered, in ch10 he goes back to mend roofs.
 
-**Objects.** Veit's hat (ch01, ch06 under the waistcoat, ch10 on Milo's head) and pipe (ch01, ch08). The last Krapfen
+**Objects.** Veit's hat (ch01, ch06 under the waistcoat, ch10 on Milo's head) and wick scissors (ch01, ch02
+recap, ch08). The last Krapfen
 goes to Rupp (ch04), the hero owes Milo two (ch04 → ch10). Milo's spoon hangs in Tiefenhall (ch05 → ch10). Irla's map
 (ch03) and Aurelind's, empty at the top (ch08 → ch09). Mirle's seal or her message about the soup (ch07 → ch08, ch10);
 lentils turn up in Orlin's rhyme (ch08) before Vharen remembers them (ch10). Grete's pot (ch01 → ch10). The hero
@@ -90,7 +91,7 @@ promises a swimming lesson as Sylwen (ch03 → ch10).
 - Narrator and recaps in the present tense. Quotation marks „…“ everywhere. No dashes in dialogue.
 - Formal address is "Ihr/Euch" (Kael to strangers and officials, Milo to Frau Adda and the Vogt), never "Sie".
   Everybody else says "du".
-- Dagna calls Milo "Kleiner", later "Löffel". "Junge" belongs to Veit and to Vharen in ch10. Vhar says "kleiner Hüter".
+- Hilka calls Milo "Kleiner", later "Löffel". "Junge" belongs to Veit and to Vharen in ch10. Vhar says "kleiner Hüter".
 - Objectives are one imperative without a full stop, with the long form of the verb ("Suche", "Lege", "Vertreibe"; but
   "Geh", "Lauf", "Steig", "Bleib", "Bring"). Only `flee` objectives end with "!". Prompts are infinitives ("Hebel
   umlegen"). Choices that are spoken carry quotation marks, actions do not.
@@ -121,7 +122,7 @@ Enemy level curve and expected hero level:
 Dusk. Ash falls like snow. The protector arrives on the village road as the last hearth of Distelgrund goes out and
 Fahlwichte swarm between the houses. Tutorial through play: move → first wichte (attack) → dodge prompt → reach the
 lamp-house, where old Veit presses the lantern into Milo's hands (cutscene; Veit stays behind to hold the door —
-later found gone, only his hat and pipe remain; quiet beat). Escort Milo across the village square, rescue two
+later found gone, only his hat and wick scissors remain; quiet beat). Escort Milo across the village square, rescue two
 villagers (interact: free a barred door; small fight), learn block/abilities, climb the beacon hill. **Defend**
 Milo while he lights the Dorffeuer (first use of `defend`). Mini boss **Knochenknacker** (`haeuptling`) attacks the
 hill; first Glutstoß tutorial (ember meter is filled by script). The beacon blazes; villagers gather; Älteste Henna
@@ -153,7 +154,7 @@ lorestone about the first Lampenwächterin.
 ### 4 · Der Räuberpass
 Highland heather, wind, standing stones, a toll road. Wegelagerer hold the pass — humans, hungry, not Fahle. A bait
 cart, a toll house with two prisoners (Gerda Salzig, Arnt), a crossbow terrace, a fight side by side with Hanne and
-Tamme against wolves, the view over a poor camp, `survive` the alarm. Duel boss **Hauptmann Varga Rotdorn**. **Choice**:
+Tamme against wolves, the view over a poor camp, `survive` the alarm. Duel boss **Hauptfrau Varga Rotdorn**. **Choice**:
 give her the sword back (`vargaSpared=true`: supplies, "Wenn euer Feuer brennt, kommen wir.") or keep it and return the
 toll money (`false`: gold; the camp is empty next morning). A storm on the ridge (`escort`), then the night camp: Milo
 wants to go home, the ember dims, the hero asks Veit's question "Willst du noch einen?". A small flame in the pass shrine
@@ -182,8 +183,10 @@ The burned city, moonlit, ash drifting; Kael's home. It opens with the cheerful 
 Three ghosts (baker Adda, smith Torbrecht, the child Mirle) tell in which order the city closed for the night; that is
 the order of the levers at the evening gate (`puzzle`). Milo reads the wardens' chronicle (`defend`): the Vogt had the
 beacon doubled, Erzwächter Vharen warned three times and obeyed, in the third hour the wind turned. **Choice**: Mirle may
-sleep (`ghostRested=true`, she gives her father's seal) or waits on and sends a greeting. Boss **Der Aschenvogt**. The
-fifth Wachfeuer is only the small library lamp: it has to burn, nobody said it had to be big. The ghosts fade.
+sleep (`ghostRested=true`, she gives her father's seal) or waits on and sends a greeting. In both branches the hero speaks to
+her; as Kael he apologises for telling her to wait. Boss **Der Aschenvogt**. The
+fifth Wachfeuer is only the small library lamp, a fire basket on a stone post without a column of light: it has to burn,
+nobody said it had to be big. Dawn comes, and the ghosts fade.
 Enemies: aschenritter, aschenschuetze, aschenmagier, wicht.
 
 ### 8 · Glockenhain
@@ -232,8 +235,24 @@ Enemies: daemmergarde, aschenritter, aschenmagier, schattenalb, plus echoes (wic
   module's curve is authoritative; use ~250 xp × chapter index as the scripted total, the rest comes from kills),
   gold 40–120 per chapter, one guaranteed item per chapter (after boss), potions at checkpoints.
 - **Flags**: `irlaHelped` (ch. 3, optional side task → ch. 3, 10), `vargaSpared` (ch. 4 → 8, 10), `borgrimGift` (ch. 5 →
-  10), `ghostRested` (ch. 7 → 8, 10), `lichtGelassen` (ch. 9 → 10). Set but read nowhere: `lagerErzaehlung` (ch. 2),
-  `vharVerziehen` (ch. 10). `bogenQuelle` belongs to ch. 8 alone.
+  10), `ghostRested` (ch. 7 → 8, 10), `lichtGelassen` (ch. 9 → 10). Small echoes, one line each:
+  `lagerErzaehlung` = 'abend' (ch. 2 → 9, Milo asks for the better evening again), `bogenQuelle` (ch. 8, Orlin at the end),
+  `vharVerziehen` (ch. 10, Milo about the small bowl). No flag is set without being read.
+
+## Staging of key scenes
+
+Scenes that carry the story are `cutscene` beats with fixed cameras, not plain `say`: ch01 opening, lamp house, orchard and
+gate; ch02 wolves at the gate; ch03 Irla and the finale; ch04 Hanne and Tamme, shrine night; ch05 Borgrim and the hook; ch06
+and ch09 Vhar; ch07 Mirle; ch08 Maelin; ch10 mirrors, Vharen, Veit's hat, the two bowls.
+
+- **Vhar in person**: he stands in the ice in ch06 and ch09 as an `npc` with the model `vhar` and is removed before the last
+  shot, so the place is empty when Milo looks again. In ch09 he looks past Milo until he hears Mirle's name. Never two at once.
+- **Invisible cuts**: `teleport` with `fade: false` and `milo` `stay` directly before a cutscene. Milo turns only by walking:
+  let him take his last steps toward the person he talks to; `stay` with a target 0.5 m in front of that person fits.
+  `milo` `hide` without `at` lets him crouch where he stands.
+- **Faces**: 2.5–4 m away, camera at the speaker's height, face in the upper half. Subtitles cover the lower quarter.
+- **Skipping** ends the running cutscene and the cutscenes that follow it directly (npc, object, env, music, milo, thing or teleport beats in between do not count). A talk box, a choice, a wait or play in between stops it, so whatever a player must know belongs there.
+- **Rewards** (`give`) come after a talk, not directly before it: their message would lie on the first line.
 
 ## Authoring rules for chapters
 

@@ -49,9 +49,9 @@ export const CLASSES = {
   },
 
   dwarf: {
-    id: 'dwarf', name: 'Dagna Erzhand', firstName: 'Dagna', folk: 'Zwergin', title: 'Runenkriegerin', color: 0xd08a3c,
+    id: 'dwarf', name: 'Hilka Erzhand', firstName: 'Hilka', folk: 'Zwergin', title: 'Runenkriegerin', color: 0xd08a3c,
     ratings: { attack: 3, defense: 5, speed: 2, magic: 3 },
-    desc: 'Ein Bollwerk mit Axt und Schild. Dagna steht dort, wo es am schlimmsten ist, und weicht keinen Schritt.',
+    desc: 'Ein Bollwerk mit Axt und Schild. Hilka steht dort, wo es am schlimmsten ist, und weicht keinen Schritt.',
     base: { hp: 140, stamina: 120, atk: 12, def: 12, speed: 5.0, critChance: 0.05, critMult: 1.5, poise: 40 },
     perLevel: { hp: 14, stamina: 3, atk: 1.4, def: 1.1 },
     staminaRegen: 20, weapon: 'weapon_dwarf_1', armor: 'armor_dwarf_1',
@@ -68,7 +68,7 @@ export const CLASSES = {
     dodge: { dist: 3.1, dur: 0.38, iframes: 0.32, cost: 16 },
     abilities: ['erdstoss', 'runenwall', 'axtwurf'],
     passives: [
-      { id: 'standfest', name: 'Standfest', desc: 'Rückstoß wirkt nur halb so stark auf Dagna.', effect: [fx('knockResist', 0.5)] },
+      { id: 'standfest', name: 'Standfest', desc: 'Rückstoß wirkt nur halb so stark auf Hilka.', effect: [fx('knockResist', 0.5)] },
       { id: 'schildwacht', name: 'Schildwacht', desc: 'Ein perfekter Block stellt 15 Ausdauer wieder her.', effect: [fx('perfectStamina', 15)] },
     ],
     skillTree: [
@@ -203,8 +203,8 @@ export function computeStats(profile = G.profile) {
       shadow: clamp(1 - g('resShadow'), 0.2, 1), nature: clamp(1 - g('resNature'), 0.2, 1),
     },
     dmgMul: {
-      phys: 1 + g('physDmgPct'), fire: 1 + g('fireDmgPct'), nature: 1 + g('natureDmgPct'), light: 1 + g('lightDmgPct'),
-      frost: 1, shadow: 1,
+      phys: 1 + g('physDmgPct') + g('dmgPct'), fire: 1 + g('fireDmgPct') + g('dmgPct'), nature: 1 + g('natureDmgPct') + g('dmgPct'),
+      light: 1 + g('lightDmgPct') + g('dmgPct'), frost: 1 + g('dmgPct'), shadow: 1 + g('dmgPct'),
     },
     mods: m,
   };

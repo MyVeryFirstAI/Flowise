@@ -45,7 +45,7 @@ export default {
     // ── Kristallgrotte (secret): the only colour that burns without fire
     { type: 'mine_support', at: [106, 112], rot: 1.45, variant: 0 },
     { type: 'crystals', at: [60, 150], r: 13, density: 1.5 }, { type: 'mushrooms', at: [66, 142], r: 15, density: 1.1 }, { type: 'stalagmites', at: [70, 134], r: 16, density: 0.6 },
-    { type: 'chest', id: 'truheGrotte', at: [57.5, 150], rot: 2.2, loot: { gold: 20, item: 'stone_ward' } },
+    { type: 'chest', id: 'truheGrotte', at: [57.5, 150], rot: 2.2, loot: { gold: 20, item: 'charm_wolf' } },
     { type: 'lorestone', id: 'steinSchalen', at: [68, 150], rot: -2.2, text: 'Aus dieser Esse kamen die Schalen der sieben Wachfeuer. Wer eine trug, ging barfuß, damit er den Weg nicht vergaß.' },
 
     // ── Förderbahn: the wagon ride
@@ -72,10 +72,12 @@ export default {
     { type: 'brazier', id: 'l9', at: [123, 295], scale: 0.85 }, { type: 'brazier', id: 'l10', at: [128, 306], scale: 0.85 },
     { type: 'mine_support', at: [185.5, 233], rot: 2.55, variant: 1 }, { type: 'mine_support', at: [172, 252], rot: 2.5, variant: 1 },
     { type: 'mine_support', at: [157.5, 270], rot: 2.35, variant: 1 }, { type: 'mine_support', at: [143, 285], rot: 2.35, variant: 1 }, { type: 'mine_support', at: [126, 302], rot: 2.35, variant: 1 },
+    { type: 'crate', id: 'haken41', at: [126, 298], rot: 0.8 }, { type: 'brazier', id: 'l41', at: [126, 0.9, 298], scale: 0.32, lit: false },
     { type: 'cage', at: [187, 250], rot: 0.4, variant: 1 }, { type: 'cage', at: [166, 240], rot: 1.1, variant: 1 }, { type: 'cage', at: [140, 272], rot: 0.2 },
     { type: 'banner', at: [181, 232.5], rot: 2.5, variant: 1 }, { type: 'banner', at: [158.5, 288], rot: -0.7, variant: 1 },
     { type: 'crate', at: [172, 236], rot: 0.5 }, { type: 'crate', at: [156, 286], rot: 0.2, variant: 1 }, { type: 'barrel', at: [170.8, 237.4] },
     { type: 'rocks', at: [165, 262], r: 26, density: 0.4 },
+
 
     // ── Borgrims Kammer: one small, tidy, stubborn household
     { type: 'campfire', id: 'feuer', at: [110, 318] },
@@ -116,7 +118,7 @@ export default {
     { type: 'mine_support', at: [168, 522], variant: 2, rot: 0.1 }, { type: 'mine_support', at: [166.5, 539], rot: 0.2, variant: 1 }, { type: 'snowdrifts', at: [164, 556], r: 10, density: 1 },
     { type: 'crate', at: [160, 531], rot: 0.3 }, { type: 'barrel', at: [161.5, 532.2] },
   ],
-  npcs: [{ id: 'borgrim', model: 'dwarf_smith', name: 'Borgrim', at: [107, 321], yaw: 1.2 }],
+  npcs: [{ id: 'borgrim', model: 'dwarf_smith', name: 'Borgrim', at: [106, 314.6], yaw: 1.9 }],
   triggers: [
     { id: 'grotte', at: [70, 135], r: 9, run: [
       { do: 'say', mode: 'bark', lines: [
@@ -209,10 +211,19 @@ export default {
     { do: 'env', set: { ambientIntensity: 0.78, fogDensity: 0.026, fogColor: 0x2c1c12 }, dur: 3 },
     { do: 'music', track: 'sorrow' },
     { do: 'goto', to: [113, 313], r: 5, text: 'Geh zum Licht' },
+    { do: 'teleport', to: [113.4, 311.8], face: 'borgrim', fade: false },
+    { do: 'milo', mode: 'stay', at: [110.6, 312.9] },
+    { do: 'cutscene', shots: [
+      { from: [109.6, 1.5, 310.6], lookAt: [106.4, 1, 314.6], to: [109.2, 1.4, 311.2], dur: 4, say: [{ who: 'borgrim', text: 'Halt! Hände dahin, wo ich sie sehe. Und die Lampe auch.' }] },
+      { from: [109, 1.15, 314.2], lookAt: [111.4, 0.95, 312.5], dur: 4, say: [{ who: 'milo', text: 'Das wird schwierig. Die Hände halten die Lampe.' }] },
+    ] },
+    { do: 'npcMove', id: 'borgrim', to: [108.6, 313.6], speed: 1.3, async: true },
+    { do: 'cutscene', shots: [
+      { from: [110.6, 1.25, 311.2], lookAt: [107.6, 1, 314], to: [110.8, 1.2, 311.6], lookAtTo: [108.4, 1.05, 313.7], dur: 6.4, say: [
+        { who: 'borgrim', text: { dwarf: 'Hilka? … Haken einundvierzig. Seit Jahren zähle ich jeden Abend eine zu wenig.', any: 'Da ist Feuer drin. Richtiges Feuer. Setzt euch, ehe ich davon aufwache.' } }] },
+    ] },
+    { do: 'milo', mode: 'follow' },
     { do: 'say', lines: [
-      { who: 'borgrim', text: 'Halt! Hände dahin, wo ich sie sehe. Und die Lampe auch.' },
-      { who: 'milo', text: 'Das wird schwierig. Die Hände halten die Lampe.' },
-      { who: 'borgrim', text: { dwarf: 'Dagna? … Haken einundvierzig. Seit Jahren zähle ich jeden Abend eine zu wenig.', any: 'Da ist Feuer drin. Richtiges Feuer. Setzt euch, ehe ich davon aufwache.' } },
       { who: 'hero', text: { elf: 'Wir wollen zur Großen Esse, Meister. Sie soll wieder brennen.', dwarf: 'Ich hätte nicht im Streit gehen dürfen, Meister. Eigentlich hätte ich gar nicht gehen dürfen.', human: 'Wir bringen Glut für die Große Esse. Und einen Wagen Kohle, trotz Eures Zettels.' } },
     ] },
     { do: 'checkpoint', id: 'cp2' },
@@ -224,7 +235,11 @@ export default {
       { who: 'hero', text: { elf: 'Ein Hund, der ein leeres Haus bewacht.', dwarf: 'Er trug mir die Kiepe, wenn niemand hinsah. Und jetzt kocht er von innen.', human: 'Ein Posten, den niemand abgelöst hat. Ich kenne solche.' } },
       { who: 'borgrim', text: 'Wer hier einfährt, lässt etwas am Haken. Damit jemand merkt, wenn er fehlt. Was hast du, Kleiner?' },
       { who: 'milo', text: 'Einen Kochlöffel. Der war schon in jeder Rußnudelsuppe. Der Name ist schlimmer als das Rezept.' },
-      { who: 'narrator', text: 'Nun hängt zwischen zweihundert Grubenlampen ein Kochlöffel. Borgrim rückt ihn gerade.' },
+    ] },
+    { do: 'npc', id: 'borgrim', model: 'dwarf_smith', name: 'Borgrim', at: [126.8, 298.8], yaw: -2.35 },
+    { do: 'thing', id: 'loeffel', kind: 'spoon', at: [126.25, 1.35, 298.45], rot: -0.6 },
+    { do: 'cutscene', shots: [
+      { from: [125, 1.5, 300.9], lookAt: [126.3, 1.05, 298.4], to: [125.2, 1.45, 300.6], dur: 5.5, say: [{ who: 'narrator', text: 'Nun hängt zwischen zweihundert Grubenlampen ein Kochlöffel. Borgrim rückt ihn gerade.' }] },
     ] },
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'borgrim', text: 'Genug gesessen. Durch den Wetterschacht, dann links. Ich komme mit.' }] },
     { do: 'music', track: 'mine' },
@@ -236,13 +251,13 @@ export default {
     { do: 'env', set: { ambientIntensity: 1.1, fogDensity: 0.024, fogColor: 0x3a4a5e, ambientSky: 0x9ab4d8, ambientGround: 0x4c5464, weather: 'snow', weatherIntensity: 0.35 }, dur: 3 },
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Schnee! Hier drin! Dann gibt es da oben noch einen Himmel.' }] },
     { do: 'fight', text: 'Besiege die Eindringlinge im Schacht', groups: [{ type: 'aschenschuetze', count: 2, at: [154, 388], spread: 7 }, { type: 'russling', count: 3, at: 'schacht', spread: 9 }] },
-    { do: 'give', xp: 150, gold: 20 },
     { do: 'say', lines: [
       { who: 'hero', text: { elf: 'Hohl. Nur Glut im Kopf und darin ein Befehl. So etwas wächst nicht von selbst.', dwarf: 'Die sind hohl! Klopf mal! … Nein, lieber doch nicht.', human: 'Das Zeichen auf dem Ton: Garde von Aldenthal, dritte Kompanie. Ich diente in der zweiten.' } },
       { who: 'borgrim', text: 'Vhar schickt sie, der Dämmerfürst. Er kam auch selbst, mit toter Laterne. Ich solle mich hinlegen, sagte er.' },
       { who: 'milo', text: 'Und?' },
       { who: 'borgrim', text: 'Ich habe den Hammer geworfen.' },
     ] },
+    { do: 'give', xp: 150, gold: 20 },
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: { human: 'Vhar. So heißt die Stimme also. … Kael? Das mit der Garde … wir könnten darüber reden.', any: 'Vhar also. Jetzt hat die nette Stimme einen Namen. Mir war sie ohne lieber.' } }] },
     { do: 'env', set: { ambientIntensity: 0.6, fogDensity: 0.03, fogColor: 0x2e130b, ambientSky: 0x8a6c66, ambientGround: 0x7a3c20, weather: 'embers', weatherIntensity: 0.7 }, dur: 8 },
     { do: 'goto', to: [164, 440], r: 6, text: 'Geh zur Sperre vor der Schmiedehalle' },
@@ -275,9 +290,11 @@ export default {
     { do: 'object', id: 'h1', set: { lit: true } }, { do: 'object', id: 'h2', set: { lit: true } }, { do: 'object', id: 'h3', set: { lit: true } }, { do: 'object', id: 'h4', set: { lit: true } },
     { do: 'object', id: 'l1', set: { lit: true } }, { do: 'object', id: 'l2', set: { lit: true } }, { do: 'object', id: 'l3', set: { lit: true } }, { do: 'object', id: 'l4', set: { lit: true } }, { do: 'object', id: 'l5', set: { lit: true } },
     { do: 'object', id: 'l6', set: { lit: true } }, { do: 'object', id: 'l7', set: { lit: true } }, { do: 'object', id: 'l8', set: { lit: true } }, { do: 'object', id: 'l9', set: { lit: true } }, { do: 'object', id: 'l10', set: { lit: true } },
+    { do: 'object', id: 'l41', set: { lit: true } },
     { do: 'cutscene', shots: [
       { from: [158, 2.4, 484], lookAt: [144, 7, 508], to: [162, 6, 472], dur: 4.5, say: [{ who: 'borgrim', text: 'Hört ihr das? Der Berg holt Luft.' }] },
-      { from: [146, 3, 285], lookAt: [161, 1.8, 270], to: [150, 2.8, 279], lookAtTo: [174, 1.8, 250], dur: 4, say: [{ who: 'narrator', text: 'In der Lampenkaue gehen alle Lichter an. Auch das über dem Löffel.' }] },
+      { from: [146, 3, 285], lookAt: [161, 1.8, 270], to: [150, 2.8, 279], lookAtTo: [174, 1.8, 250], dur: 3.6, say: [{ who: 'narrator', text: 'In der Lampenkaue gehen alle Lichter an.', dur: 3.2 }] },
+      { from: [125, 1.6, 300.9], lookAt: [126.2, 1.2, 298.2], to: [125.3, 1.5, 300.3], dur: 3.4, say: [{ who: 'narrator', text: 'Auch das über dem Löffel.' }] },
     ] },
     { do: 'say', lines: [
       { who: 'borgrim', text: 'Schicht im Gange! … Das habe ich seit Jahren zu niemandem gesagt.' },

@@ -129,7 +129,7 @@ export function createDialogue(layer, barkHost, root) {
     rest.textContent = full;
     box.classList.remove('is-complete');
     if (full.length === 0) finishTyping();
-    G.events?.emit?.('dialogue:line', { who: line?.who ?? 'narrator' });
+    G.events?.emit?.('dialogue:line', { who: line?.who ?? 'narrator', index: session?.index ?? 0 });
   }
 
   function finishTyping() {

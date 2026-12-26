@@ -395,14 +395,15 @@ registerWeapon('lantern', {
   /** Onion lamp of the lamp wardens: a glass bulb held by three brass sepals under a tall, bent chimney cap. */
   emit(s, o) {
     const k = o.size ?? 1, brass = o.color ?? 0xb28a3a, glass = o.glass ?? 0xffb054;
+    const warm = o.dead ? [glass, glass] : [0xffd890, 0xffcc78];         // `dead`: the flame is out, only sooty glass
     const bail = [];
     for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI; bail.push({ p: [Math.cos(a) * 0.05 * k, (-0.075 + Math.sin(a) * 0.075) * k, 0], r: 0.0045 * k }); }
     s.tube({ seg: 4, axes: 'z', mat: 'gold', color: brass, rings: bail, cap: ['round', 'round'] });
     s.tube({ seg: 9, mat: 'gold', color: brass, cap: ['round', 'none'], noise: 0.04,
       rings: [{ p: [0.012 * k, -0.026 * k, 0], r: 0.009 * k, c: shade(brass, 1.25) }, { p: [0.004 * k, -0.046 * k, 0], r: 0.013 * k }, { p: [0, -0.066 * k, 0], r: 0.018 * k }, { p: [0, -0.08 * k, 0], r: 0.05 * k, c: shade(brass, 0.85) },
         { p: [0, -0.088 * k, 0], r: 0.054 * k, c: shade(brass, 1.2) }] });
-    s.tube({ seg: 9, mat: 'glass', color: glass, cap: ['none', 'none'], noise: 0,
-      rings: [{ p: [0, -0.084 * k, 0], r: 0.03 * k, c: shade(glass, 0.75) }, { p: [0, -0.115 * k, 0], r: 0.054 * k, c: 0xffd890 }, { p: [0, -0.145 * k, 0], r: 0.05 * k, c: 0xffcc78 }, { p: [0, -0.18 * k, 0], r: 0.026 * k, c: shade(glass, 0.6) }] });
+    s.tube({ seg: 9, mat: o.dead ? 'metal' : 'glass', color: glass, cap: ['none', 'none'], noise: 0,
+      rings: [{ p: [0, -0.084 * k, 0], r: 0.03 * k, c: shade(glass, 0.75) }, { p: [0, -0.115 * k, 0], r: 0.054 * k, c: warm[0] }, { p: [0, -0.145 * k, 0], r: 0.05 * k, c: warm[1] }, { p: [0, -0.18 * k, 0], r: 0.026 * k, c: shade(glass, 0.6) }] });
     for (let i = 0; i < 3; i++) {   // sepals curling up around the bulb
       const a = (i / 3) * TAU + Math.PI / 2, at = (r, y) => [Math.cos(a) * r * k, y * k, Math.sin(a) * r * k];
       s.tube({ seg: 4, mat: 'gold', color: brass, cap: ['none', 'round'], axes: [[-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), 0, Math.sin(a)]],

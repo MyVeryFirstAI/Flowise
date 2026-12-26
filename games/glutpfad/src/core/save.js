@@ -35,10 +35,17 @@ function toRecord(raw) {
   return { savedAt: Number.isFinite(raw.savedAt) ? raw.savedAt : 0, playTime: profile.stats.playTime ?? 0, saveId: profile.saveId, profile };
 }
 
-/** Newest-wins order of two records of the same journey: later save first, then longer play time. */
+/** Whether two records belong to the same journey (saves from before journeys had an id count as the same). */
+const sameJourney = (a, b) => !a || !b || !a.saveId || !b.saveId || a.saveId === b.saveId;
+
+/**
+ * Which of two records is further on. Within one journey the play time decides, because it only ever grows and no clock is
+ * involved; the time of saving settles a tie. Two different journeys can only be told apart by the time of saving.
+ */
 function isNewer(a, b) {
   if (!b) return !!a;
   if (!a) return false;
+  if (sameJourney(a, b) && a.playTime !== b.playTime) return a.playTime > b.playTime;
   if (a.savedAt !== b.savedAt) return a.savedAt > b.savedAt;
   return a.playTime > b.playTime;
 }
@@ -58,7 +65,10 @@ export function createSave(options = {}) {
   let sessionStart = Date.now();    // a save id created after this moment belongs to this visit
   const cloud = {
     asked: false, doc: null, ready: false, answered: false, tries: 0,
-    writing: false, timer: 0, lastWrite: 0, lastBody: '', dirty: false, pending: null, hold: false, dead: false,
+    writing: false, timer: 0, lastWrite: 0, lastBody: '', dirty: false, dead: false,
+    pending: null,                  // a stored game found too late to load it; while it waits, nothing is written
+    hold: false,                    // … and it belongs to another journey than the one being played
+    told: 0,                        // savedAt of the pending game the player was told about
   };
   let firstAnswer = null;           // resolves once the cloud answered (or cannot answer)
   let resolveFirst = null;
@@ -70,6 +80,18 @@ export function createSave(options = {}) {
     const profile = live();
     if (!profile) return null;
     return { savedAt: stamp, playTime: profile.stats?.playTime ?? 0, saveId: profile.saveId ?? null, profile };
+  }
+
+  /** When the active profile reached its present state: now, or the time of the last save if nothing changed since. */
+  const stampOf = (profile) => (local && JSON.stringify(profile) === JSON.stringify(local.profile) ? local.savedAt : Date.now());
+
+  /** Keep a stored game for the title screen and say so. */
+  function holdBack(remote, otherJourney) {
+    cloud.pending = remote;
+    cloud.hold = otherJourney;
+    if (cloud.told === remote.savedAt) return;
+    cloud.told = remote.savedAt;
+    announce?.('Ein gespeicherter Spielstand wurde gefunden. Er steht im Titelmenü unter „Fortsetzen“ bereit.');
   }
 
   /** Make `record` the active game: it replaces G.profile and the local copy. */
@@ -105,22 +127,20 @@ export function createSave(options = {}) {
     }
     const mine = currentRecord(local?.savedAt ?? 0) ?? local;
     if (!remote) { cloud.dirty ||= !!mine; return; }          // nothing stored yet: this browser's game goes up
-    const sameJourney = !mine || !mine.saveId || mine.saveId === remote.saveId;
+    cloud.pending = null; cloud.hold = false;                 // an earlier answer from the store's cache is outdated now
     const idle = G.state === 'boot' || G.state === 'title';
-    if (sameJourney) {
+    if (sameJourney(mine, remote)) {
       if (!isNewer(remote, mine)) { cloud.dirty ||= isNewer(mine, remote); return; }
-      if (idle) adopt(remote); else cloud.pending = remote;
+      if (idle) adopt(remote); else holdBack(remote, false);
       return;
     }
     // Two different journeys. One begun in this visit, before the cloud could answer, never silently replaces a
     // longer one stored for this person: the stored one is offered again at the title instead.
     const startedBlind = (mine.profile?.stats?.startedAt ?? 0) >= sessionStart;
     if (startedBlind && remote.playTime > mine.playTime) {
-      cloud.hold = true;
-      cloud.pending = remote;
-      announce?.('Ein gespeicherter Spielstand wurde gefunden. Er steht im Titelmenü unter „Fortsetzen“ bereit.');
+      holdBack(remote, true);
     } else if (isNewer(remote, mine)) {
-      if (idle) adopt(remote); else cloud.pending = remote;
+      if (idle) adopt(remote); else holdBack(remote, true);
     } else {
       cloud.dirty = true;
     }
@@ -162,22 +182,22 @@ export function createSave(options = {}) {
 
   /** The document as it should be stored: the game of this browser (if one was started) and the settings. */
   function cloudBody() {
-    const rec = local;
-    if (!rec) return { v: 1, savedAt: Date.now(), settings: { ...G.settings } };
-    return { v: 1, savedAt: rec.savedAt, playTime: rec.playTime, saveId: rec.saveId, profile: rec.profile, settings: { ...G.settings } };
+    const rec = local, settings = { ...G.settings, autoTier: null };        // what this device can draw says nothing about others
+    if (!rec) return { v: 1, savedAt: Date.now(), settings };
+    return { v: 1, savedAt: rec.savedAt, playTime: rec.playTime, saveId: rec.saveId, profile: rec.profile, settings };
   }
 
   /** Body text without the clock, to tell real changes from a mere re-save. */
   const fingerprint = (body) => JSON.stringify({ ...body, savedAt: 0 });
 
   function scheduleCloud() {
-    if (!cloud.ready || cloud.hold || cloud.dead || cloud.timer || cloud.writing || !cloud.dirty) return;
+    if (!cloud.ready || cloud.pending || cloud.dead || cloud.timer || cloud.writing || !cloud.dirty) return;
     const wait = Math.max(0, cloud.lastWrite + CLOUD_WRITE_GAP - Date.now());
     cloud.timer = setTimeout(() => { cloud.timer = 0; writeCloud(); }, wait);
   }
 
   async function writeCloud() {
-    if (!cloud.ready || cloud.hold || cloud.dead || cloud.writing || !cloud.dirty) return;
+    if (!cloud.ready || cloud.pending || cloud.dead || cloud.writing || !cloud.dirty) return;
     const body = cloudBody();
     const text = fingerprint(body);
     cloud.dirty = false;
@@ -237,7 +257,7 @@ export function createSave(options = {}) {
       try {
         hot.snapshot?.(() => {
           const profile = live();
-          return { savedAt: Date.now(), settings: { ...G.settings }, profile: profile ? clone(profile) : null };
+          return { savedAt: profile ? stampOf(profile) : Date.now(), settings: { ...G.settings }, profile: profile ? clone(profile) : null };
         });
       } catch { /* snapshots are optional */ }
       if (typeof hot.ready !== 'function') { apply(hot.data ?? {}); return Promise.resolve(); }
@@ -258,10 +278,14 @@ export function createSave(options = {}) {
       return G.profile;
     },
 
-    /** Persist G.profile (no-op before a game was started). */
+    /**
+     * Persist G.profile (no-op before a game was started). The time of saving moves on only when something changed, so
+     * an old save that was merely looked at never passes for new progress on another device.
+     */
     saveProfile() {
-      const rec = currentRecord(Date.now());
-      if (!rec) return false;
+      const profile = live();
+      if (!profile) return false;
+      const rec = currentRecord(stampOf(profile));
       local = { savedAt: rec.savedAt, playTime: rec.playTime, saveId: rec.saveId, profile: clone(rec.profile) };
       const ok = writeLocal(KEY_PROFILE, { v: 1, savedAt: local.savedAt, profile: local.profile });
       cloud.dirty = true;
@@ -296,15 +320,15 @@ export function createSave(options = {}) {
 
     /**
      * A game found in the cloud after this visit had already moved on. Call at the title screen: it becomes the
-     * active profile — unless it was held back for a journey begun in this visit that has meanwhile been played
-     * longer; then the new journey stays and is stored instead.
+     * active profile — unless the one in this browser has meanwhile been played longer; then that one stays and is
+     * stored instead.
      * @returns {boolean} true when a profile was taken over
      */
     adoptPending() {
       const rec = cloud.pending;
       if (!rec) return false;
       const mine = currentRecord(local?.savedAt ?? 0);
-      const keepMine = cloud.hold && !!mine && mine.playTime >= rec.playTime;
+      const keepMine = !!mine && (cloud.hold ? mine.playTime >= rec.playTime : !isNewer(rec, mine));
       cloud.pending = null; cloud.hold = false;
       if (keepMine) { cloud.dirty = true; scheduleCloud(); return false; }
       adopt(rec);

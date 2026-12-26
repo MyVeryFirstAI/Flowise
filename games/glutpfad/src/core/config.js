@@ -1,8 +1,17 @@
 // Tunables of the game shell: frame clamps, save keys, default profile/settings, URL options and the
 // built-in title diorama. Pure data and small pure helpers, no engine imports.
 
-/** Simulation step limits (seconds). */
+/** Longest simulation step (seconds). */
 export const MAX_DT = 0.05;
+/** A slow frame may cover this much time (seconds) in two steps, as long as a step takes less than STEP_BUDGET milliseconds. */
+export const MAX_FRAME = 0.1;
+export const STEP_BUDGET = 9;
+/** Touch devices: frames that follow the last one sooner than this (ms) are left out, so 120 Hz screens draw 60 pictures. */
+export const MIN_FRAME_MS = 10;
+/** Milliseconds between two pictures while a menu covers the game. */
+export const MENU_FRAME_MS = 60;
+/** Seconds without graphics before the player is offered to reload. */
+export const GRAPHICS_WAIT = 5;
 
 /** Fail sequence: world slows to FAIL_TIME_WARP for FAIL_SLOWMO_TIME real seconds before the game-over screen. */
 export const FAIL_TIME_WARP = 0.28;
@@ -43,7 +52,7 @@ const CHAPTER_LIMIT = 40, LEVEL_LIMIT = 20, SKILL_RANK_LIMIT = 9;
 /** @returns {object} factory-fresh settings (contract §4) */
 export function defaultSettings() {
   return { quality: 'auto', music: 0.7, sfx: 0.9, camSens: 1, invertY: false, lefty: false, damageNumbers: true, vibration: true,
-    seenControls: false, seenTurnNote: false };
+    seenControls: false, seenTurnNote: false, autoTier: null };
 }
 
 /** @returns {object} factory-fresh profile (contract §4); `classId` stays null until a game was started */
@@ -51,7 +60,7 @@ export function defaultProfile() {
   return {
     version: PROFILE_VERSION, saveId: null, classId: null, difficulty: 'normal', level: 1, xp: 0, skillPoints: 0, skills: {},
     equipment: { weapon: null, armor: null, trinket: null }, inventory: [], potions: START_POTIONS, gold: 0,
-    chapterIndex: 0, checkpoint: null, completed: [], parked: null, flags: {},
+    chapterIndex: 0, checkpoint: null, completed: [], parked: null, atCamp: false, flags: {},
     stats: { kills: 0, deaths: 0, playTime: 0, secrets: 0 },
   };
 }
@@ -97,6 +106,7 @@ export function sanitizeSettings(raw) {
     invertY: !!raw.invertY, lefty: !!raw.lefty,
     damageNumbers: raw.damageNumbers !== false, vibration: raw.vibration !== false,
     seenControls: raw.seenControls === true, seenTurnNote: raw.seenTurnNote === true,
+    autoTier: raw.autoTier !== 'auto' && QUALITY_MODES.includes(raw.autoTier) ? raw.autoTier : null,      // where 'auto' settled last time
   };
 }
 
@@ -115,7 +125,8 @@ export function sanitizeProfile(raw) {
   for (const key of Object.keys(stats)) stats[key] = Math.max(0, num(raw.stats?.[key], 0));
   if (Number.isFinite(raw.stats?.startedAt)) stats.startedAt = raw.stats.startedAt;
   const parked = isObject(raw.parked) && Number.isInteger(raw.parked.chapterIndex) && raw.parked.chapterIndex >= 0
-    ? { chapterIndex: Math.min(CHAPTER_LIMIT, raw.parked.chapterIndex), checkpoint: sanitizeCheckpoint(raw.parked.checkpoint) } : null;
+    ? { chapterIndex: Math.min(CHAPTER_LIMIT, raw.parked.chapterIndex), checkpoint: sanitizeCheckpoint(raw.parked.checkpoint),
+      flags: isObject(raw.parked.flags) ? raw.parked.flags : null } : null;
   return {
     version: PROFILE_VERSION,
     saveId: typeof raw.saveId === 'string' ? raw.saveId : null,
@@ -131,7 +142,7 @@ export function sanitizeProfile(raw) {
     chapterIndex,
     checkpoint: sanitizeCheckpoint(raw.checkpoint),
     completed: sanitizeCompleted(raw, chapterIndex, flags.finished === true),
-    parked, flags, stats,
+    parked, atCamp: raw.atCamp === true, flags, stats,
   };
 }
 
@@ -165,31 +176,29 @@ export function readUrlOptions(search = globalThis.location?.search ?? '') {
  */
 export const TITLE_CHAPTER = {
   id: 'title', index: -1, title: 'Glutpfad', subtitle: '', enemyLevel: 1, music: 'title',
-  env: { preset: 'moonlit', weather: 'fireflies', weatherIntensity: 1, fogDensity: 0.03, wind: 0.25 },
+  env: { preset: 'moonlit', weather: 'fireflies', weatherIntensity: 1, fogDensity: 0.009, wind: 0.25, stars: 0.9, clouds: 0.45, ridges: 0.9, exposure: 1.32, sunIntensity: 1.35, ambientIntensity: 0.62, saturation: 0.86, vignette: 0.36, skyTop: 0x0f1930, skyHorizon: 0x5d7396, ridgeColor: 0x27354c },
   terrain: {
     size: [140, 140], cell: 2, seed: 41, biome: 'meadow',
     path: [[70, 22], [64, 46], [70, 70], [78, 94], [70, 118]],
-    corridor: { width: 36, wall: 12, roughness: 0.5 },
-    clearings: [{ at: 'hill', r: 7, raise: 2.4 }],
+    corridor: { width: 50, wall: 7, roughness: 0.5 },
+    clearings: [{ at: 'hill', r: 7, raise: 5 }],
     relief: 4,
   },
   pois: { start: [70, 66], hill: [70, 70] },
   props: [
-    { type: 'forest', at: [44, 62], r: 15, density: 0.8, species: 'pine' },
-    { type: 'forest', at: [96, 78], r: 15, density: 0.75, species: 'oak' },
-    { type: 'forest', at: [74, 98], r: 13, density: 0.7, species: 'birch' },
-    { type: 'forest', at: [62, 42], r: 13, density: 0.7, species: 'oak' },
-    { type: 'forest', at: [92, 50], r: 12, density: 0.7, species: 'pine' },
-    { type: 'forest', at: [50, 88], r: 12, density: 0.7, species: 'oak' },
-    { type: 'tree', at: [62, 76], species: 'dead', scale: 1.15 },
-    { type: 'grassfield', at: [70, 70], r: 22, density: 1 },
-    { type: 'bushes', at: [79, 66], r: 5, density: 0.5 },
-    { type: 'ruin_pillar', at: [64, 66], rot: 0.5 },
-    { type: 'ruin_arch', at: [79, 62], rot: 2.2 },
-    { type: 'ruin_wall', at: [75, 80], rot: 0.9 },
+    { type: 'forest', at: [34, 34], r: 13, density: 0.7, species: 'pine' },
+    { type: 'forest', at: [106, 40], r: 13, density: 0.7, species: 'pine' },
+    { type: 'forest', at: [108, 102], r: 13, density: 0.7, species: 'oak' },
+    { type: 'forest', at: [36, 106], r: 13, density: 0.7, species: 'pine' },
+    { type: 'tree', at: [60, 78], species: 'dead', scale: 1.15 },
+    { type: 'grassfield', at: [70, 70], r: 22, density: 0.8 },
+    { type: 'bushes', at: [81, 66], r: 5, density: 0.5 },
+    { type: 'ruin_pillar', at: [62, 62], rot: 0.5 },
+    { type: 'ruin_arch', at: [84, 58], rot: 2.2 },
+    { type: 'ruin_wall', at: [79, 84], rot: 0.9 },
   ],
   npcs: [], triggers: [], script: [],
 };
 
 /** Camera orbit of the title diorama (metres, radians per second). */
-export const TITLE_ORBIT = { radius: 5.2, height: 1.7, lookHeight: 0.9, speed: 0.055, bob: 0.3, fov: 44 };
+export const TITLE_ORBIT = { radius: 3.7, height: 0.95, lookHeight: 1.02, speed: 0.055, bob: 0.12, fov: 46 };

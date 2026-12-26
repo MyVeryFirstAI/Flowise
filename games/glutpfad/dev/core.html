@@ -289,6 +289,50 @@ const cases = {
     check(log2.sets.length === 1 && log2.sets[0].body.profile.classId === 'elf', 'and is stored from then on');
   },
 
+  async 'an old save on a second device never replaces newer progress of the same journey'() {
+    const DAY = 86400000, now = Date.now();
+    const start = (o = {}) => {
+      reset();
+      localStorage.setItem(STORAGE_PROFILE, JSON.stringify({ v: 1, savedAt: now - 7 * DAY, profile: game('elf', { playTime: 3000, level: 3 }) }));
+      const log = mockCloud({ stored: record(game('elf', { playTime: 9000, level: 7 }), now - DAY), useDelay: 300 }), toasts = [], a = createSave();
+      G.state = 'title';
+      a.init({ toast: (text) => toasts.push(text) });
+      return { log, toasts, a, ...o };
+    };
+    let t = start();
+    t.a.flush();                                       // the page loses focus at the title before the store answered
+    await sleep(700);
+    check(G.profile.level === 7 && t.log.data.playTime === 9000, 'leaving the page at the title before the answer: the newer game is still taken over');
+
+    t = start();
+    G.state = 'playing';
+    G.profile.gold += 3; t.a.saveProfile();            // continued before the answer
+    await sleep(700);
+    check(G.profile.level === 3 && t.a.status.pending && t.toasts.length === 1, 'continued before the answer: the newer game waits and the player is told');
+    G.profile.stats.playTime = 3100; t.a.saveProfile(); t.a.flush();
+    await sleep(CLOUD_WRITE_GAP + 600);
+    check(t.log.sets.length === 0, 'nothing is written while it waits');
+    G.state = 'title';
+    check(t.a.adoptPending() === true && G.profile.level === 7, 'it is taken over at the title');
+
+    t = start();
+    G.state = 'menu';                                  // the answer arrives while the chapter loads
+    await sleep(700);
+    G.state = 'playing'; G.profile.stats.playTime = 20000; t.a.saveProfile();
+    G.state = 'title';
+    check(t.a.adoptPending() === false && G.profile.level === 3 && G.profile.stats.playTime === 20000, 'a game that was meanwhile played longer stays');
+    await sleep(500);
+    check(t.log.sets.length === 1 && t.log.data.playTime === 20000, 'and is stored from then on');
+
+    t = start();
+    const before = JSON.parse(localStorage.getItem(STORAGE_PROFILE)).savedAt;
+    t.a.saveProfile();
+    check(JSON.parse(localStorage.getItem(STORAGE_PROFILE)).savedAt === before, 'saving without a change keeps the old time of saving');
+    G.profile.gold += 1; t.a.saveProfile();
+    check(JSON.parse(localStorage.getItem(STORAGE_PROFILE)).savedAt >= now, 'a real change gets a new one');
+    await sleep(700);                                  // let the last answer arrive before the next case
+  },
+
   async 'reload snapshot (window.claude.hot)'() {
     const now = Date.now();
     let snapshot = null;

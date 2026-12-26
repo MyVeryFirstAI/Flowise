@@ -60,7 +60,7 @@ export function createProgression() {
       const pl = G.player;
       if (pl) { fxPos.x = pl.pos.x; fxPos.y = pl.pos.y + 0.2; fxPos.z = pl.pos.z; G.fx?.burst?.('levelup', fxPos, { count: 40 }); }
       G.audio?.playSfx?.('levelup');
-      G.ui?.toast?.(`Stufe ${pr.level} erreicht! +1 Fertigkeitspunkt`, { icon: 'levelup' });
+      G.ui?.toast?.(`Stufe ${pr.level} erreicht! +1 Fähigkeitspunkt`, { icon: 'levelup' });
       for (const id of CLASSES[pr.classId]?.abilities ?? []) announceUnlock(id, pr.level, gained);
     }
     return gained;

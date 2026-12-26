@@ -160,15 +160,17 @@ export default {
     { do: 'fight', text: 'Wehre die Moorkriecher ab', groups: [{ type: 'moorkriecher', count: 3, at: 'torfstich', spread: 10 }],
       waves: [[{ type: 'irrlicht', count: 2, at: 'torfstich', spread: 12 }]] },
     { do: 'give', xp: 90, gold: 10 },
-    { do: 'goto', to: 'faehrhaus', r: 8, text: 'Geh zum Licht am See' },
+    { do: 'goto', to: [197.6, 216.4], r: 3.5, text: 'Geh zum Licht am See' },
+    { do: 'cutscene', shots: [
+      { from: [203, 1.9, 216], lookAt: [197.4, 1.1, 218.4], to: [202.2, 1.7, 216.6], dur: 3.6, say: [{ who: 'irla', text: 'Stehen bleiben! Tropft ihr, oder seid ihr Fahle?' }] },
+    ] },
     { do: 'say', lines: [
-      { who: 'irla', text: 'Stehen bleiben! Tropft ihr, oder seid ihr Fahle?' },
       { who: 'milo', text: 'Wir tropfen.' },
       { who: 'irla', text: 'Gut. Irla Fennmoor. Die Fähre gehört mir.' },
       { who: 'hero', text: { elf: 'Wir suchen den Wachturm von Moorwacht.', dwarf: 'Wir wollen zum Wachturm. Und bitte sag, dass er noch steht!', human: 'Wir müssen zum Wachturm. Amtlich gesprochen: gestern.' } },
       { who: 'irla', text: 'Siehst du den Strich im Nebel? Das ist er. Jedes Jahr eine Stufe kürzer.' },
     ] },
-    { do: 'env', set: { fogDensity: 0.015 }, dur: 2 },
+    { do: 'env', set: { fogDensity: 0.0075 }, dur: 3 },
     { do: 'cutscene', shots: [
       { from: [205, 9, 215], lookAt: [230, 9, 272], to: [214, 10, 224], lookAtTo: [232, 9, 283], dur: 6.5, say: [
         { who: 'milo', text: 'Das ist ja gleich da drüben!' },
@@ -186,21 +188,21 @@ export default {
       { who: 'irla', text: 'Rein damit, Laternenjunge! Ich halte das Seil.' },
     ] },
     { do: 'npc', id: 'irla', model: 'ranger', name: 'Irla Fennmoor', at: [198, 221], yaw: 0.2, ally: 'archer', order: 'hold' },
-    { do: 'defend', text: 'Beschütze Milo an der Seilwinde', at: 'winde', duration: 28, task: 'repair', object: 'winde', set: { on: true }, waves: [
+    { do: 'defend', text: 'Beschütze Milo an der Seilwinde', label: 'Milo dreht die Winde', at: 'winde', duration: 28, task: 'repair', object: 'winde', set: { on: true }, waves: [
       { t: 2, groups: [{ type: 'moorkriecher', count: 3, at: [188, 218], spread: 11 }] },
       { t: 13, groups: [{ type: 'wicht_schamane', count: 1, at: [206, 200], spread: 6 }, { type: 'wicht', count: 2, at: [202, 202], spread: 8 }] },
       { t: 24, groups: [{ type: 'moorkriecher', count: 2, at: [208, 216], spread: 9 }] },
     ] },
-    { do: 'give', xp: 120, gold: 15 },
     { do: 'say', lines: [
       { who: 'irla', text: 'Sie läuft. Aufsteigen. Nicht schaukeln.' },
       { who: 'milo', text: 'Ich kann übrigens nicht schwimmen. Nur, damit es mal gesagt ist.' },
       { who: 'irla', text: 'Kann hier keiner. Darum haben wir Boote.' },
     ] },
+    { do: 'give', xp: 120, gold: 15 },
     { do: 'fade', out: true, dur: 0.7 },
     { do: 'npc', id: 'irla', model: 'ranger', name: 'Irla Fennmoor', at: [121, 303], yaw: -1.8, ally: 'archer', order: 'hold' },
     { do: 'teleport', to: 'dachspitze', face: 'irla', fade: false },
-    { do: 'env', set: { fogDensity: 0.017 }, dur: 1 },
+    { do: 'env', set: { fogDensity: 0.009 }, dur: 1 },
     { do: 'fade', out: false, dur: 0.2 },
     { do: 'cutscene', shots: [
       { from: [190, 5.5, 248], lookAt: [180, 6, 266], to: [173, 7.2, 256], lookAtTo: [164, 6, 274], dur: 7, say: [
@@ -212,6 +214,7 @@ export default {
       { from: [150, 4.6, 290], lookAt: [128, 3, 298], to: [138, 3.6, 293], lookAtTo: [116, 1.6, 298], dur: 6, say: [
         { who: 'irla', text: 'Seit der Nacht, in der das Wachfeuer ausging. Kaltes Moor steigt.' }] },
     ] },
+    { do: 'env', set: { fogDensity: 0.017 }, dur: 5 },
     { do: 'checkpoint', id: 'cpLandung' },
     { do: 'say', mode: 'bark', lines: [{ who: 'irla', text: 'Das Seil hängt am Dachfirst! Haltet sie mir vom Leib!' }] },
     { do: 'survive', text: 'Halte durch, bis das Floß frei ist', duration: 28, waves: [
@@ -219,13 +222,13 @@ export default {
       { t: 13, groups: [{ type: 'moorkriecher', count: 3, at: 'dachspitze', spread: 11 }] },
       { t: 23, groups: [{ type: 'moorkriecher', count: 1, at: 'dachspitze', spread: 11 }, { type: 'irrlicht', count: 3, at: 'dachspitze', spread: 12 }] },
     ] },
-    { do: 'give', xp: 120 },
     { do: 'say', lines: [
       { who: 'irla', text: 'Hier endet mein Seil. Am Schleusentor stehen drei Feuerschalen.' },
       { who: 'irla', text: 'Der Spruch dazu: Erst trinkt das Fass, dann fährt der Kahn, zuletzt weint die Weide.' },
       { who: 'milo', text: 'Das reimt sich ja nicht einmal.' },
       { who: 'irla', text: 'Hübsch muss es nicht sein. Nur richtig.' },
     ] },
+    { do: 'give', xp: 120 },
     { do: 'if', flag: 'irlaHelped', then: [
       { do: 'say', lines: [{ who: 'irla', text: 'Und das Notfeuer brennt wieder. Hab ich gesehen. Hier, nimm.' }] },
       { do: 'give', potions: 1, gold: 15 },
@@ -239,7 +242,7 @@ export default {
     ] },
     { do: 'wait', t: 2.6 },
     { do: 'goto', to: 'damm', r: 9, text: 'Überquere den Klappsteg' },
-    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'hero', text: { elf: 'Der Baumstumpf dort atmet.', dwarf: 'Seit wann hat Treibholz Fäuste?', human: 'Der Baumstumpf hat gerade die Schultern gerollt. Vorsicht.' } }] },
+    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'hero', text: { elf: 'Der Baumstumpf dort atmet.', dwarf: 'Seit wann hat Treibholz Fäuste?', human: 'Der Baumstumpf hat gerade mit den Schultern gerollt. Vorsicht.' } }] },
     { do: 'hint', text: 'Schrate holen weit aus. Weiche zur Seite, bevor die Fäuste fallen!', action: 'dodge', dur: 8 },
     { do: 'fight', text: 'Besiege die Moorschrate', groups: [{ type: 'schrat', count: 1, at: 'damm', spread: 8 }, { type: 'irrlicht', count: 2, at: 'damm', spread: 11 }],
       waves: [[{ type: 'schrat', count: 1, at: 'damm', spread: 9 }]] },
@@ -265,12 +268,13 @@ export default {
     ] },
     { do: 'say', lines: [
       { who: 'milo', text: 'Was hilft dagegen? Gegen das Angsthaben, meine ich. Nicht gegen die Hose.' },
-      { who: 'hero', text: { elf: 'Nichts. Man geht neben ihr her, bis sie leiser wird.', dwarf: 'Jemand, der nachts neben dir schnarcht. Das kann ich richtig gut.', human: 'Eine Aufgabe. Du hältst das Licht, und ich sehe, wohin ich trete.' } },
+      { who: 'hero', text: { elf: 'Nichts. Man geht neben der Angst her, bis sie leiser wird.', dwarf: 'Jemand, der nachts neben dir schnarcht. Das kann ich richtig gut.', human: 'Eine Aufgabe. Du hältst das Licht, und ich sehe, wohin ich trete.' } },
       { who: 'milo', text: 'Ich mochte nie Aalsuppe. Jetzt gäbe ich einen Stiefel dafür. Wenn ich Stiefel hätte.' },
     ] },
-    { do: 'env', set: { fogDensity: 0.0105 }, dur: 3 },
+    // the fog opens while the camera watches
+    { do: 'env', set: { fogDensity: 0.0045 }, dur: 5 },
     { do: 'cutscene', shots: [
-      { from: [250, 5.5, 372], lookAt: [240, 9, 310], to: [251, 4.6, 362], lookAtTo: [232, 12, 283], dur: 7.5, say: [
+      { from: [250, 5.5, 372], lookAt: [240, 9, 310], to: [251, 4.6, 362], lookAtTo: [232, 12, 283], dur: 8, say: [
         { who: 'milo', text: 'Schau. Der Nebel macht auf.' }, { who: 'milo', text: 'Da ist er ja. Er sieht müde aus.' }] },
     ] },
     { do: 'music', track: 'marsh' },
@@ -309,14 +313,16 @@ export default {
     ] },
     { do: 'defend', text: 'Bleib bei Milo, während er das Feuer legt', at: 'zuendschale', duration: 7, task: 'ignite', object: 'zuendschale', waves: [] },
     { do: 'object', id: 'moorturm', set: { lit: true } },
-    { do: 'env', set: { preset: 'overcast', fogDensity: 0.0066, exposure: 1.15, sunIntensity: 1.7, ridges: 0 }, dur: 6 },
-    { do: 'weather', kind: 'none' },
+    { do: 'env', set: { preset: 'overcast', fogDensity: 0.0032, exposure: 1.15, sunIntensity: 1.7, ridges: 0 }, dur: 4 },
+    { do: 'weather', kind: 'mist', intensity: 0.35 },
     { do: 'cutscene', shots: [
       { from: [270, 2.5, 262], lookAt: [232, 12, 283], to: [280, 6, 252], lookAtTo: [232, 22, 283], dur: 5.5, say: [
         { who: 'narrator', text: 'Das Feuer läuft durch die Rinne, klettert den Schacht hinauf und findet die große Schale.' }] },
-      { from: [286, 24, 232], lookAt: [220, 14, 290], to: [300, 32, 246], lookAtTo: [190, 6, 300], dur: 5, say: [
+      { from: [180, 13, 258], lookAt: [136, 1, 288], to: [170, 11, 264], lookAtTo: [130, 0, 290], dur: 5.5, say: [
         { who: 'narrator', text: 'Über den versunkenen Dächern beginnt das Moor zu dampfen.' }] },
     ] },
+    { do: 'env', set: { fogDensity: 0.0066 }, dur: 6 },
+    { do: 'weather', kind: 'none' },
     { do: 'npc', id: 'irla', model: 'ranger', name: 'Irla Fennmoor', at: [264, 257], yaw: 0.9, ally: false },
     { do: 'goto', to: [266, 258], r: 5, text: 'Sprich mit Irla' },
     { do: 'say', lines: [

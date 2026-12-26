@@ -43,7 +43,7 @@ export default {
     // towards the ice gate
     { type: 'ruin_pillar', at: [203, 229], scale: 0.8, variant: 1 }, { type: 'ruin_pillar', at: [217, 250], scale: 0.8, variant: 1 }, { type: 'ruin_pillar', at: [215, 274], scale: 0.8, variant: 1 },
     { type: 'icespikes', at: [226, 274], r: 18, density: 0.8 }, { type: 'icespikes', at: [240, 240], r: 14, density: 0.7 },
-    { type: 'chest', id: 'truhe_spalte', at: [273, 291], rot: 3.4, loot: { gold: 35, item: 'lens_star' } },
+    { type: 'chest', id: 'truhe_spalte', at: [273, 291], rot: 3.4, loot: { gold: 35, item: 'flask_moss' } },
     { type: 'ice_pillar', at: [265, 293], variant: 2 }, { type: 'ice_pillar', at: [279, 283], variant: 0 }, { type: 'ice_pillar', at: [264, 280], variant: 0, scale: 0.8 },
     // the ice gate
     { type: 'gate', id: 'eistor', at: 'tor' },
@@ -134,7 +134,7 @@ export default {
     { do: 'collect', text: 'Brich die Frostkerne aus den Säulen', kind: 'frostkern', items: [{ at: [181.5, 297] }, { at: [199.5, 291.5] }, { at: [202.5, 308] }] },
     { do: 'interact', text: 'Entzünde die dritte Feuerschale', object: 'schale3', prompt: 'Schale entzünden', set: { lit: true } },
     { do: 'milo', light: 0.55 },
-    { do: 'defend', text: 'Beschütze Milo, während er das Tor auftaut', at: [192, 321], duration: 29, task: 'unlock', object: 'eistor',
+    { do: 'defend', label: 'Milo taut das Tor auf', text: 'Beschütze Milo, während er das Tor auftaut', label: 'Milo taut das Tor auf', at: [192, 321], duration: 29, task: 'unlock', object: 'eistor',
       waves: [{ t: 3, groups: [{ type: 'eisbrut', count: 4, at: [192, 296], spread: 9 }] }, { t: 14, groups: [{ type: 'daemmergarde', count: 1, at: [186, 292], spread: 5 }, { type: 'eisbrut', count: 2, at: [200, 294], spread: 6 }] }] },
     { do: 'give', xp: 400, gold: 20 },
     { do: 'goto', to: 'huette', r: 8, text: 'Suche Schutz bei der Wächterhütte' },
@@ -148,14 +148,18 @@ export default {
       { who: 'hero', text: { elf: 'Ich habe meinen Posten verlassen, weil ich müde war. Der Wald hat nie geklagt. Das ist das Schwere.', dwarf: 'Borgrim hat mir nie etwas vorgeworfen. Dabei nannte ich jeden feige, der ging. Und dann ging ich.', human: 'In Aldenthal hieß der Befehl: Tore zu. Ich habe gehorcht. Das höre ich noch immer.' } },
       { who: 'milo', text: { elf: 'Und heute? Bist du müde?', dwarf: 'Du bist losgegangen, nicht weggegangen. Das sind andere Schuhe.', human: 'Und wer hat dir befohlen, hierher zu gehen?' } },
       { who: 'hero', text: { elf: 'Sehr. Aber heute sitzt jemand neben mir und kocht Schnee.', dwarf: 'Hm. Sag das noch mal. Langsam. Ich will es mir merken.', human: 'Niemand. Vermutlich schmeckt deshalb sogar diese Suppe.' } },
-      { who: 'milo', text: 'Du? Die Laterne wird kleiner. Mit jeder Schale. Ich wollte es nicht sagen.' },
     ] },
+    { do: 'if', flag: 'lagerErzaehlung', equals: 'abend', then: [{ do: 'say', lines: [
+      { who: 'milo', text: 'Erzähl noch mal von dem besseren Abend.' },
+      { who: 'hero', text: { elf: 'Alle Blätter fielen zugleich. Man legte sich darunter und schwieg. Du hältst es heute fast aus.', dwarf: 'Meine Tante hat einen Pfannkuchen geschmiedet. Heute würde ich ihn sogar essen.', human: 'Heiße Kastanien, auf der Mauer. Und jeder log, so gut er konnte.' } },
+    ] }], else: [] },
+    { do: 'say', lines: [{ who: 'milo', text: 'Du? Die Laterne wird kleiner. Mit jeder Schale. Ich wollte es nicht sagen.' }] },
     { do: 'choice', prompt: 'In der Hütte liegt ein letzter Klumpen Harz. Er reicht für ein einziges Feuer.', options: [
       { text: 'Liegen lassen, für den Nächsten', set: { lichtGelassen: true }, run: [
         { do: 'say', lines: [{ who: 'milo', text: 'Gut. Ich lege den Feuerstein daneben. Und einen Zettel: „Suppe nicht empfehlenswert.“' }] }] },
       { text: 'Mitnehmen, für die Laterne', set: { lichtGelassen: false }, run: [
-        { do: 'ember', value: 100 }, { do: 'give', potions: 1 },
-        { do: 'say', lines: [{ who: 'milo', text: 'Vernünftig. Es fühlt sich nur nicht so an.' }] }] },
+        { do: 'say', lines: [{ who: 'milo', text: 'Vernünftig. Es fühlt sich nur nicht so an.' }] },
+        { do: 'ember', value: 100 }, { do: 'give', potions: 1 }] },
     ] },
     { do: 'music', track: 'waste' },
     { do: 'env', set: { preset: 'gloom', fogDensity: 0.024, eclipse: 0, sunDisc: 0, wind: 0.5, skyHorizon: 0x39445c, fogColor: 0x29313f }, dur: 6 },
@@ -168,19 +172,30 @@ export default {
     { do: 'escort', text: 'Bleib neben Milo. Er kann kaum noch gehen', path: ['schale4', [124, 446], 'senke'], speed: 1.6,
       waves: [{ atPoint: 1, groups: [{ type: 'eisbrut', count: 3, at: [132, 462], spread: 8 }] }] },
     { do: 'music', track: 'sorrow' },
-    { do: 'milo', mode: 'hide', at: 'senke', light: 0.12 },
+    { do: 'teleport', to: [137.3, 472.4], yaw: 0.2, fade: false },
+    { do: 'milo', mode: 'stay', at: [136.3, 476], light: 0.12 },
     { do: 'env', set: { preset: 'gloom', fogDensity: 0.03, ambientIntensity: 1.0, eclipse: 0, sunDisc: 0, sunIntensity: 0.7, wind: 0.1, skyHorizon: 0x2a3346, fogColor: 0x1d2431 }, dur: 4 },
     { do: 'cutscene', shots: [
-      { from: [142, 2.6, 468], to: [140, 1.8, 470], lookAt: 'milo', dur: 3.5, say: [{ who: 'milo', text: 'Ich setze mich nur kurz. Ganz kurz.' }] },
-      { from: [133, 1.6, 468], to: [134, 2.4, 466], lookAt: [136, 4, 487], dur: 4.5, say: [{ who: 'vhar', text: 'Bleib ruhig sitzen, kleiner Hüter. Niemand wird dich dafür schelten.' }] },
+      { from: [134.6, 1.5, 478], to: [135, 1.3, 477.6], lookAt: [136.5, 0.95, 474.6], dur: 3.6, say: [{ who: 'milo', text: 'Ich setze mich nur kurz. Ganz kurz.' }] },
     ] },
-    { do: 'say', lines: [
-      { who: 'vhar', text: 'Es tut nicht weh. Erst schlafen die Füße ein, dann die Hände, dann die Sorgen.' },
-      { who: 'milo', text: 'Darf ich dich etwas fragen? Was gab es am letzten Abend zu essen? Bei dir und Mirle?' },
-      { who: 'vhar', text: '… Woher hast du diesen Namen?' },
-      { who: 'milo', text: 'Vom Brunnen in Aldenthal. Also, was stand auf dem Herd?' },
-      { who: 'vhar', text: 'Auf dem Herd … Ich weiß es nicht mehr.' },
-      { who: 'milo', text: 'Dann nein, danke. Eine Ruhe, in der man das vergisst, will ich nicht.' },
+    { do: 'milo', mode: 'hide', light: 0.12 },
+    { do: 'npc', id: 'imEis', model: 'vhar', name: 'Vhar', at: [136.8, 483], yaw: 2.3, spirit: 0.68 },
+    { do: 'cutscene', shots: [
+      { from: [135.7, 1.6, 470.4], lookAt: [136.5, 1.9, 483], to: [135.8, 1.6, 471.4], dur: 5, say: [{ who: 'vhar', text: 'Bleib ruhig sitzen, kleiner Hüter. Niemand wird dich dafür schelten.' }] },
+      { from: [135.2, 1.7, 478.2], lookAt: [136.8, 1.9, 483], to: [135.5, 1.7, 478.9], dur: 5.8, say: [{ who: 'vhar', text: 'Es tut nicht weh. Erst schlafen die Füße ein, dann die Hände, dann die Sorgen.' }] },
+      { from: [135.4, 0.8, 477.6], lookAt: [136.3, 0.55, 475.2], to: [135.6, 0.75, 477.2], dur: 6.2, say: [{ who: 'milo', text: 'Darf ich dich etwas fragen? Was gab es am letzten Abend zu essen? Bei dir und Mirle?' }] },
+    ] },
+    // the name turns his head: up to here he looked past the child
+    { do: 'npc', id: 'imEis', model: 'vhar', name: 'Vhar', at: [136.8, 483], yaw: 3.3, spirit: 0.68 },
+    { do: 'cutscene', shots: [
+      { from: [136, 1.8, 479.6], lookAt: [136.8, 1.95, 483], to: [136.1, 1.8, 480], dur: 4.2, say: [{ who: 'vhar', text: '… Woher hast du diesen Namen?' }] },
+      { from: [135.6, 0.75, 477.2], lookAt: [136.3, 0.55, 475.2], dur: 4.4, say: [{ who: 'milo', text: 'Vom Brunnen in Aldenthal. Also, was stand auf dem Herd?' }] },
+      { from: [136.1, 1.8, 480], lookAt: [136.8, 1.95, 483], to: [135.6, 1.9, 478.6], dur: 5, say: [{ who: 'vhar', text: 'Auf dem Herd … Ich weiß es nicht mehr.' }] },
+    ] },
+    { do: 'npc', id: 'imEis', remove: true, fade: 1.6 },
+    { do: 'cutscene', shots: [
+      { from: [135.7, 0.75, 477], lookAt: [136.3, 0.55, 475.2], dur: 5, say: [{ who: 'milo', text: 'Dann nein, danke. Eine Ruhe, in der man das vergisst, will ich nicht.' }] },
+      { from: [135.8, 1.6, 471.4], lookAt: [136.5, 1.9, 483], to: [135.7, 1.7, 470.4], dur: 2.6 },
     ] },
     { do: 'say', lines: [
       { who: 'milo', text: '{hero}? Die Laterne ist fast aus. Da ist nur noch ein Punkt.' },
@@ -190,6 +205,7 @@ export default {
     ] },
     { do: 'goto', to: 'schale4', r: 6, withMilo: false, text: 'Lauf zurück zur vierten Schale' },
     { do: 'interact', text: 'Nimm Glut aus der Schale', object: 'schale4', prompt: 'Glut in die Hände nehmen', set: { lit: true } },
+    { do: 'thing', id: 'glut', kind: 'embers', on: 'hero' },
     { do: 'say', mode: 'bark', async: true, lines: [
       { who: 'hero', text: { elf: 'Heiß. Gut. Dann lebt sie noch.', dwarf: 'Au! Au, au! Bei Amboss und Esse, ist die wach!', human: 'Ruhig. Festhalten. Nur sechzig Schritte.' } },
       { who: 'milo', text: '{hero}? Hier bewegt sich etwas …' },
@@ -198,24 +214,40 @@ export default {
     { do: 'fight', text: 'Vertreibe die Schatten um Milo', groups: [{ type: 'daemmergarde', count: 2, at: [140, 482], spread: 7 }] },
     { do: 'goto', to: 'senke', r: 4, withMilo: false, text: 'Geh zu Milo' },
     { do: 'music', track: 'hope' },
-    { do: 'teleport', to: [133.8, 475.5], face: 'senke', fade: false },
-    { do: 'milo', mode: 'hide', at: 'senke', light: 0.12 },
+    // Milo walks the last step toward the hero while the first shot shows the hero alone, so he faces him afterwards
+    { do: 'teleport', to: [136, 477.8], yaw: 3.14, fade: false },
+    { do: 'milo', mode: 'stay', at: [136, 477.8], light: 0.12 },
     { do: 'cutscene', shots: [
-      { from: [139.5, 1.5, 479], to: [138.6, 1.3, 478], lookAt: 'milo', dur: 4, say: [{ who: 'milo', text: 'Du hältst sie in der Hand. Verbrennt sie dich gar nicht?' }] },
-      { from: [136.5, 1.7, 480.5], to: [136, 1.6, 479.8], lookAt: 'hero', dur: 4, say: [{ who: 'hero', text: { elf: 'Doch. Halt den Docht hin.', dwarf: 'Wie ein Backblech ohne Lappen. Mach auf, schnell!', human: 'Sehr sogar. Öffne bitte die Laterne. Zügig.' } }] },
+      { from: [134.5, 1.4, 475.2], to: [134.7, 1.35, 475.5], lookAt: [136, 1.15, 477.8], dur: 1.6 },
+    ] },
+    { do: 'milo', mode: 'hide', light: 0.12 },
+    { do: 'cutscene', shots: [
+      { from: [134.3, 1.15, 476.4], to: [134.6, 1.1, 476.5], lookAt: [136.4, 0.85, 477.2], dur: 4.4, say: [{ who: 'milo', text: 'Du hältst sie in der Hand. Verbrennt sie dich gar nicht?' }] },
+      { from: [137.3, 1.35, 475.3], to: [137.1, 1.3, 475.6], lookAt: [136, 1.1, 477.8], dur: 4, say: [{ who: 'hero', text: { elf: 'Doch. Halt den Docht hin.', dwarf: 'Wie ein Backblech ohne Lappen. Mach auf, schnell!', human: 'Sehr sogar. Öffne bitte die Laterne. Zügig.' } }] },
+    ] },
+    { do: 'milo', mode: 'stay', light: 1.5 },
+    { do: 'thing', id: 'glut', remove: true },
+    { do: 'sfx', name: 'beacon_ignite' },
+    { do: 'cutscene', shots: [
+      { from: [134.6, 1.3, 475.4], lookAt: [136.6, 0.95, 477.2], to: [134.1, 1.4, 474.9], dur: 2.8 },
     ] },
     { do: 'milo', mode: 'follow', light: 1.5 },
-    { do: 'ember', value: 100 },
+    { do: 'env', set: { preset: 'gloom', fogDensity: 0.0042, eclipse: 1, stars: 0.6, clouds: 0.3, wind: 0.2 }, dur: 2 },
+    { do: 'weather', kind: 'snow', intensity: 0.2 },
+    { do: 'cutscene', shots: [
+      { from: [128, 3, 128], lookAt: [122, 2, 119], dur: 1.5 },
+      { from: [197, 3.4, 219], lookAt: [191, 2, 211], dur: 1.5 },
+      { from: [189, 3.4, 313], lookAt: [185, 2, 306], dur: 1.5 },
+      { from: [127, 6, 446], to: [131, 15, 460], lookAt: [120, 2, 421], dur: 6, say: [{ who: 'milo', text: 'Sie brennen alle noch. Ich dachte, jede nimmt uns etwas weg.' }] },
+    ] },
     { do: 'env', set: { preset: 'gloom', fogDensity: 0.0085, eclipse: 1, stars: 0.6, clouds: 0.3, wind: 0.2 }, dur: 5 },
     { do: 'weather', kind: 'snow', intensity: 0.35 },
-    { do: 'cutscene', shots: [
-      { from: [138, 6, 482], to: [138, 13, 486], lookAt: [122, 3, 424], dur: 6, say: [{ who: 'milo', text: 'Sie brennen alle noch. Ich dachte, jede nimmt uns etwas weg.' }] },
-    ] },
     { do: 'say', lines: [
       { who: 'milo', text: 'Und du hast deine Glut gerade aus einer geholt, die ich verschenkt habe.' },
       { who: 'milo', text: 'Es brennt nicht vom Harz, {hero}. Es brennt von uns.' },
       { who: 'hero', text: { elf: 'So wächst auch ein Wald. Kein Baum behält seine Samen.', dwarf: 'Das hau ich dir in Stein. Sobald meine Finger wieder wollen.', human: 'Ich habe jedes Buch über Feuer gelesen. Dieser Satz fehlte. Schreib ihn auf.' } },
     ] },
+    { do: 'ember', value: 100 },
     { do: 'give', xp: 600 },
     { do: 'goto', to: [180, 506], r: 9, text: 'Steig zum gefrorenen See hinab' },
     { do: 'say', mode: 'bark', async: true, lines: [

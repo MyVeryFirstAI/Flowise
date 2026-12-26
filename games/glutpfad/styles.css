@@ -374,6 +374,9 @@ html, body {
 .gp-toast[data-kind='checkpoint'] { border-left-color: var(--gp-ember); }
 .gp-toast[data-kind='checkpoint'] .gp-toast__icon { color: var(--gp-ember); }
 
+/* the story has the picture to itself: messages wait until it is over (see updateTimers in src/ui/hud.js) */
+.gp-ui.is-cinematic .gp-toasts, .gp-ui.is-dialogue .gp-toasts, .gp-ui.is-cinematic .gp-levelup, .gp-ui.is-dialogue .gp-levelup { visibility: hidden; }
+
 .gp-banner { position: absolute; left: 50%; top: 30%; width: min(92cqw, 44em); transform: translate(-50%, -50%); text-align: center; opacity: 0; visibility: hidden; }
 .gp-banner.is-on { visibility: visible; animation: gp-banner 4.2s ease both; }
 .gp-banner__sub { display: none; margin-bottom: 0.5em; font: 600 max(12px, 0.9em)/1 var(--gp-sans); letter-spacing: 0.45em; text-indent: 0.45em; text-transform: uppercase; color: var(--gp-gold); text-shadow: var(--gp-text-shadow); }
@@ -464,13 +467,14 @@ html, body {
 .gp-title {
   flex-direction: column; align-items: center; justify-content: center;
   background:
-    radial-gradient(ellipse 78% 88% at 50% 44%, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.6) 68%, rgba(0, 0, 0, 0.92) 100%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0.4), transparent 34%, rgba(0, 0, 0, 0.62));
+    radial-gradient(ellipse 46% 60% at 50% 44%, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.25), transparent 30%, transparent 66%, rgba(0, 0, 0, 0.5));
 }
 .gp-title__inner { display: flex; flex-direction: column; align-items: center; gap: clamp(0.7em, 3.4cqh, 2.2em); margin-bottom: 1.2em; }
 .gp-title__menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8em; }
-.gp-title__minor { display: flex; gap: 0.4em; margin-top: -0.3em; }
-.gp-title__hint { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 0.7em); margin: 0; text-align: center; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gp-parch-dim); text-shadow: var(--gp-text-shadow); }
+.gp-title__minor { display: flex; gap: 0.4em; margin-top: -0.3em; transform: translateX(2.2em); }      /* clear of Milo, who stands left of the middle */
+.gp-title__minor .gp-button, .gp-title__hint { --gp-text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, 0.9), 0 0 16px rgba(0, 0, 0, 0.7); color: var(--gp-parch); text-shadow: var(--gp-text-shadow); }
+.gp-title__hint { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 0.7em); margin: 0; text-align: center; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; }
 @container stage (min-height: 560px) {
   .gp-title__menu { flex-direction: column; align-items: stretch; min-width: 17em; gap: 0.6em; }
 }
@@ -507,6 +511,9 @@ html, body {
   background: linear-gradient(180deg, color-mix(in srgb, var(--class) 15%, #17130f), #0b0a09 80%);
   box-shadow: 0 0 0 1px var(--class), 0 0 30px color-mix(in srgb, var(--class) 30%, transparent), 0 6px 24px rgba(0, 0, 0, 0.5);
 }
+.gp-class > * { position: relative; }
+.gp-class > .gp-class__portrait { position: absolute; right: -9%; bottom: 0; height: 84%; pointer-events: none; animation: gp-portrait-in 0.5s ease-out; -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 66%); mask-image: linear-gradient(90deg, transparent 30%, #000 66%); }
+@keyframes gp-portrait-in { from { opacity: 0; } }
 .gp-class__head { display: flex; align-items: center; gap: 0.65em; }
 .gp-class__sigil { flex: none; width: 2.6em; height: 2.6em; border-radius: 50%; display: grid; place-items: center; color: var(--class); background: rgba(0, 0, 0, 0.4); border: 1px solid color-mix(in srgb, var(--class) 60%, transparent); }
 .gp-class__sigil .gp-icon { width: 1.5em; height: 1.5em; }
@@ -515,7 +522,7 @@ html, body {
 .gp-class__name { display: block; font: 500 1.14em/1.15 var(--gp-serif); color: var(--gp-white); }
 .gp-class__role { display: block; margin-top: 0.15em; font-size: max(12px, 0.82em); letter-spacing: 0.05em; color: var(--class); }
 .gp-class__desc { display: block; font-size: max(12px, 0.88em); line-height: 1.35; color: var(--gp-parch-dim); }
-.gp-class__stats { display: grid; gap: 0.25em; margin-top: auto; }
+.gp-class__stats { display: grid; gap: 0.25em; margin-top: auto; width: 56%; }
 .gp-class__stat { display: grid; grid-template-columns: 7.2em 1fr; align-items: center; font-size: max(12px, 0.84em); }
 .gp-pips { display: flex; gap: 3px; }
 .gp-pips i { flex: 1; height: 0.42em; background: rgba(255, 255, 255, 0.11); }
@@ -523,7 +530,7 @@ html, body {
 .gp-class__abilities { display: grid; gap: 0.25em; padding-top: 0.5em; border-top: 1px solid rgba(201, 164, 92, 0.16); }
 .gp-class__ability { display: flex; align-items: center; gap: 0.5em; font-size: max(12px, 0.88em); color: var(--gp-parch); }
 .gp-class__ability .gp-icon { width: 1.2em; height: 1.2em; color: var(--class); }
-.gp-class__check { position: absolute; top: 0.6em; right: 0.6em; width: 1.5em; height: 1.5em; display: none; place-items: center; border-radius: 50%; background: var(--class); color: #0b0a09; }
+.gp-class > .gp-class__check { position: absolute; top: 0.6em; right: 0.6em; width: 1.5em; height: 1.5em; display: none; place-items: center; border-radius: 50%; background: var(--class); color: #0b0a09; }
 .gp-class__check .gp-icon { width: 1em; height: 1em; stroke-width: 2.6; }
 .gp-class[aria-pressed='true'] .gp-class__check { display: grid; }
 .gp-class[aria-pressed='true'] .gp-class__name { padding-right: 1.1em; }
@@ -807,6 +814,8 @@ html, body {
 @container stage (max-height: 430px) and (max-width: 760px) {
   .gp-class__desc { display: none; }
   .gp-class__role { letter-spacing: 0; }
+  .gp-class__stats { width: 68%; }
+  .gp-class__stat { grid-template-columns: 6.7em 1fr; }
   .gp-class__sigil { width: 2.2em; height: 2.2em; }
   .gp-detail__flavor { display: none; }
   .gp-detail { padding-top: 0.4em; padding-bottom: 0.4em; }
@@ -816,6 +825,9 @@ html, body {
 
 /* the smallest landscape phones: one subtitle at a time, no second line under headings */
 @container stage (max-height: 340px) {
+  .gp-class { gap: 0.3em; padding-top: 0.45em; padding-bottom: 0.45em; }
+  .gp-class__stats, .gp-class__abilities { gap: 0.1em; }
+  .gp-class__abilities { padding-top: 0.3em; }
   .gp-bark.is-on:has(~ .gp-bark.is-on), .gp-select__head .gp-sub, .gp-title__hint, .gp-camp__head .gp-h2, .gp-detail__cmp { display: none; }
   .gp-ui.is-cinematic .gp-hud__bc { bottom: calc(var(--sb) + 48px + 0.4em); }      /* above the skip button */
   .gp-hud__tl { gap: 0.3em; }

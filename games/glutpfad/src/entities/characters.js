@@ -162,7 +162,7 @@ export const SPEC_ELF = {
 };
 
 /**
- * Dagna Erzhand – dwarven rune smith: copper braids in brass rings, forge apron of rune plates over a quilted ochre coat,
+ * Hilka Erzhand – dwarven rune smith: copper braids in brass rings, forge apron of rune plates over a quilted ochre coat,
  * broad bearded axe, round rune shield.
  */
 export const SPEC_DWARF = {

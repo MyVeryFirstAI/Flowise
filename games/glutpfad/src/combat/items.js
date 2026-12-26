@@ -26,7 +26,7 @@ export const MOD_LABELS = {
   xpPct: ['Erfahrung', true], goldPct: ['Goldfund', true], emberGain: ['Glutaufladung', true],
   dodgeCostPct: ['Ausweichkosten', true], blockCostPct: ['Blockkosten', true],
   fireDmgPct: ['Feuerschaden', true], natureDmgPct: ['Naturschaden', true], lightDmgPct: ['Lichtschaden', true],
-  physDmgPct: ['Waffenschaden', true],
+  physDmgPct: ['Waffenschaden', true], dmgPct: ['Schaden', true],
   resFire: ['Feuerresistenz', true], resFrost: ['Frostresistenz', true], resShadow: ['Schattenresistenz', true],
   resNature: ['Naturresistenz', true],
   thornsPct: ['Dornen', true], killHealPct: ['Leben pro besiegtem Feind', true],
@@ -74,13 +74,13 @@ const LIST = [
   W('weapon_elf_2', 'elf', 2, 'Bogen der Dämmerwacht', 'uncommon', { atk: 6, crit: 0.03 }, 'Getragen von den Spähern, die als Erste das Verlöschen kommen sahen.'),
   W('weapon_elf_3', 'elf', 3, 'Silberlaubbogen', 'rare', { atk: 11, crit: 0.05, speed: 0.2 }, 'Aus dem Holz eines Silberlaubbaums, der freiwillig einen Ast gab.'),
   W('weapon_elf_4', 'elf', 4, 'Mondsehne', 'epic', { atk: 17, crit: 0.07, natureDmgPct: 0.1 }, 'Die Sehne ist aus Mondlicht geflochten, sagt man in Glockenhain. Sie summt bei Nacht.'),
-  W('weapon_elf_5', 'elf', 5, 'Morgenlied', 'legendary', { atk: 25, crit: 0.1, critMult: 0.2, lightDmgPct: 0.1 }, 'Jeder Pfeil klingt wie der erste Vogel nach einer langen Nacht.'),
-  // Axes (Dagna)
+  W('weapon_elf_5', 'elf', 5, 'Morgenlied', 'legendary', { atk: 25, crit: 0.1, critMult: 0.2, physDmgPct: 0.06 }, 'Jeder Pfeil klingt wie der erste Vogel nach einer langen Nacht.'),
+  // Axes (Hilka)
   W('weapon_dwarf_1', 'dwarf', 1, 'Schürferbeil', 'common', { atk: 2 }, 'Halb Werkzeug, halb Waffe. Hat schon mehr Fels als Feinde gespalten.'),
   W('weapon_dwarf_2', 'dwarf', 2, 'Gratbrecher', 'uncommon', { atk: 6, poise: 6 }, 'Schwer genug, um einen Wegelagerer samt Schild umzuwerfen.'),
   W('weapon_dwarf_3', 'dwarf', 3, 'Runenaxt von Tiefenhall', 'rare', { atk: 11, def: 3, blockCostPct: -0.08 }, 'Die Runen im Blatt glimmen, wenn Fahle in der Nähe sind.'),
   W('weapon_dwarf_4', 'dwarf', 4, 'Erzgrimm', 'epic', { atk: 17, hp: 30, poise: 8 }, 'Geschmiedet im Zorn über die erloschenen Essen der Erzhand-Sippe.'),
-  W('weapon_dwarf_5', 'dwarf', 5, 'Glutspalter', 'legendary', { atk: 25, fireDmgPct: 0.12, lifesteal: 0.03, poise: 10 }, 'In der Schneide wohnt ein Funke der Herdglut. Sie wird nie stumpf und nie kalt.'),
+  W('weapon_dwarf_5', 'dwarf', 5, 'Glutspalter', 'legendary', { atk: 25, physDmgPct: 0.06, lifesteal: 0.03, poise: 10 }, 'In der Schneide wohnt ein Funke der Herdglut. Sie wird nie stumpf und nie kalt.'),
   // Swords (Kael)
   W('weapon_human_1', 'human', 1, 'Wachschwert', 'common', { atk: 2 }, 'Standardklinge der Rabenmark-Wache. Ein wenig schartig, aber ehrlich.'),
   W('weapon_human_2', 'human', 2, 'Grenzerklinge', 'uncommon', { atk: 6, stamina: 10 }, 'Leicht und ausgewogen – gemacht für lange Märsche und kurze Kämpfe.'),
@@ -94,7 +94,7 @@ const LIST = [
   A('armor_dwarf_1', 'dwarf', 1, 'Schürfer-Kettenhemd', 'common', { def: 5, hp: 15 }, 'Klirrt gemütlich. Hält mehr aus, als es aussieht.'),
   A('armor_dwarf_2', 'dwarf', 2, 'Runenplatte', 'rare', { def: 11, hp: 35, poise: 10 }, 'Jede Platte trägt den Namen einer Ahnin. Sie stehen alle hinter dir.'),
   A('armor_dwarf_3', 'dwarf', 3, 'Bergköniginnenharnisch', 'epic', { def: 18, hp: 60, blockCostPct: -0.15, resFrost: 0.15 }, 'Ein Harnisch, der Lawinen überdauert hat.'),
-  A('armor_human_1', 'human', 1, 'Gefütterter Wams', 'common', { def: 4, hp: 12 }, 'Warm, fest vernäht und mit vielen Taschen.'),
+  A('armor_human_1', 'human', 1, 'Gefüttertes Wams', 'common', { def: 4, hp: 12 }, 'Warm, fest vernäht und mit vielen Taschen.'),
   A('armor_human_2', 'human', 2, 'Rabenmark-Brigantine', 'rare', { def: 9, hp: 30, stamina: 10 }, 'Stahlplättchen unter dunklem Tuch – die Rüstung der Klingenmagier.'),
   A('armor_human_3', 'human', 3, 'Aschenfeste Rüstung', 'epic', { def: 15, hp: 50, resFire: 0.2, cooldown: -0.05 }, 'Im Feuer von Aldenthal gehärtet. Sie hat gelernt, nicht zu brennen.'),
   // Trinkets
@@ -105,13 +105,13 @@ const LIST = [
   T('vial_oil', 1, 'Phiole mit Laternenöl', 'uncommon', { emberGain: 0.35 }, 'Milo schwört, dass die Herdglut damit schneller Atem holt.'),
   T('ring_thorn', 2, 'Dornenring', 'uncommon', { thornsPct: 0.2, def: 2 }, 'Wer zuschlägt, sticht sich.'),
   T('stone_ward', 2, 'Wachtstein', 'rare', { def: 4, hp: 25 }, 'Ein Splitter aus dem Sockel eines alten Wachfeuers.'),
-  T('amulet_ember', 2, 'Glutstein-Amulett', 'rare', { fireDmgPct: 0.1, emberGain: 0.2 }, 'Der Stein ist handwarm, egal wie kalt die Nacht wird.'),
+  T('amulet_ember', 2, 'Glutstein-Amulett', 'rare', { dmgPct: 0.04, emberGain: 0.2 }, 'Der Stein ist handwarm, egal wie kalt die Nacht wird.'),
   T('claw_alpha', 2, 'Fang des Rudelvaters', 'rare', { fullHpDmgPct: 0.3, crit: 0.03 }, 'Der erste Biss entscheidet die Jagd.', { boss: true }),
   T('pendant_frost', 3, 'Frostkern-Anhänger', 'rare', { chillAura: 1, resFrost: 0.25 }, 'Ein Tropfen ewigen Eises, in Silber gefasst.'),
   T('brooch_wind', 3, 'Windspange', 'rare', { speed: 0.35, dodgeCostPct: -0.15 }, 'Vom Sturmgrat. Sie zerrt ständig am Umhang.'),
-  T('band_blood', 3, 'Rotdorn-Band', 'rare', { killHealPct: 0.04, atk: 3 }, 'Das Abzeichen einer Räuberbande, die niemanden schonte.', { boss: true }),
-  T('seal_warden', 4, 'Siegel der Lampenwärter', 'epic', { cooldown: -0.12, regen: 1 }, 'Das Zeichen derer, die das Licht hüten. Milo trägt das kleinere Gegenstück.'),
-  T('lens_star', 4, 'Sternsplitter-Linse', 'epic', { critMult: 0.3, lightDmgPct: 0.1 }, 'Durch sie betrachtet hat jeder Feind eine schwache Stelle.'),
+  T('band_blood', 3, 'Rotdorn-Band', 'rare', { killHealPct: 0.04, atk: 3 }, 'Das Abzeichen der alten Zollwache. Innen hat jemand eine Ente eingestickt.', { boss: true }),
+  T('seal_warden', 4, 'Siegel des Erzwächters', 'epic', { cooldown: -0.12, regen: 1 }, 'Vharens Siegel. Er vergisst es immer, sagt Mirle.'),
+  T('lens_star', 4, 'Sternsplitter-Linse', 'epic', { critMult: 0.3, dmgPct: 0.05 }, 'Durch sie betrachtet hat jeder Feind eine schwache Stelle.'),
   T('feather_ash', 4, 'Aschenfeder', 'epic', { secondWind: 1, resFire: 0.1 }, 'Sie zerfällt nie ganz – und wer sie trägt, auch nicht.', { boss: true }),
   T('heart_dusk', 5, 'Dämmerherz', 'legendary', { lowHpAtkPct: 0.3, lifesteal: 0.05 }, 'Ein kalter Stein, der schlägt. Er gehört niemandem – noch nicht.', { boss: true }),
 ];
@@ -208,13 +208,17 @@ export function modLines(idOrItem) {
 
 function refreshPlayer() { G.player?.applyStats?.(); }
 
+/** Add an item to the inventory, see giveItem. @returns {object|null} the item definition, also when it was a duplicate */
+export function grantItem(id, o) { return giveItem(id, o)?.item ?? null; }
+
 /**
- * Add an item to the inventory. Duplicates turn into gold. Emits item:picked.
+ * Add an item to the inventory. Duplicates turn into gold. Emits item:picked for new items.
  * @param {string} id item id or alias
  * @param {{silent?:boolean, autoEquip?:boolean}} [o] autoEquip (default true): equip when the slot is empty or the item is stronger
- * @returns {object|null} the granted item definition, or null without a profile / for an unusable id
+ * @returns {{item:object, duplicateGold:number}|null} the item and the gold paid because the hero already owned it (0 = new),
+ *   or null without a profile / for an unusable id
  */
-export function grantItem(id, o = {}) {
+export function giveItem(id, o = {}) {
   const p = profile();
   const it = ITEMS[resolveItemId(id)];
   if (!p || !it) return null;
@@ -223,7 +227,7 @@ export function grantItem(id, o = {}) {
     const gold = sellValue(it.id);
     p.gold = (p.gold ?? 0) + gold;
     if (!o.silent) { G.ui?.toast?.(`${it.name} besitzt du schon – ${gold} Gold erhalten`, { icon: 'gold' }); G.audio?.playSfx?.('gold'); }
-    return it;
+    return { item: it, duplicateGold: gold };
   }
   p.inventory.push(it.id);
   let equipped = false;
@@ -236,7 +240,25 @@ export function grantItem(id, o = {}) {
     G.audio?.playSfx?.('pickup');
   }
   G.events.emit('item:picked', { item: it, equipped });
-  return it;
+  return { item: it, duplicateGold: 0 };
+}
+
+/**
+ * What a reward really brought, as short German phrases for a toast.
+ * @param {{xp?:number, gold?:number, potions?:number, item?:string|null}} reward what was offered
+ * @param {{potions?:number, itemName?:string|null, item?:object|null, duplicateGold?:number}|null} given result of G.game.grant
+ * @returns {string[]}
+ */
+export function rewardLines(reward, given) {
+  const lines = [], potions = given?.potions ?? reward.potions;
+  if (reward.xp) lines.push(`+${reward.xp} EP`);
+  if (reward.gold) lines.push(`+${reward.gold} Gold`);
+  if (potions) lines.push(potions === 1 ? '+1 Heiltrank' : `+${potions} Heiltränke`);
+  else if (reward.potions) lines.push(`Heiltränke: Tasche voll (${MAX_POTIONS})`);
+  const name = given?.itemName ?? given?.item?.name ?? 'ein neuer Gegenstand';
+  if (given?.duplicateGold) lines.push(`${name} besitzt du schon: +${given.duplicateGold} Gold`);
+  else if (reward.item) lines.push(`Erhalten: ${name}`);
+  return lines;
 }
 
 /** Equip an owned item. @returns {boolean} success */

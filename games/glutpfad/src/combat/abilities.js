@@ -63,6 +63,12 @@ export function createAbilityRuntime() {
     if (G.scene && w.group.parent !== G.scene) G.scene.add(w.group);
   }
 
+  /** Build the wall unseen (its shaders are prepared while a chapter loads). */
+  function prepare() {
+    wall ??= buildWall();
+    if (G.scene && wall.group.parent !== G.scene) G.scene.add(wall.group);
+  }
+
   function endWall() {
     if (!wall?.active) return;
     wall.active = false; wall.owner = null; wall.group.visible = false;
@@ -146,7 +152,7 @@ export function createAbilityRuntime() {
     wall = null;
   }
 
-  return { after, runeWall, update, clear, dispose };
+  return { after, runeWall, prepare, update, clear, dispose };
 }
 
 const SLOW_SHORT = { id: 'slow', dur: 1.2, power: 0.35 };
@@ -236,10 +242,10 @@ export const ABILITIES = {
     },
   },
 
-  // ───────────────────────── Dagna ─────────────────────────
+  // ───────────────────────── Hilka ─────────────────────────
   erdstoss: {
     id: 'erdstoss', classId: 'dwarf', name: 'Erdstoß', icon: 'slam',
-    desc: 'Dagna rammt ihre Axt in den Boden. Die Erschütterung trifft alle Feinde ringsum und betäubt sie.',
+    desc: 'Hilka rammt ihre Axt in den Boden. Die Erschütterung trifft alle Feinde ringsum und betäubt sie.',
     cooldown: 12, unlockLevel: 1, clip: 'heavy', castTime: 0.8, castPoint: 0.4, range: 0, sfx: 'swing_heavy', armor: true,
     use(p) {
       const r = 5 * (1 + p.mod('erdstoss.radius'));
@@ -260,7 +266,7 @@ export const ABILITIES = {
 
   runenwall: {
     id: 'runenwall', classId: 'dwarf', name: 'Runenwall', icon: 'rune',
-    desc: 'Ein Ring aus leuchtenden Runen schützt Dagna und Milo mit einem Schild. Feinde, die ihn betreten, werden zurückgeworfen und verbrannt. Steht Milo weiter weg, entsteht der Ring bei ihm.',
+    desc: 'Ein Ring aus leuchtenden Runen schützt Hilka und Milo mit einem Schild. Feinde, die ihn betreten, werden zurückgeworfen und verbrannt. Steht Milo weiter weg, entsteht der Ring bei ihm.',
     cooldown: 20, unlockLevel: 2, clip: 'cast', castTime: 0.6, castPoint: 0.3, range: 0, sfx: 'spell_rune',
     use(p) {
       // Close to Milo the ring covers both; from further away it is sent to him — he cannot defend himself.
@@ -279,7 +285,7 @@ export const ABILITIES = {
 
   axtwurf: {
     id: 'axtwurf', classId: 'dwarf', name: 'Axtwurf', icon: 'axe',
-    desc: 'Dagna schleudert ihre Runenaxt. Sie durchschlägt jeden Feind auf ihrer Bahn, lässt ihn bluten – und kehrt in ihre Hand zurück.',
+    desc: 'Hilka schleudert ihre Runenaxt. Sie durchschlägt jeden Feind auf ihrer Bahn, lässt ihn bluten – und kehrt in ihre Hand zurück.',
     cooldown: 9, unlockLevel: 4, clip: 'throw', castTime: 0.5, castPoint: 0.24, range: 14, reach: 8, sfx: 'throw',
     use(p, aim) {
       p.muzzle(v2);
@@ -374,7 +380,7 @@ export const ABILITIES = {
  * Signature: (player, heavyDef from CLASSES[..].heavy, yaw) → void
  */
 export const HEAVY_STRIKES = {
-  /** Dagna: overhead cleave plus a shockwave running along the ground. */
+  /** Hilka: overhead cleave plus a shockwave running along the ground. */
   spaltschlag(p, def, yaw) {
     const mul = 1 + p.mod('heavy.damage');
     const fxn = Math.sin(yaw), fzn = Math.cos(yaw);

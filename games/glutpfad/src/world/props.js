@@ -39,7 +39,7 @@ const MID_DISTANCE = { low: 50, medium: 68, high: 68 };
  * Dense chapters would blow the triangle budget: while a frame has more triangles than this (by quality tier), the
  * distances above shrink step by step down to RELIEF_MIN, and grow back once there is room again.
  */
-const TRIANGLE_GOAL = { low: 230000, medium: 310000, high: 600000 };
+const TRIANGLE_GOAL = { low: 230000, medium: 262000, high: 600000 };
 const RELIEF_MIN = 0.45, RELIEF_DOWN = 0.05, RELIEF_UP = 0.02, RELIEF_BAND = 0.82;
 /** Radius kept free of scatter around single props and objects, by type (default 2.5 m). */
 const KEEP_OUT = { house: 6, barn: 7.5, hut: 4, windmill: 5, watchtower: 3.5, tower: 4.5, ruin_tower: 5, elven_tree: 7, elven_platform: 5.5,

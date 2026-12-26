@@ -56,10 +56,14 @@ function startCutscene(b, R) {
   if (!R.acquireStage(b)) return false;
   b.started = true; b.age = 0; b.i = 0;
   R.setState('cutscene');
+  R.talk.end(true);
   G.ui?.cinematic?.(true);
   startShot(b, R);
   return true;
 }
+
+/** Leave this cutscene and those that follow it without play or talk in between. */
+function skipScene(b) { b.thread.skipping = true; b.done = true; }
 
 export const dialogueBeats = {
   say: {
@@ -93,19 +97,19 @@ export const dialogueBeats = {
 
   cutscene: {
     enter(b, R) {
-      if (!Array.isArray(b.def.shots) || !b.def.shots.length) { b.done = true; return; }
       b.started = false;
+      if (!Array.isArray(b.def.shots) || !b.def.shots.length || b.thread.skipping) { b.done = true; return; }
       startCutscene(b, R);
     },
     update(b, dt, R) {
       if (!b.started && !startCutscene(b, R)) return;
       b.age += dt; b.t += dt;
-      if (b.age > SKIP_GRACE && G.input?.pressed?.('skip')) { b.done = true; return; }
+      if (b.age > SKIP_GRACE && G.input?.pressed?.('skip')) { skipScene(b); return; }
       while (b.li < b.lines.length && b.t >= b.lines[b.li].at) G.ui?.bark?.(b.lines[b.li++]);
       if (b.t < b.dur) return;
       if (++b.i >= b.def.shots.length) b.done = true; else startShot(b, R);
     },
-    skip(b) { if (b.started) b.done = true; },
+    skip(b) { if (b.started) skipScene(b); },
     exit(b, R, aborted) {
       if (!b.started) return;
       G.cam?.endCinematic?.();

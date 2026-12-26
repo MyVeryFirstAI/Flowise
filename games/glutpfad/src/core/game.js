@@ -3,12 +3,14 @@
 import * as THREE from '../three.js';
 import { G } from './ctx.js';
 import { damp, yawOf } from './util.js';
+import { isTouchFirst } from './stage.js';
 import {
-  MAX_DT, FAIL_TIME_WARP, FAIL_SLOWMO_TIME, WARP_RECOVERY, AUTOSAVE_INTERVAL, CHECKPOINT_HEAL, CHECKPOINT_POTIONS,
+  MAX_DT, MAX_FRAME, STEP_BUDGET, MIN_FRAME_MS, MENU_FRAME_MS, GRAPHICS_WAIT, FAIL_TIME_WARP, FAIL_SLOWMO_TIME, WARP_RECOVERY, AUTOSAVE_INTERVAL, CHECKPOINT_HEAL, CHECKPOINT_POTIONS,
   MILO_OFFSET, FADE_OUT, FADE_IN, TITLE_CHAPTER, TITLE_ORBIT,
 } from './config.js';
 import { buildLevel } from '../world/level.js';
 import { createPickup } from '../world/props.js';
+import { warmUp } from '../render/warmup.js';
 import { createPlayer } from '../entities/player.js';
 import { createHalfling } from '../entities/halfling.js';
 import { createEnemy } from '../entities/enemy.js';
@@ -16,7 +18,7 @@ import { createBoss } from '../entities/bosses.js';
 import { createNpc } from '../entities/npc.js';
 import { buildCharacter } from '../entities/characters.js';
 import { CLASSES, getSkill } from '../combat/classes.js';
-import { ITEMS, canEquip, grantItem, MAX_POTIONS } from '../combat/items.js';
+import { ITEMS, canEquip, giveItem, grantItem, MAX_POTIONS } from '../combat/items.js';
 import { CHAPTERS, getChapter } from '../story/chapters/index.js';
 
 /** Seconds between two choices of which characters cast a shadow. */
@@ -24,10 +26,11 @@ const SHADOW_INTERVAL = 0.4;
 const SIM_STATES = { playing: true, cutscene: true };
 /** States the pause menu can be opened from; also the states whose time counts as play time. */
 const CLOCK_STATES = { playing: true, cutscene: true, dialogue: true };
-const LANTERN = { color: 0xffb060, intensity: 14, range: 14, decay: 1.6 };
+const LANTERN = { color: 0xffb060, intensity: 15, range: 14, decay: 1.6 };
 const SECRET_TYPES = { chest: 'open', lorestone: 'read' };
 const noop = () => {};
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
+const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
  * Create the game shell. All engine systems must already be registered in G (see main.js).
@@ -59,6 +62,11 @@ class Game {
     this.title = null;              // {level, milo, light, angle, x, y, z} while the title diorama exists
     this.token = 0;                 // bumped by every flow change; stale async flows compare and stop
     this.raf = 0; this.lastNow = 0; this.saveT = 0;
+    this.stepMs = 0;                // smoothed cost of one simulation step (milliseconds)
+    this.hadFullscreen = false;     // fullscreen worked in this visit
+    this.graphicsT = 0;             // timer of the reload offer after the graphics were lost
+    this.warm = null;               // models and effects prepared for the chapter, see render/warmup.js
+    this.warming = false;           // shaders are being linked: a picture now would wait for all of them
     this.scratch = [];
     this.focus = new THREE.Vector3();
     this.errors = new Map();
@@ -71,20 +79,35 @@ class Game {
   async boot() {
     this.bind();
     this.lastNow = performance.now();
+    const touch = isTouchFirst();
+    let drawn = 0;
     const tick = (now) => {
       this.raf = requestAnimationFrame(tick);
-      const rdt = Math.min(MAX_DT, Math.max(0, (now - this.lastNow) / 1000));
+      if (this.manual) { this.lastNow = now; return; }
+      if (touch && now - this.lastNow < MIN_FRAME_MS && now >= this.lastNow) return;       // 120 Hz: every second frame
+      const rdt = Math.min(MAX_FRAME, Math.max(0, (now - this.lastNow) / 1000));
       this.lastNow = now;
-      if (!this.manual) this.frame(rdt, true);
+      const due = this.warming ? false : !this.covered() || now - drawn >= MENU_FRAME_MS;
+      if (due) drawn = now;
+      const split = rdt > MAX_DT && this.stepMs < STEP_BUDGET;       // slow picture, cheap world: two steps keep real time
+      if (split) this.frame(rdt / 2, false);
+      this.frame(split ? rdt / 2 : Math.min(MAX_DT, rdt), due);
     };
     this.raf = requestAnimationFrame(tick);
     await this.showBackdrop();
     this.runFlow(this.titleFlow());
   }
 
+  /** Whether a menu lies over the whole picture, so that a few pictures per second are enough. */
+  covered() {
+    return G.state === 'paused' || (!this.title && !this.loading && (G.state === 'menu' || G.state === 'chapterEnd'));
+  }
+
   bind() {
     const ev = G.events;
     this.offs.push(
+      ev.on('graphics:lost', () => this.onGraphicsLost()),
+      ev.on('graphics:restored', () => this.onGraphicsRestored()),
       ev.on('actor:died', (e) => this.onActorDied(e)),
       ev.on('player:xp', (e) => { if (this.run) this.run.xp += e?.amount ?? 0; }),
       ev.on('item:picked', (e) => {
@@ -103,13 +126,37 @@ class Game {
       const touch = e.pointerType === 'touch' || G.input?.isTouch || matchMedia('(pointer: coarse)').matches;
       if (touch) this.enterFullscreen();
     };
+    const onFullscreen = () => { if (document.fullscreenElement) this.hadFullscreen = true; };
+    document.addEventListener('fullscreenchange', onFullscreen);
     window.addEventListener('click', firstTap, true);
     this.offs.push(
       () => document.removeEventListener('visibilitychange', onVisibility),
       () => window.removeEventListener('blur', hidden),
       () => window.removeEventListener('pagehide', hidden),
       () => window.removeEventListener('click', firstTap, true),
+      () => document.removeEventListener('fullscreenchange', onFullscreen),
     );
+  }
+
+  /** The browser took the graphics away: freeze the world, say so, and offer a reload when they do not come back. */
+  onGraphicsLost() {
+    this.pause();
+    globalThis.__glutNote?.('Die Grafik wird wiederhergestellt …');
+    clearTimeout(this.graphicsT);
+    this.graphicsT = setTimeout(() => {
+      this.noteFound();
+      G.save?.flush?.();
+      globalThis.__glutNote?.('Die Grafik kommt nicht zurück. Dein Spielstand ist gesichert – bitte lade die Seite neu.', true);
+    }, GRAPHICS_WAIT * 1000);
+  }
+
+  /** Graphics are back: draw one frame behind the notice, then show the pause menu again. */
+  onGraphicsRestored() {
+    clearTimeout(this.graphicsT);
+    requestAnimationFrame(() => {
+      try { G.renderer.render(0); } catch (err) { this.report(err); }
+      globalThis.__glutNote?.(null);
+    });
   }
 
   /**
@@ -124,6 +171,18 @@ class Game {
         .then(() => screen.orientation?.lock?.('landscape'))
         .catch(noop);
     } catch { /* not allowed here */ }
+  }
+
+  /** Go back to fullscreen after it was left by a gesture or an app switch. Needs a tap, does nothing if it never worked. */
+  renewFullscreen() {
+    if (this.hadFullscreen) this.enterFullscreen();
+  }
+
+  /** Switch fullscreen by hand (settings). Leaving it that way is a decision: it is not asked for again. */
+  toggleFullscreen(on) {
+    if (on) { this.enterFullscreen(); return; }
+    this.hadFullscreen = false;
+    try { Promise.resolve(document.exitFullscreen?.()).catch(noop); } catch { /* not in fullscreen */ }
   }
 
   /** Run an async game flow; a failure is reported instead of leaving the game silently stuck. */
@@ -176,6 +235,7 @@ class Game {
       if (token !== this.token) return;
       const action = typeof res === 'string' ? res : res?.action;
       if (action === 'continue' || action === 'chapter') {
+        this.renewFullscreen();
         if (!G.profile?.classId) G.save?.adoptPending?.();
         if (G.profile?.classId) {
           if (action === 'chapter') await this.playChapter(res.index); else await this.continueGame();
@@ -210,7 +270,27 @@ class Game {
     const profile = G.profile;
     if (!profile?.classId) { this.runFlow(this.titleFlow()); return; }
     this.tidyProfile(profile);
+    if (!(await this.returnToCamp())) return;
     await this.loadChapter(this.storyIndex(profile.chapterIndex), { fromCheckpoint: true });
+  }
+
+  /** The night camp before chapter `next`. @returns {Promise<boolean>} false when the flow was replaced meanwhile */
+  async camp(next) {
+    const token = this.token;
+    G.nextChapter = next;
+    G.audio?.setMusic?.('camp', { fade: 2 });
+    G.audio?.setAmbience?.('fire');
+    await G.ui.showCamp(next);
+    if (token !== this.token) return false;
+    G.profile.atCamp = false;
+    G.save.saveProfile();
+    return true;
+  }
+
+  /** The page was closed at the camp (or the summary before it): open it once more. Resolves like camp(). */
+  async returnToCamp() {
+    const { atCamp, parked, chapterIndex } = G.profile, next = getChapter(chapterIndex);
+    return !atCamp || parked || !next ? true : this.camp(next);
   }
 
   /**
@@ -223,18 +303,29 @@ class Game {
     this.tidyProfile(profile);
     if (parked?.chapterIndex === index) { await this.resumeJourney(); return; }
     if (!parked && index === profile.chapterIndex && !profile.flags.finished) { await this.continueGame(); return; }
-    if (!parked && !profile.flags.finished) profile.parked = { chapterIndex: profile.chapterIndex, checkpoint: profile.checkpoint };
+    if (!parked && !profile.flags.finished) {
+      profile.parked = { chapterIndex: profile.chapterIndex, checkpoint: profile.checkpoint, flags: { ...profile.flags } };
+    }
     profile.checkpoint = null;
     await this.loadChapter(this.storyIndex(index));
   }
 
   /** Return from a repeated chapter to the place reached in the story. */
   async resumeJourney() {
-    const profile = G.profile, { chapterIndex, checkpoint } = profile.parked;
+    const profile = G.profile, { chapterIndex, checkpoint, flags } = profile.parked;
+    if (flags) this.setFlags(flags);                       // what was decided in an unfinished repetition does not count
     profile.parked = null;
     profile.checkpoint = checkpoint;
     profile.chapterIndex = chapterIndex;
+    if (!(await this.returnToCamp())) return;
     await this.loadChapter(this.storyIndex(chapterIndex), { fromCheckpoint: true });
+  }
+
+  /** Replace the story flags in place (G.flags is the same object). */
+  setFlags(flags) {
+    const own = G.profile.flags, next = { ...flags };
+    for (const key of Object.keys(own)) delete own[key];
+    Object.assign(own, next);
   }
 
   /** `index` as an existing chapter (the last one for saves from a longer story). */
@@ -266,6 +357,7 @@ class Game {
   /** Leave the running chapter and return to the title screen. */
   async toTitle() {
     const token = ++this.token;
+    this.noteFound();                                      // opened chests stay open when the journey is continued
     this.failing = null; this.ending = false;
     if (G.profile?.classId) G.save.saveProfile();
     this.setState('menu');
@@ -300,6 +392,7 @@ class Game {
   resume() {
     if (G.state !== 'paused') return;
     G.ui.hidePause?.();
+    this.renewFullscreen();
     this.setState(this.resumeTo);
     this.lastNow = performance.now();
   }
@@ -311,12 +404,14 @@ class Game {
    * @param {number} rdt @param {boolean} [render=true] draw the frame (headless stepping passes false)
    */
   frame(rdt, render = true) {
+    const from = performance.now();
     try {
       this.advance(rdt);
     } catch (err) {
       this.report(err);
       G.input?.endFrame?.();
     }
+    this.stepMs += (performance.now() - from - this.stepMs) * 0.1;
     if (render) G.renderer.render(rdt);
   }
 
@@ -356,6 +451,8 @@ class Game {
     G.fx.update(ambient);
     G.sky.update(ambient, focus);
     G.weather.update(ambient, focus);
+    G.script.talk?.sheathe();
+    if (G.state === 'dialogue') G.script.talk?.update(rdt);
     if (this.title) this.updateTitleCamera(rdt);
     else if (G.player) G.cam.update(rdt);
     this.updateShadows(rdt);
@@ -439,6 +536,7 @@ class Game {
     const t = this.title, o = TITLE_ORBIT, cam = G.camera;
     if (!t || !cam) return;
     t.angle += o.speed * rdt;
+    t.milo.group.rotation.y = t.angle - 0.35;          // he keeps his face to the camera
     t.milo.anim?.update?.(rdt);
     const x = t.x + Math.sin(t.angle) * o.radius, z = t.z + Math.cos(t.angle) * o.radius;
     const ground = t.level.heightAt(x, z);
@@ -493,8 +591,7 @@ class Game {
     if (this.chapterIndex !== null) profile.chapterIndex = this.chapterIndex;
     const resume = fromCheckpoint && profile.checkpoint ? profile.checkpoint : null;
     if (resume) {
-      for (const key of Object.keys(profile.flags)) delete profile.flags[key];
-      Object.assign(profile.flags, resume.flags);
+      this.setFlags(resume.flags);
       profile.potions = Math.max(profile.potions ?? 0, resume.potions ?? 0);
     } else {
       profile.checkpoint = { id: null, beat: 0, flags: { ...profile.flags }, potions: profile.potions ?? 0, found: [], granted: [] };
@@ -522,8 +619,20 @@ class Game {
     }
     G.save.saveProfile();
     this.saveT = 0;
+    G.cam.update(0);
+    this.warming = true;
+    try {
+      const warm = await warmUp(chapter, { step: async (share) => {
+        G.ui.showLoading('Gestalten erwachen …', 0.9 + share * 0.1);
+        await breathe();
+        return token === this.token;
+      } });
+      if (token !== this.token) { warm.dispose(); return; }
+      this.warm = warm;
+    } catch (err) { this.report(err); } finally { if (token === this.token) this.warming = false; }
+    if (token !== this.token) return;
     G.ui.showLoading(label, 1);
-    if (!this.manual) { G.cam.update(0); G.renderer.render(0); }      // compile shaders behind the loading screen
+    if (!this.manual) G.renderer.render(0);
     await nextFrame();
     if (token !== this.token) return;
     G.ui.hideLoading();
@@ -569,6 +678,8 @@ class Game {
       t.milo.group.parent?.remove(t.milo.group);
       t.milo.dispose?.();
     }
+    this.warm?.dispose();
+    this.warm = null; this.warming = false;
     G.level?.dispose();
     G.level = null; G.chapter = null;
     G.timeScale = 1;
@@ -672,18 +783,20 @@ class Game {
   }
 
   /**
-   * Hand out a reward without announcing it (the caller shows the toast).
+   * Hand out a reward without announcing it (the caller shows the toast, see rewardLines in combat/items.js).
    * @param {{xp?:number, gold?:number, potions?:number, item?:string|null}} reward
-   * @returns {{item:object|null, itemName:string|null}}
+   * @returns {{item:object|null, itemName:string|null, potions:number, duplicateGold:number}} what was really given: potions
+   *   that fitted into the bag, and the gold paid for an item the hero already owned (0 = the item is new)
    */
   grant(reward = {}) {
     const profile = G.profile;
-    if (!profile) return { item: null, itemName: null };
+    if (!profile) return { item: null, itemName: null, potions: 0, duplicateGold: 0 };
     if (reward.xp > 0) G.progression.addXp(reward.xp);
     if (reward.gold > 0) G.progression.addGold(reward.gold, false);
-    if (reward.potions > 0) profile.potions = Math.min(MAX_POTIONS, (profile.potions ?? 0) + reward.potions);
-    const item = reward.item ? grantItem(reward.item, { silent: true }) : null;
-    return { item, itemName: item?.name ?? null };
+    const had = profile.potions ?? 0;
+    if (reward.potions > 0) profile.potions = Math.max(had, Math.min(MAX_POTIONS, had + reward.potions));
+    const given = reward.item ? giveItem(reward.item, { silent: true }) : null;
+    return { item: given?.item ?? null, itemName: given?.item.name ?? null, potions: (profile.potions ?? 0) - had, duplicateGold: given?.duplicateGold ?? 0 };
   }
 
   /**
@@ -725,11 +838,12 @@ class Game {
 
   /**
    * Remember the chests and lore stones already used in this chapter in the checkpoint, so a retry or a later
-   * visit does not hand out their contents twice.
+   * visit does not hand out their contents twice. Once a chapter is over, the checkpoint already belongs to another one.
    */
   noteFound() {
     const cp = G.profile?.checkpoint;
-    if (!cp || !G.level || !G.chapter) return;
+    if (!cp || !G.level || !G.chapter || this.ending) return;
+    if (this.chapterIndex !== null && G.profile.chapterIndex !== this.chapterIndex) return;
     const found = cp.found ??= [];
     for (const obj of Object.values(G.level.objects)) {
       const key = SECRET_TYPES[obj.type];
@@ -752,7 +866,7 @@ class Game {
 
   onActorDied(e) {
     const actor = e?.actor;
-    if (!actor || actor.faction !== 'enemy' || !this.run) return;
+    if (!actor || actor.faction !== 'enemy' || actor.dissolved || !this.run) return;
     this.run.kills++;
     if (G.profile?.stats) G.profile.stats.kills++;
   }
@@ -820,21 +934,21 @@ class Game {
     const own = [`_cp:${G.chapter.id}`, `_c:${G.chapter.id}:`, `_t:${G.chapter.id}:`];     // the script's bookkeeping for this chapter
     for (const key of Object.keys(profile.flags)) if (own.some((prefix) => key.startsWith(prefix))) delete profile.flags[key];
     if (index !== null && !repeated) profile.completed.push(index);
-    if (parked) Object.assign(profile, { chapterIndex: nextIndex, checkpoint: parked.checkpoint, parked: null });
-    else if (next) profile.chapterIndex = nextIndex;
+    if (parked) {
+      // Decisions made differently this time count from here on, also where the story waits at a checkpoint.
+      const before = parked.flags, cp = parked.checkpoint;
+      if (before && cp) for (const [key, value] of Object.entries(profile.flags)) if (key[0] !== '_' && before[key] !== value) cp.flags[key] = value;
+      Object.assign(profile, { chapterIndex: nextIndex, checkpoint: cp, parked: null });
+    } else if (next) profile.chapterIndex = nextIndex;
     else if (index !== null) profile.flags.finished = true;
+    profile.atCamp = !!next;
     this.run = null;
     G.save.saveProfile();
     G.events.emit('chapter:complete', { stats });
     await G.ui.showChapterComplete(stats);
     if (token !== this.token) return;
     if (next) {
-      G.nextChapter = next;
-      G.audio?.setMusic?.('camp', { fade: 2 });
-      G.audio?.setAmbience?.('fire');
-      await G.ui.showCamp(next);
-      if (token !== this.token) return;
-      G.save.saveProfile();
+      if (!(await this.camp(next))) return;
       await this.loadChapter(nextIndex, { fromCheckpoint: !!parked });
       return;
     }

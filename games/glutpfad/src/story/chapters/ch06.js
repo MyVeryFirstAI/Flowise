@@ -90,7 +90,7 @@ export default {
     { type: 'pillar', at: [286, 695], scale: 5.2, variant: 0 }, { type: 'ruin_wall', at: [252, 690], rot: 0, scale: 8.5 }, { type: 'ruin_wall', at: [276, 691], rot: 3.14, scale: 8.5 },
     { type: 'ruin_wall', at: [264, 688], rot: 0, scale: 8.5, variant: 1 },
   ],
-  npcs: [{ id: 'gundel', model: 'villager_elder', name: 'Gundel', at: [108, 324], yaw: 0.9 }],
+  npcs: [{ id: 'gundel', model: 'villager_eldress', name: 'Gundel', at: [108, 324], yaw: 0.9, look: { colors: { torso: 0x5a6a4c, sleeve: 0xb8a888, cloak: 0xa8803c } } }],
   triggers: [
     { id: 'adlerstein', at: [66, 111], r: 8, run: [
       { do: 'say', mode: 'bark', lines: [
@@ -169,7 +169,7 @@ export default {
     { do: 'goto', to: 'rinne', r: 6, text: 'Geh durch das Windtor' },
     { do: 'sfx', name: 'boss_roar' },
     { do: 'cutscene', shots: [
-      { from: [246, 3, 377], lookAt: [240, 6, 262], to: [250, 4, 376], lookAtTo: [238, 20, 330], dur: 4.5, say: [{ who: 'milo', text: 'Das kam vom Gipfel. Und der Schnee … der Schnee kommt mit!' }] },
+      { from: [248, 2.2, 373], lookAt: [238, 14, 334], to: [252, 2.6, 372.4], lookAtTo: [240, 9, 344], dur: 4.5, say: [{ who: 'milo', text: 'Das kam vom Gipfel. Und der Schnee … der Schnee kommt mit!' }] },
     ] },
     { do: 'sfx', name: 'avalanche' },
     { do: 'env', set: { fogDensity: 0.0125, weather: 'blizzard', weatherIntensity: 0.6 }, dur: 2 },
@@ -180,15 +180,19 @@ export default {
     { do: 'env', set: { fogDensity: 0.013, fogColor: 0x5a5a7c, skyHorizon: 0x8478a4, skyTop: 0x2c2848, ambientSky: 0x9890c0, lightning: 0, wind: 0.1, weather: 'mist', weatherIntensity: 0.4 }, dur: 3 },
     { do: 'music', track: 'sorrow' },
     { do: 'checkpoint', id: 'cp2' },
-    { do: 'wait', t: 1 },
+    { do: 'npc', id: 'imEis', model: 'vhar', name: 'Vhar', at: [324.6, 326.4], yaw: -2, spirit: 0.68 },
+    { do: 'teleport', to: [316.4, 321], face: [324.6, 326.4], fade: false },
+    { do: 'milo', mode: 'stay', at: [318.4, 322.8], light: 0.7 },
     { do: 'cutscene', shots: [
-      { from: [310, 2.6, 317], lookAt: [328, 3, 327], to: [316, 2.4, 321], dur: 5, say: [{ who: 'vhar', text: 'Kalte Hände, kleiner Hüter. Ich weiß noch, wie sich das anfühlte.' }] },
+      { from: [313.6, 2.2, 320.6], lookAt: [324.6, 2.1, 326.4], to: [315.4, 1.9, 322.4], dur: 5.4, say: [{ who: 'vhar', text: 'Kalte Hände, kleiner Hüter. Ich weiß noch, wie sich das anfühlte.' }] },
+      { from: [320.9, 1.3, 323.6], lookAt: [317.9, 0.95, 322.2], to: [320.6, 1.25, 323.5], dur: 6.4, say: [{ who: 'milo', text: 'Da ist jemand im Eis. Seine Laterne ist aus. Und die Stimme … das ist die aus dem Teich.' }] },
+      { from: [320.4, 1.8, 323.2], lookAt: [324.6, 1.9, 326.4], to: [321.4, 1.8, 323.9], dur: 7.4, say: [{ who: 'vhar', text: 'Jeden Abend fütterst du etwas, das nie satt wird. Und wer füttert dich? Setz dich. Nur eine Weile.' }] },
     ] },
-    { do: 'say', lines: [
-      { who: 'milo', text: 'Da ist jemand im Eis. Seine Laterne ist aus. Und die Stimme … das ist die aus dem Teich.' },
-      { who: 'vhar', text: 'Jeden Abend fütterst du etwas, das nie satt wird. Und wer füttert dich? Setz dich. Nur eine Weile.' },
-      { who: 'hero', text: { elf: 'Milo. Sieh mich an, nicht das Eis.', dwarf: 'He, Vhar! Der Kleine hat schon gegessen!', human: 'Milo, hierher. Auf Angebote ohne Preis antwortet man nicht.' } },
-      { who: 'milo', text: 'Ich habe nichts gesagt. Aber … er klang so nett. Das ist das Schlimme daran.' },
+    { do: 'npc', id: 'imEis', remove: true, fade: 1.4 },
+    { do: 'cutscene', shots: [
+      { from: [320, 1.5, 322], lookAt: [316.8, 1.2, 321.4], dur: 4.6, say: [{ who: 'hero', text: { elf: 'Milo. Sieh mich an, nicht das Eis.', dwarf: 'He, Vhar! Der Kleine hat schon gegessen!', human: 'Milo, hierher. Auf Angebote ohne Preis antwortet man nicht.' } }] },
+      { from: [315.4, 1.9, 322.4], lookAt: [324.6, 1.8, 326.4], to: [314.8, 2, 321.8], dur: 2 },
+      { from: [320.4, 1.15, 323.6], lookAt: [318, 0.95, 322.4], dur: 5.4, say: [{ who: 'milo', text: 'Ich habe nichts gesagt. Aber … er klang so nett. Das ist das Schlimme daran.' }] },
     ] },
     { do: 'milo', mode: 'follow', light: 1.1 },
     { do: 'fight', text: 'Besiege, was aus dem Eis kommt', groups: [{ type: 'eisbrut', count: 3, at: [322, 326], spread: 6 }, { type: 'fahlwolf', count: 2, at: [308, 334], spread: 6 }] },

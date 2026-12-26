@@ -2,7 +2,8 @@
 // post-processing chain. createRenderer() → G.renderer.
 import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
-import { clamp } from '../core/util.js';
+import { isTouchFirst } from '../core/stage.js';
+import { createAdaptive } from './adaptive.js';
 import { createPostFx } from './postfx.js';
 import { EnvBlend, FOG_GLOW, relayEnv, syncFog } from './sky.js';
 import { createContactShadows } from './contact.js';
@@ -22,15 +23,12 @@ export const QUALITY_TIERS = {
   high: { name: 'high', pixelRatio: 2.0, shadowMap: 2048, shadowEvery: 1, bloom: true, bloomDiv: 2, samples: 4, sharpen: true,
     grassDensity: 1, pointLights: 2, particles: 1, actorShadows: 24 },
 };
-const TIER_ORDER = ['low', 'medium', 'high'];
-
-// Adaptive resolution (quality 'auto'): windows of frames are judged against these frame times.
-const WINDOW_FRAMES = 45;
-const SLOW_MS = 21;            // slower than ~48 fps → reduce load
-const FAST_MS = 17.6;          // at display rate → may raise again
-const SCALE_MIN = 0.6, SCALE_DOWN = 0.12, SCALE_UP = 0.07;
-const UP_WAIT_START = 6, UP_WAIT_MAX = 48;     // fast windows required before raising (doubles after each drop)
-const SETTLE_FRAMES = 30;      // frames ignored after any change (shader compiles, reallocations)
+/** Largest drawing buffer in pixels. Tablets with very fine screens would otherwise need several hundred MB for the targets. */
+const MAX_PIXELS = { touch: 2.5e6, desktop: 4.2e6 };
+/** Longest wait for shaders to link while loading (ms); what is missing then links when it is drawn. */
+const LINK_WAIT = 12000;
+/** Pictures behind menus come slower on purpose and say nothing about the device. */
+const UNTIMED_STATES = { paused: true, menu: true, chapterEnd: true };
 
 /**
  * three.js lets point lights rise without bound close to their source: whoever carries or stands beside a lantern burns
@@ -79,11 +77,18 @@ export function createRenderer() {
   const contact = createContactShadows(), litter = createGroundLitter(), halo = createLanternHalo();
   let canvas = null, postfx = null, cssSized = false, lost = false, needsResize = true;
   let time = 0, frame = 0, lastNow = 0;
-  const listeners = [];
-
-  // adaptive state
-  const adapt = { sum: 0, count: 0, outliers: 0, avg: 16.7, settle: SETTLE_FRAMES, slow: 0, fast: 0, upWait: UP_WAIT_START,
-    blocked: new Set(), preDropMean: 0, futile: 0, capped: false };
+  const listeners = [], touch = isTouchFirst();
+  const adapt = createAdaptive({
+    apply(tier, scale) {
+      if (scale !== R.scale) { R.scale = scale; needsResize = true; }
+      if (tier !== R.quality) applyTier(tier);
+    },
+    onSettled(tier) {                    // the next visit starts where this one ended up
+      if (!G.settings || G.settings.autoTier === tier) return;
+      G.settings.autoTier = tier;
+      G.save?.saveSettings?.();
+    },
+  });
 
   function listen(target, type, fn, opts) {
     if (!target?.addEventListener) return;
@@ -101,7 +106,7 @@ export function createRenderer() {
     R.three.setClearColor(s.fogColor, 1);
   }
 
-  function applyTier(name, { silent = false } = {}) {
+  function applyTier(name) {
     const changed = name !== R.quality;
     R.quality = name;
     R.tier = QUALITY_TIERS[name];
@@ -111,67 +116,14 @@ export function createRenderer() {
       R.three.shadowMap.needsUpdate = true;
       needsResize = true;
     }
-    adapt.settle = SETTLE_FRAMES;
-    if (changed && !silent) G.events?.emit('quality:changed', { tier: name });
-  }
-
-  function resetWindow() { adapt.sum = 0; adapt.count = 0; adapt.outliers = 0; }
-
-  function setScale(scale) {
-    scale = clamp(Math.round(scale * 100) / 100, SCALE_MIN, 1);
-    if (scale === R.scale) return;
-    R.scale = scale;
-    needsResize = true;
-    adapt.settle = SETTLE_FRAMES;
-  }
-
-  /** Judge one window of frame times and step resolution scale / tier with hysteresis. */
-  function judgeWindow(mean) {
-    const tierIndex = TIER_ORDER.indexOf(R.quality);
-    if (adapt.preDropMean > 0) {            // did the last drop help? If not, the frame rate is capped elsewhere.
-      adapt.futile = mean > adapt.preDropMean * 0.94 ? adapt.futile + 1 : 0;
-      adapt.preDropMean = 0;
-      if (adapt.futile >= 2) { adapt.capped = true; adapt.futile = 0; setScale(R.scale + SCALE_DOWN * 2); return; }
-    }
-    if (mean < SLOW_MS - 1) adapt.capped = false;
-    if (mean > SLOW_MS && !adapt.capped) {
-      adapt.fast = 0;
-      if (++adapt.slow < 2) return;
-      adapt.slow = 0;
-      adapt.upWait = Math.min(UP_WAIT_MAX, adapt.upWait * 2);
-      adapt.preDropMean = mean;
-      if (R.scale > SCALE_MIN + 0.001) setScale(R.scale - SCALE_DOWN);
-      else if (tierIndex > 0) {
-        adapt.blocked.add(R.quality);
-        applyTier(TIER_ORDER[tierIndex - 1]);
-        setScale(0.85);
-      } else adapt.preDropMean = 0;
-    } else if (mean < FAST_MS) {
-      adapt.slow = 0;
-      if (++adapt.fast < adapt.upWait) return;
-      adapt.fast = 0;
-      if (R.scale < 1) setScale(R.scale + SCALE_UP);
-      else {
-        const next = TIER_ORDER[tierIndex + 1];
-        if (next && !adapt.blocked.has(next) && tierIndex + 1 <= TIER_ORDER.indexOf(R.autoCeiling)) applyTier(next);
-      }
-    } else {
-      adapt.slow = 0; adapt.fast = 0;
-    }
+    if (changed) G.events?.emit('quality:changed', { tier: name });
   }
 
   function measure(now) {
     const ms = now - lastNow;
     lastNow = now;
     if (R.mode !== 'auto' || frame < 2) return;
-    if (adapt.settle > 0) { adapt.settle--; resetWindow(); return; }
-    if (ms > 400 || ms > adapt.avg * 3.2) { adapt.outliers++; }     // hitches, tab switches, loading stalls
-    else { adapt.sum += ms; adapt.count++; adapt.avg += (ms - adapt.avg) * 0.08; }
-    if (adapt.count + adapt.outliers < WINDOW_FRAMES) return;
-    const valid = adapt.outliers <= WINDOW_FRAMES * 0.2;
-    const mean = adapt.sum / Math.max(1, adapt.count);
-    resetWindow();
-    if (valid) judgeWindow(mean);
+    if (UNTIMED_STATES[G.state]) adapt.skip(); else adapt.frame(ms);
   }
 
   const R = {
@@ -183,8 +135,8 @@ export function createRenderer() {
     mode: 'auto',
     /** Active entry of QUALITY_TIERS. */
     tier: QUALITY_TIERS.medium,
-    /** Highest tier 'auto' may climb to. */
-    autoCeiling: 'high',
+    /** Highest tier 'auto' may climb to: 'high' needs too much memory for the web view of a phone or tablet. */
+    autoCeiling: touch ? 'medium' : 'high',
     /** Adaptive resolution scale (0.6..1) applied on top of the tier's pixel-ratio cap. */
     scale: 1,
     /** Draw calls / triangles of the last frame (all passes) and the smoothed frame time in ms. */
@@ -213,6 +165,7 @@ export function createRenderer() {
       three.shadowMap.enabled = true;
       three.shadowMap.type = THREE.PCFShadowMap;
       three.info.autoReset = false;
+      three.debug.checkShaderErrors = false;           // asking for errors makes the browser wait for each shader (debug.js turns it on)
       postfx = R.postfx = createPostFx(three);
 
       // Is the canvas size driven by CSS? (then we never touch its style)
@@ -225,9 +178,10 @@ export function createRenderer() {
       listen(window, 'resize', flag);
       listen(window, 'orientationchange', flag);
       listen(window.visualViewport, 'resize', flag);
-      listen(canvas, 'webglcontextlost', () => { lost = true; });
+      listen(canvas, 'webglcontextlost', () => { lost = true; G.events?.emit('graphics:lost', {}); });
       listen(canvas, 'webglcontextrestored', () => {
-        lost = false; three.shadowMap.needsUpdate = true; needsResize = true; adapt.settle = SETTLE_FRAMES * 2;
+        lost = false; three.shadowMap.needsUpdate = true; needsResize = true; adapt.skip();
+        G.events?.emit('graphics:restored', {});
       });
       if (typeof ResizeObserver !== 'undefined' && cssSized) {
         const ro = new ResizeObserver(flag);
@@ -251,10 +205,8 @@ export function createRenderer() {
     setQuality(q) {
       const auto = !QUALITY_TIERS[q];
       R.mode = auto ? 'auto' : q;
-      adapt.blocked.clear(); adapt.slow = 0; adapt.fast = 0; adapt.upWait = UP_WAIT_START; adapt.capped = false; adapt.preDropMean = 0;
-      resetWindow();
       if (R.scale !== 1) { R.scale = 1; needsResize = true; }
-      applyTier(auto ? guessTier() : q);
+      if (auto) { adapt.start(G.settings?.autoTier ?? guessTier(), R.autoCeiling); applyTier(adapt.tier); } else applyTier(q);
     },
 
     /**
@@ -276,7 +228,8 @@ export function createRenderer() {
       if (cssSized) { w = canvas.clientWidth; h = canvas.clientHeight; }
       else { w = window.innerWidth; h = window.innerHeight; }
       w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
-      const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, R.tier.pixelRatio) * R.scale);
+      const most = Math.sqrt((touch ? MAX_PIXELS.touch : MAX_PIXELS.desktop) / (w * h));
+      const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, R.tier.pixelRatio, most) * R.scale);
       R.three.setPixelRatio(pr);
       R.three.setSize(w, h, !cssSized);
       const bw = canvas.width, bh = canvas.height;
@@ -309,6 +262,51 @@ export function createRenderer() {
       R.stats.calls = three.info.render.calls;
       R.stats.triangles = three.info.render.triangles;
       R.stats.frameMs = adapt.avg;
+    },
+
+    /**
+     * Link every shader in the scene, shown or not, and draw each kind of mesh once (behind the loading screen), so that
+     * nothing has to be built when it first appears. Call it when the scene is complete.
+     */
+    async warmUp() {
+      const three = R.three;
+      if (!three || lost) return;
+      if (needsResize) R.resize();
+      await Promise.race([postfx.compile(G.scene, G.camera), new Promise((resolve) => { setTimeout(resolve, LINK_WAIT); })]);
+      if (!R.three || lost) return;
+      const undo = [], seen = new Set();
+      const put = (o, key, value) => { if (o[key] !== value) { undo.push([o, key, o[key]]); o[key] = value; } };
+      const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+      const off = [], meshes = [];
+      G.scene.traverse((o) => {
+        if (o.isLight) { if (!shown(o)) off.push(o); return; }
+        if (!o.isMesh && !o.isPoints && !o.isSprite) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const key = `${mats.map((m) => `${m.customProgramCacheKey()}${m.id}`).join()}|${o.isInstancedMesh ? 'i' : ''}${o.instanceColor ? 'c' : ''}${o.isSkinnedMesh ? o.uuid : ''}${o.castShadow ? 's' : ''}${o.receiveShadow ? 'r' : ''}${o.isSkinnedMesh ? '' : Object.keys(o.geometry.attributes).join()}`;
+        if (!seen.has(key)) { seen.add(key); meshes.push(o); }
+      });
+      for (const light of off) put(light, 'visible', false);        // their number is part of every shader
+      for (const mesh of meshes) {
+        put(mesh, 'frustumCulled', false);
+        if (mesh.isInstancedMesh && !mesh.count) put(mesh, 'count', 1);
+        for (let p = mesh; p; p = p.parent) put(p, 'visible', true);
+      }
+      // All shadows are drawn with one material, and three.js picks its shader by what was drawn before: two-sided things go last.
+      const thin = [];
+      G.scene.traverse((o) => { if (o.castShadow && o.material?.side === THREE.DoubleSide) thin.push(o); });
+      const thick = meshes.filter((o) => o.castShadow && !thin.includes(o));
+      try {
+        for (const [on, out] of [[thick, thin], [thin, thick]]) {
+          for (const o of out) put(o, 'castShadow', false);
+          for (const o of on) put(o, 'castShadow', true);
+          three.shadowMap.needsUpdate = true;
+          postfx.render(G.scene, G.camera, time);
+        }
+      } finally {
+        for (let i = undo.length - 1; i >= 0; i--) undo[i][0][undo[i][1]] = undo[i][2];
+        three.shadowMap.needsUpdate = true;
+        adapt.skip();
+      }
     },
 
     dispose() {

@@ -1,4 +1,4 @@
-// Flow and world-state beats: title, give, npc, npcMove, object, env, weather, music, sfx, milo, teleport,
+// Flow and world-state beats: title, give, npc, thing, npcMove, object, env, weather, music, sfx, milo, teleport,
 // fade, wait, flag, if, checkpoint, end, hint, ember.
 import { G } from '../../core/ctx.js';
 import { clamp, yawOf } from '../../core/util.js';
@@ -47,6 +47,11 @@ export const flowBeats = {
   npc: {
     enter(b, R) { R.applyNpc(b.def, b.path, false); b.done = true; },
     replay(def, R, path) { R.applyNpc(def, path, true); },
+  },
+
+  thing: {
+    enter(b, R) { R.applyThing(b.def, b.path); b.done = true; },
+    replay(def, R, path) { R.applyThing(def, path); },
   },
 
   npcMove: {

@@ -1,4 +1,4 @@
-// Outfit pieces of the party: Sylwen's leaf-scale cape, Dagna's forge apron, Kael's officer's coat and Milo's oil
+// Outfit pieces of the party: Sylwen's leaf-scale cape, Hilka's forge apron, Kael's officer's coat and Milo's oil
 // bandolier. Importing this module registers them; characters.js holds the specs that use them.
 import { registerOutfit, shade, mixColor, onTorso, runeDiamond } from '../rig.js';
 import { TAU, clamp01, lerp, makeRng } from '../../core/util.js';

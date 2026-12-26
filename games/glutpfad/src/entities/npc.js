@@ -38,7 +38,8 @@ export class Npc extends Actor {
    * @param {string} npcId id used by the story (speaker id, npc beats)
    * @param {number} x @param {number} z
    * @param {{name?:string, model?:string, yaw?:number, wander?:boolean|number, ally?:boolean|'soldier'|'archer', faction?:string,
-   *   level?:number, prompt?:string, onInteract?:Function, visual?:object}} [o]
+   *   level?:number, prompt?:string, onInteract?:Function, visual?:object, look?:object}} [o] look: options of
+   *   buildCharacter (scale, colors, outfit, weapons, …)
    */
   constructor(npcId, x, z, o = {}) {
     const model = o.model ?? 'villager_m';
@@ -49,7 +50,7 @@ export class Npc extends Actor {
     const grow = (k) => Math.pow(k, level - 1);
     super({
       id: `npc_${npcId}`, typeId: model, name: o.name ?? '', faction: role ? 'hero' : 'neutral', x, z, yaw: o.yaw, level,
-      model: o.visual ? undefined : model, visual: o.visual,
+      model: o.visual ? undefined : model, visual: o.visual, visualOpts: o.look,
       hp: spec ? Math.round(spec.hp * grow(LEVEL_SCALE.hp)) : 50,
       stats: spec ? { atk: spec.atk * grow(LEVEL_SCALE.atk), def: spec.def * grow(LEVEL_SCALE.def), speed: spec.speed, poise: 30 }
         : { atk: 0, def: 0, speed: 3, poise: 30 },
@@ -77,11 +78,30 @@ export class Npc extends Actor {
     this.target = null;
     this.wx = 0; this.wz = 0; this.mvx = 0; this.mvz = 0;
     this._clip = null; this._looking = false;
+    /** Clip he rests in instead of standing ('sit', 'kneel', …), and his see-through and vanishing state (see dress). */
+    this.pose = null; this.spirit = 1; this._gone = 0; this._goneDur = 0;
     this._senseT = Math.random() * 0.4; this._restT = 1; this._swing = null; this._swingT = 0; this._swingN = 0;
     this._wanderT = 3 + ((wanderSeed++ * 1.7) % 5); this._wanderTo = null;
     if (role) this.deathless = true;         // allies are never a fail condition
     else this.invulnerable = true;
   }
+
+  // ───────────────────────────── appearance ─────────────────────────────
+
+  /**
+   * Take over the looks of an npc beat; fields that are missing stay as they are.
+   * @param {{pose?:string|null, spirit?:number, glow?:number, aura?:number|null}} def pose: resting clip ·
+   *   spirit: 0..1 how solid he is · glow: strength of his lights · aura: colour of light around him
+   */
+  dress(def) {
+    if (def.pose !== undefined && def.pose !== this.pose) { this.pose = def.pose; this._clip = null; }
+    if (def.spirit !== undefined) { this.spirit = clamp01(def.spirit); this.rig?.setOpacity?.(this.spirit); }
+    if (def.glow !== undefined) this.visual?.setGlow?.(def.glow);
+    if (def.aura !== undefined) this.rig?.setAura?.(def.aura);
+  }
+
+  /** Fade away within `dur` seconds and leave the scene. */
+  vanish(dur) { this._gone = this._goneDur = Math.max(0.1, dur); }
 
   // ───────────────────────────── orders ─────────────────────────────
 
@@ -151,6 +171,11 @@ export class Npc extends Actor {
 
   update(dt) {
     if (!this.alive) { super.update(dt); return; }
+    if (this._gone > 0) {
+      this._gone -= dt;
+      this.rig?.setOpacity?.(this.spirit * clamp01(this._gone / this._goneDur));
+      if (this._gone <= 0) { G.game?.removeActor?.(this); return; }
+    }
     if (this.downed) this._updateDowned(dt);
     else {
       this.wx = 0; this.wz = 0;
@@ -200,7 +225,7 @@ export class Npc extends Actor {
     const near = hero?.alive && this.distanceTo(hero) < LOOK_RADIUS;
     if (near) {
       this._look(hero);
-      if (this.distanceTo(hero) < 3.2) this.faceTowards(hero.pos.x, hero.pos.z, dt, 3);
+      if (this.distanceTo(hero) < 3.2 && !this.pose) this.faceTowards(hero.pos.x, hero.pos.z, dt, 3);
       this._wanderTo = null;
       return;
     }
@@ -360,7 +385,7 @@ export class Npc extends Actor {
     const speed = Math.hypot(this.mvx, this.mvz);
     const s01 = clamp01(speed / 4.4);
     anim.setMoveBlend?.(s01, speed);
-    const clip = s01 > 0.6 ? 'run' : s01 > 0.05 ? 'walk' : 'idle';
+    const clip = s01 > 0.6 ? 'run' : s01 > 0.05 ? 'walk' : this.pose ?? 'idle';
     if (clip !== this._clip) { this._clip = clip; anim.play(clip, { fade: 0.2, loop: true }); }
   }
 
@@ -378,7 +403,7 @@ export class Npc extends Actor {
  * @param {string} npcId story id
  * @param {number} x @param {number} z
  * @param {{name?:string, model?:string, yaw?:number, wander?:boolean|number, ally?:boolean|'soldier'|'archer', faction?:string,
- *   level?:number, prompt?:string, onInteract?:Function}} [opts]
+ *   level?:number, prompt?:string, onInteract?:Function, look?:object}} [opts]
  * @returns {Npc}
  */
 export function createNpc(npcId, x, z, opts) {

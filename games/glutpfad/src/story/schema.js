@@ -2,7 +2,7 @@
 // Chapters, the validator and all engine modules agree on these names.
 
 export const CLASS_IDS = ['elf', 'dwarf', 'human'];
-export const HERO_NAMES = { elf: 'Sylwen', dwarf: 'Dagna', human: 'Kael' };
+export const HERO_NAMES = { elf: 'Sylwen', dwarf: 'Hilka', human: 'Kael' };
 export const DIFFICULTIES = ['story', 'normal', 'hard'];
 
 export const ACTIONS = ['attack', 'dodge', 'block', 'ability1', 'ability2', 'ability3', 'ember', 'potion',
@@ -17,7 +17,7 @@ export const WEATHER = ['none', 'ash', 'rain', 'snow', 'blizzard', 'fireflies', 
 export const SURFACES = ['grass', 'stone', 'snow', 'water', 'mud', 'wood'];
 
 export const BEAT_TYPES = ['title', 'say', 'cutscene', 'goto', 'fight', 'defend', 'survive', 'collect', 'interact', 'puzzle',
-  'escort', 'flee', 'boss', 'choice', 'give', 'npc', 'npcMove', 'object', 'env', 'weather', 'music', 'sfx', 'milo',
+  'escort', 'flee', 'boss', 'choice', 'give', 'npc', 'thing', 'npcMove', 'object', 'env', 'weather', 'music', 'sfx', 'milo',
   'teleport', 'fade', 'wait', 'flag', 'if', 'checkpoint', 'end', 'hint', 'ember'];
 /** What a control hint can point at: every input action plus walking and turning the camera. */
 export const HINT_ACTIONS = [...ACTIONS, 'move', 'look'];
@@ -66,7 +66,7 @@ export const BOSS_IDS = [
   'haeuptling',     // ch1  Knochenknacker, Häuptling der Fahlwichte (mini boss)
   'grauzahn',       // ch2  Grauzahn, der Rudelvater (alpha wolf)
   'moormutter',     // ch3  Die Moormutter
-  'varga',          // ch4  Hauptmann Varga Rotdorn
+  'varga',          // ch4  Hauptfrau Varga Rotdorn
   'schlackenwaechter', // ch5 Der Schlackenwächter (forge golem)
   'kreischwind',    // ch6  Kreischwind, Königin der Sturmharpyien
   'aschenvogt',     // ch7  Der Aschenvogt von Aldenthal
@@ -88,6 +88,11 @@ export const MODELS = ['elf', 'dwarf', 'human', 'halfling', ...ENEMY_IDS, ...BOS
 export const HUMANOID_CLIPS = ['idle', 'walk', 'run', 'attack1', 'attack2', 'attack3', 'heavy', 'block', 'blockhit', 'dodge', 'hit',
   'stagger', 'death', 'cast', 'bow_draw', 'bow_hold', 'bow_release', 'throw', 'interact', 'cheer', 'crouch', 'crouch_walk',
   'carry', 'down', 'revive', 'taunt'];
+
+/** Clips an npc may rest in (`pose`) and small things of the `thing` beat (src/world/things.js). */
+export const NPC_POSES = ['sit', 'kneel', 'crouch', 'talk'];
+export const THINGS = ['hat', 'spoon', 'pot', 'bowl', 'embers'];
+export const THING_SOCKETS = ['head', 'handR'];
 
 export const FX_TYPES = ['sparks', 'dust', 'hit', 'fire', 'ember', 'smoke', 'magic_nature', 'magic_rune', 'magic_arcane', 'lightning',
   'frost', 'shadow', 'light', 'heal', 'leaves', 'splash', 'snow_puff', 'rock_debris', 'feathers', 'ash_puff', 'pickup', 'levelup'];

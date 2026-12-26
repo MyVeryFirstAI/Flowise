@@ -48,7 +48,7 @@ export default {
     // ── east branch: the abandoned weaving house
     { type: 'house', at: [72, 178], rot: 2.1, variant: 2 },
     { type: 'banner', at: [88, 162], rot: -0.4, variant: 2 }, { type: 'banner', at: [82.5, 159.6], rot: -0.1, variant: 1 }, { type: 'banner', at: [77, 160], rot: 0.2, variant: 2 },
-    { type: 'banner', at: [71.6, 163], rot: 0.5, variant: 1 }, { type: 'chest', id: 'truhe1', at: [79.5, 178], rot: 2.9, loot: { gold: 70, item: 'brooch_wind' } },
+    { type: 'banner', at: [71.6, 163], rot: 0.5, variant: 1 }, { type: 'chest', id: 'truhe1', at: [79.5, 178], rot: 2.9, loot: { gold: 70, item: 'vial_oil' } },
     { type: 'lorestone', id: 'stein2', at: [87, 174.5], rot: -2.2,
       text: 'Maelin, Weberin. Achtundsiebzig Festtücher, eines für jeden, der ging. Beim neunundsiebzigsten nahm sie schwarzes Garn.' },
     { type: 'fence', from: [92, 162], to: [100, 165] }, { type: 'mushrooms', at: 'webhaus', r: 12, density: 0.7 },
@@ -99,7 +99,7 @@ export default {
     { id: 'runja', model: 'elf_guard', name: 'Runja Weidenruf', at: [178.5, 126], yaw: 3.1 },
     { id: 'orlin', model: 'elf_guard', name: 'Orlin', at: [170, 218], yaw: 3.6 },
     { id: 'aurelind', model: 'elf_sage', name: 'Aurelind', at: [149.6, 171.4], yaw: 3.0 },
-    { id: 'schlaefer', model: 'villager_elder', name: 'Alter Elf', at: [142.6, 163.6], yaw: 1.2 },
+    { id: 'schlaefer', model: 'elf_sage', name: 'Alter Elf', at: [142.6, 163.6], yaw: 1.2 },
   ],
   triggers: [
     { id: 'webhaus', at: 'webhaus', r: 10, once: true, run: [
@@ -163,7 +163,6 @@ export default {
       { who: 'hero', text: { elf: 'Guten Abend. … Ich hatte vergessen, dass man hier einfach stehen darf.', dwarf: 'Leuchten, ohne dass einer Kohlen schippt. Unverschämt. Und wunderschön.',
         human: 'Guten Abend. … Mir fällt auf, dass ich gerade auf keine einzige Tür achte.' } },
     ] },
-    { do: 'give', xp: 150 },
     { do: 'say', lines: [
       { who: 'orlin', text: 'Vier Schalen. Solange sie brennen, kommt die Dämmerung nur in kleinen Stücken durch.' },
       { who: 'orlin', text: 'Dazu ein Reim: Der Osten bläst die Asche an, der Süden kocht die Linsen …' },
@@ -171,6 +170,7 @@ export default {
       { who: 'milo', text: 'Hübsch. … Hört ihr das? Die Bäume haben aufgehört zu klingeln.' },
       { who: 'orlin', text: 'Die Glockenweiden schweigen. Dann ist jemand im Wald.' },
     ] },
+    { do: 'give', xp: 150 },
     { do: 'env', set: { preset: 'gloom', weather: 'leaves', weatherIntensity: 1.4, eclipse: 0, fogDensity: 0.0095, exposure: 1.45, ambientIntensity: 1.25 }, dur: 6 },
     { do: 'music', track: 'citadel' },
     { do: 'choice', prompt: 'Sie kommen über den Bach. Wo sollen Runja und Orlin stehen?', options: [
@@ -252,26 +252,31 @@ export default {
       { who: 'aurelind', text: 'Was du vermisst. Alles andere kennt er schon.' },
     ] },
     { do: 'env', set: { preset: 'gloom', weather: 'leaves', weatherIntensity: 1.6, eclipse: 0, fogDensity: 0.0095, exposure: 1.45, ambientIntensity: 1.25 }, dur: 8 },
-    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Also. Den Teekessel. Das Quietschen vom Gartentor …' }, { who: 'milo', text: 'Veits Pfeife. Und dass er sie dreimal am Tag gesucht hat.' }] },
-    { do: 'defend', text: 'Beschütze Milo am Mondquell', at: 'quelle', duration: 56, task: 'pray', object: 'quellfeuer', set: { lit: true },
+    { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Also. Den Teekessel. Das Quietschen vom Gartentor …' }, { who: 'milo', text: 'Veits Dochtschere. Und dass er sie dreimal am Tag gesucht hat.' }] },
+    { do: 'defend', label: 'Milo erzählt dem Quell', text: 'Beschütze Milo am Mondquell', at: 'quelle', duration: 56, task: 'pray', object: 'quellfeuer', set: { lit: true },
       waves: [
         { t: 3, groups: [{ type: 'fahlwolf', count: 2, at: [176, 344], spread: 9 }, { type: 'schattenalb', count: 1, at: [156, 358], spread: 7 }] },
         { t: 18, groups: [{ type: 'aschenritter', count: 1, at: [184, 346], spread: 7 }, { type: 'harpyie', count: 1, at: [196, 362], spread: 8 }] },
         { t: 33, groups: [{ type: 'wicht_schamane', count: 1, at: [160, 348], spread: 6 }, { type: 'schattenalb', count: 1, at: [192, 352], spread: 9 }] },
         { t: 46, groups: [{ type: 'aschenritter', count: 1, elite: true, at: [176, 346], spread: 6 }, { type: 'fahlwolf', count: 2, at: [160, 354], spread: 8 }] },
       ] },
-    { do: 'give', xp: 300 },
     { do: 'cutscene', shots: [
       { from: [166, 3, 370], to: [168, 3.5, 374], lookAt: [176, 5, 398], dur: 3.5, say: [{ who: 'milo', text: 'Es brennt! Er mag mich! Er …' }] },
     ] },
     { do: 'object', id: 'quellfeuer', set: { lit: false } },
     { do: 'music', track: 'sorrow' },
     { do: 'sfx', name: 'ghost_wail', vol: 0.7 },
-    { do: 'say', lines: [
-      { who: 'aurelind', text: 'Maelin. Unsere Weberin. Vhar versprach ihr, dass man mit dem Trauern aufhören kann.' },
-      { who: 'milo', text: 'Und? Hat sie aufgehört?' },
-      { who: 'aurelind', text: 'Mit allem anderen.' },
+    // everybody turns away from the dark well and looks south, where the weaver steps out of the trees
+    { do: 'npc', id: 'aurelind', model: 'elf_sage', name: 'Aurelind', at: [173.6, 372.6], yaw: 3 },
+    { do: 'teleport', to: [177, 372], yaw: 3.14, fade: false },
+    { do: 'milo', mode: 'stay', at: [177.6, 369] },
+    { do: 'cutscene', shots: [
+      { from: [174.7, 1.6, 368.9], lookAt: [173.7, 1.4, 372.6], to: [174.5, 1.55, 369.3], dur: 5.8, say: [{ who: 'aurelind', text: 'Maelin. Unsere Weberin. Vhar versprach ihr, dass man mit dem Trauern aufhören kann.' }] },
+      { from: [176.7, 1.1, 367.5], lookAt: [177.8, 0.95, 369.8], dur: 3, say: [{ who: 'milo', text: 'Und? Hat sie aufgehört?' }] },
+      { from: [175.6, 2.4, 378.5], lookAt: [176, 1.5, 358], to: [175.7, 2, 376.6], dur: 3.6, say: [{ who: 'aurelind', text: 'Mit allem anderen.' }] },
     ] },
+    { do: 'milo', mode: 'follow' },
+    { do: 'give', xp: 300 },
     { do: 'checkpoint', id: 'cp3' },
     { do: 'boss', id: 'nachtweberin', at: [176, 358], text: 'Besiege die Nachtweberin',
       intro: [
@@ -305,6 +310,7 @@ export default {
         { who: 'aurelind', text: 'Ja. Zum Glück. Maelin wollte mir das auch noch abnehmen.' },
       ] },
     ] },
+    { do: 'if', flag: 'bogenQuelle', then: [{ do: 'say', lines: [{ who: 'orlin', text: 'Gut, dass wir am Wasser standen.' }] }], else: [] },
     { do: 'say', lines: [
       { who: 'milo', text: 'Fehlt nur noch das Morgenfeuer. Ich trage die Glut hin, und fertig.' },
       { who: 'aurelind', text: 'Tragen kann sie jeder Esel, verzeih. Es braucht einen Hüter. Einen, der sich das aussucht.' },

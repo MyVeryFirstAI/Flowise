@@ -109,6 +109,13 @@ export default {
       { do: 'fight', text: 'Vertreibe die Fahlwölfe', groups: [{ type: 'fahlwolf', count: 2, at: 'schmuggler', spread: 8 }] },
       { do: 'give', xp: 60, gold: 10 },
     ] },
+    { id: 'fahle', at: [231.4, 335], r: 2.5, once: true, run: [
+      { do: 'sfx', name: 'howl' },
+      { do: 'cutscene', shots: [
+        { from: [240.5, 1.5, 315.5], lookAt: [246.5, 1.4, 304], to: [239, 1.7, 319], lookAtTo: [244, 1, 308], dur: 2.8, say: [{ who: 'milo', text: 'Das mit dem Geld … vielleicht danach?' }] },
+        { from: [229.2, 1.6, 334.8], lookAt: [228.2, 1.3, 338.4], dur: 2, say: [{ who: 'hanne', text: 'Danach. Rücken an Rücken!' }] },
+      ] },
+    ] },
     { id: 'zollsteinblick', at: 'zollstein', r: 8, once: true, run: [
       { do: 'say', mode: 'bark', lines: [
         { who: 'milo', text: 'Eine Zolltafel. „Pro Rad ein Kupferling. Schweine frei.“' },
@@ -155,9 +162,14 @@ export default {
     { do: 'collect', text: 'Nimm den Schlüssel am Zollhaus', kind: 'schlüssel', items: [{ at: [144, 184] }] },
     { do: 'interact', text: 'Schließe den Pferch auf', object: 'pferchtuer', prompt: 'Aufschließen', set: { open: true } },
     { do: 'npcMove', id: 'gerda', to: [130, 184], speed: 2, async: true },
-    { do: 'npcMove', id: 'faehrtensucher', to: [127.5, 183], speed: 2, async: true },
+    { do: 'npcMove', id: 'faehrtensucher', to: [127.5, 183], speed: 2 },
+    { do: 'npc', id: 'gerda', model: 'villager_f', name: 'Gerda Salzig', at: [130, 184], yaw: 2.8 },
+    { do: 'npc', id: 'faehrtensucher', model: 'ranger', name: 'Arnt', at: [127.5, 183], yaw: 2.2 },
+    { do: 'teleport', to: [131, 180], face: [129, 183.6], fade: false },
+    { do: 'cutscene', shots: [
+      { from: [126.8, 1.7, 179.4], lookAt: [128.9, 1.05, 183.7], to: [127.1, 1.6, 180], dur: 4.2, say: [{ who: 'gerda', text: 'Gerda Salzig, Fernhandel. Salz, Nadeln, schlechte Laune.' }] },
+    ] },
     { do: 'say', lines: [
-      { who: 'gerda', text: 'Gerda Salzig, Fernhandel. Salz, Nadeln, schlechte Laune.' },
       { who: 'gerda', text: 'Wehgetan? Nein. Uns gaben sie Suppe. Selber kratzten sie den Topf aus.' },
       { who: 'gerda', text: 'Schlimmer ist der Norden. Da kauft keiner mehr Kerzen. Einer mit toter Laterne rät ihnen ab.' },
       { who: 'milo', text: 'Einer mit … netter Stimme?' },
@@ -177,13 +189,15 @@ export default {
     { do: 'npc', id: 'tamme', model: 'raeuber', name: 'Tamme', at: [231, 339], yaw: 3.0, ally: 'soldier', order: 'hold' },
     { do: 'goto', to: [237, 328], r: 8, text: 'Geh durchs Tor zu den singenden Steinen' },
     { do: 'env', set: { preset: 'dusk', fogDensity: 0.011, wind: 0.7 }, dur: 12 },
-    { do: 'say', lines: [
-      { who: 'tamme', text: 'Halt! Geld oder … Hanne, was kommt da hinter denen?' },
-      { who: 'hanne', text: 'Nichts von uns. Die haben kalte Augen.' },
-      { who: 'milo', text: 'Das mit dem Geld … vielleicht danach?' },
-      { who: 'hanne', text: 'Danach. Rücken an Rücken!' },
+    { do: 'npc', id: 'hanne', model: 'raeuber_schuetze', name: 'Hanne', at: [227.4, 338.2], yaw: 2.4 }, { do: 'npc', id: 'tamme', model: 'raeuber', name: 'Tamme', at: [229.6, 339], yaw: 2.6 },
+    { do: 'teleport', to: [235, 329.5], face: [229, 338.6], fade: false },
+    { do: 'cutscene', shots: [
+      { from: [231.4, 1.6, 334.8], lookAt: [228.6, 1.25, 338.6], to: [231, 1.5, 335.4], dur: 4.4, say: [{ who: 'tamme', text: 'Halt! Geld oder … Hanne, was kommt da hinter denen?' }] },
+      { from: [229.6, 1.7, 336], lookAt: [227.6, 1.4, 338.1], dur: 3.4, say: [{ who: 'hanne', text: 'Nichts von uns. Die haben kalte Augen.' }] },
     ] },
-    { do: 'fight', text: 'Halte die Steine mit den Räubern', groups: [{ type: 'fahlwolf', count: 3, at: 'steinkreis', spread: 15 }],
+    // Stepping into the trigger 'fahle' shows the wolves, which only exist once the fight has begun.
+    { do: 'teleport', to: [231.4, 335], face: [240, 318], fade: false },
+    { do: 'fight', text: 'Halte die Steine mit den Räubern', groups: [{ type: 'fahlwolf', count: 3, at: [247, 304], spread: 4 }],
       waves: [[{ type: 'fahlwolf', count: 1, at: 'steinkreis', spread: 14, elite: true }]] },
     { do: 'give', xp: 130 },
     { do: 'npc', id: 'hanne', model: 'raeuber_schuetze', name: 'Hanne', at: [224, 340], yaw: 2.6 }, { do: 'npc', id: 'tamme', model: 'raeuber', name: 'Tamme', at: [230, 339], yaw: 3.4 },
@@ -195,15 +209,21 @@ export default {
     ] },
     { do: 'goto', to: 'aussicht', r: 7, text: 'Geh weiter zum Aussichtsfelsen' },
     { do: 'music', track: 'sorrow' },
+    { do: 'npc', id: 'lager1', model: 'villager_f', name: 'Räuberin am Topf', at: [153.9, 415.6], yaw: 4 }, { do: 'npc', id: 'lager2', model: 'villager_elder', name: 'Alter Räuber', at: [150, 415.3], yaw: 2.1 },
+    { do: 'npc', id: 'lager3', model: 'prisoner', name: 'Räuber ohne Schuhe', at: [150.2, 412.2], yaw: 0.8 }, { do: 'npc', id: 'lager4', model: 'villager_m', name: 'Räuber am Feuer', at: [152.6, 416.8], yaw: 3.3 },
+    { do: 'npc', id: 'lager5', model: 'villager_f', name: 'Räuberin am Zelt', at: [148.6, 416.9], yaw: 2.2 },
     { do: 'cutscene', shots: [
       { from: [170, 7.5, 392], lookAt: [154, 2, 412], to: [166, 6, 397], lookAtTo: [152, 1, 414], dur: 5, say: [
         { who: 'milo', text: 'Das ist die Räuberhöhle? Vier Zelte. Und eins davon ist ein Vorhang.' }] },
-      { from: [166, 3, 404], lookAt: [152, 1, 414], to: [161, 2.2, 406], lookAtTo: [151, 0.8, 414], dur: 4.5, say: [
+      { from: [162.5, 2.8, 405], lookAt: [152, 1, 414], to: [158, 2, 407.6], lookAtTo: [151.4, 0.9, 414.4], dur: 5, say: [
         { who: 'hero', text: { elf: 'Ein Feuer für vierzig. Sie heizen mit Zaunlatten.', dwarf: 'Ein Feuer für vierzig Leute! In Tiefenhall hatte jede Katze ihr eigenes.', human: 'Vierzig Schlafplätze, ein Feuer. Das ist keine Bande. Das ist ein Dorf.' } }] },
     ] },
     { do: 'music', track: 'highland' },
-    { do: 'goto', to: 'lager', r: 9, text: 'Schleiche dich durch das Lager' },
+    { do: 'goto', to: 'lager', r: 9, text: 'Geh durch das Lager' },
     { do: 'sfx', name: 'hit_metal', vol: 0.9 },
+    { do: 'npcMove', id: 'lager1', to: [165, 409], speed: 4.5, async: true }, { do: 'npcMove', id: 'lager2', to: [139.5, 420], speed: 3.5, async: true },
+    { do: 'npcMove', id: 'lager3', to: [141.5, 409], speed: 4.5, async: true }, { do: 'npcMove', id: 'lager4', to: [165.5, 422], speed: 4.5, async: true },
+    { do: 'npcMove', id: 'lager5', to: [139, 424], speed: 4.5, async: true },
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Das war ich nicht! Da war eine Schnur. Mit Löffeln dran.' }] },
     { do: 'survive', text: 'Überstehe den Alarm im Lager', duration: 25, waves: [
       { t: 2, groups: [{ type: 'raeuber', count: 2, at: 'lager', spread: 13 }, { type: 'raeuber_schuetze', count: 1, at: 'lager', spread: 14 }] },
@@ -211,20 +231,21 @@ export default {
       { t: 17, groups: [{ type: 'raeuber_schuetze', count: 2, at: [150, 434], spread: 9 }] },
     ] },
     { do: 'object', id: 'lagertor', set: { open: true } },
-    { do: 'give', xp: 130 },
     { do: 'say', lines: [
       { who: 'varga', text: 'Schluss! Alle zurück an die Töpfe! Und ihr zwei: zu mir in den Hof.' },
     ] },
+    { do: 'give', xp: 130 },
     { do: 'goto', to: [168, 471], r: 6, text: 'Geh durchs Tor in den Hof' },
     { do: 'checkpoint', id: 'cpHof' },
     { do: 'env', set: { preset: 'overcast', exposure: 0.92, fogDensity: 0.009, wind: 0.9, weather: 'leaves', weatherIntensity: 0.6 }, dur: 5 },
-    { do: 'boss', id: 'varga', at: 'hof', text: 'Besiege Hauptmann Varga im Zweikampf', intro: [
+    { do: 'boss', id: 'varga', at: 'hof', text: 'Besiege Hauptfrau Varga im Zweikampf', intro: [
       { who: 'varga', text: 'Zwanzig Jahre Zoll. Dann kamen keine Räder mehr. Nur noch Leute mit leeren Schüsseln.' },
       { who: 'hero', text: { elf: 'Und du hast sie nicht fortgeschickt.', dwarf: 'Und da hast du dir gedacht: Dann rauben wir halt?', human: 'Ihr hättet der Garnison schreiben können.' } },
       { who: 'varga', text: { any: 'Gewinne ich, bleibt eure Lampe hier. Verliere ich, geht das Tor auf.', human: 'Habe ich. Zurück kam Asche. Gewinne ich, bleibt die Lampe. Verliere ich, geht das Tor auf.' } },
     ] },
     { do: 'fade', out: true, dur: 0.7 },
     { do: 'teleport', to: [171, 479], face: [178, 490], fade: false },
+    { do: 'npc', id: 'lager1', remove: true }, { do: 'npc', id: 'lager2', remove: true }, { do: 'npc', id: 'lager3', remove: true }, { do: 'npc', id: 'lager4', remove: true }, { do: 'npc', id: 'lager5', remove: true },
     { do: 'npc', id: 'varga', model: 'varga', name: 'Varga Rotdorn', at: [178, 490], yaw: 3.7 },
     { do: 'npc', id: 'hanne', model: 'raeuber_schuetze', name: 'Hanne', at: [186, 497], yaw: 3.8 },
     { do: 'npc', id: 'rupp', model: 'raeuber', name: 'Rupp', at: [169, 499], yaw: 2.8 },
@@ -276,24 +297,30 @@ export default {
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Ein Schrein. Und zwei halbe Mauern. Das ist fast ein Haus.' }] },
     { do: 'milo', mode: 'stay', at: [222.6, 608.2] },
     { do: 'goto', to: [223.6, 606.6], r: 2.4, text: 'Setze dich zu Milo an die Feuerstelle' },
+    // both beside the cold fireplace, seen across it
+    { do: 'teleport', to: [223.4, 608.3], yaw: -0.95, fade: false },
+    { do: 'milo', mode: 'stay', at: [221.6, 608.8] },
     { do: 'cutscene', shots: [
-      { from: [219.4, 1.5, 605.2], lookAt: [222.8, 0.9, 608.4], to: [220.2, 1.2, 605.8], lookAtTo: [222.8, 0.8, 608.4], dur: 5, say: [
+      { from: [217.8, 1.7, 612.2], lookAt: [222.2, 0.65, 608.6], to: [218.3, 1.6, 611.8], dur: 5.4, say: [
         { who: 'milo', text: 'Sie ist so klein geworden. Das ist nicht der Regen. Das bin ich.' }] },
+      { from: [221.1, 0.75, 610.1], lookAt: 'milo', to: [221.2, 0.75, 609.9], dur: 4.4, say: [{ who: 'milo', text: 'Ich will nach Hause. Nicht morgen. Jetzt.' }] },
+      { from: [220, 1.35, 609.4], lookAt: [223, 1.05, 608.2], dur: 4.4, say: [
+        { who: 'hero', text: { elf: 'Erzähl mir, was dort jetzt ist. Um diese Stunde.', dwarf: 'Na, dann erzähl. Was wär jetzt los, bei dir daheim?', human: 'Was wäre dort jetzt? Genau jetzt. Beschreib es mir.' } }] },
     ] },
-    { do: 'say', lines: [
-      { who: 'milo', text: 'Ich will nach Hause. Nicht morgen. Jetzt.' },
-      { who: 'hero', text: { elf: 'Erzähl mir, was dort jetzt ist. Um diese Stunde.', dwarf: 'Na, dann erzähl. Was wär jetzt los, bei dir daheim?', human: 'Was wäre dort jetzt? Genau jetzt. Beschreib es mir.' } },
+    { do: 'cutscene', shots: [
+      { from: [221, 0.8, 610.2], lookAt: 'milo', to: [221.1, 0.8, 610.05], dur: 11, say: [
+        { who: 'milo', text: 'Veit würde pfeifen. Falsch. Und fragen, ob ich noch einen will.' },
+        { who: 'milo', text: 'Ich sage nein, und dann bekomme ich zwei. Das fehlt mir. Dass einer fragt.' }] },
+      { from: [220, 1.35, 609.4], lookAt: [223, 1.05, 608.2], to: [220.3, 1.3, 609.3], dur: 6.6, say: [
+        { who: 'hero', text: { elf: 'Nachts gehe ich im Kopf den Weg nach Hause. Jede Wurzel. Vor der Tür kehre ich um.', dwarf: 'Bei uns schlug Mutter mit der Kelle auf den Amboss. Essen! Davon wach ich heut noch auf.', human: 'Mein Haus gibt es nicht mehr. Ich weiß trotzdem noch, welche Stufe knarrt.' } }] },
     ] },
-    { do: 'say', lines: [
-      { who: 'milo', text: 'Veit würde pfeifen. Falsch. Und fragen, ob ich noch einen will.' },
-      { who: 'milo', text: 'Ich sage nein, und dann bekomme ich zwei. Das fehlt mir. Dass einer fragt.' },
-      { who: 'hero', text: { elf: 'Nachts gehe ich im Kopf den Weg nach Hause. Jede Wurzel. Vor der Tür kehre ich um.', dwarf: 'Bei uns schlug Mutter mit der Kelle auf den Amboss. Essen! Davon wach ich heut noch auf.', human: 'Mein Haus gibt es nicht mehr. Ich weiß trotzdem noch, welche Stufe knarrt.' } },
-    ] },
-    { do: 'wait', t: 1.2 },
-    { do: 'say', lines: [
-      { who: 'hero', text: { elf: 'Milo. Willst du noch einen?', dwarf: 'Du, Kleiner. Willst du noch einen?', human: 'Herr Distelkamm. Noch einen Krapfen?' } },
-      { who: 'milo', text: 'Was? Es ist doch gar keiner … Ach so. Nein. Danke.' },
-      { who: 'hero', text: { elf: 'Dann bekommst du zwei. Ich merke mir Schulden sehr lange.', dwarf: 'Gut, dann zwei! Sobald wir Fett finden. Und Kartoffeln.', human: 'Dann vermerke ich zwei. Mit Datum und Unterschrift.' } },
+    { do: 'cutscene', shots: [
+      { from: [220.4, 1.3, 609.3], lookAt: [223, 1.05, 608.2], to: [220.6, 1.3, 609.2], dur: 1.8 },
+      { from: [218.1, 1.6, 612], lookAt: [222.2, 0.65, 608.6], dur: 3.4, say: [
+        { who: 'hero', text: { elf: 'Milo. Willst du noch einen?', dwarf: 'Du, Kleiner. Willst du noch einen?', human: 'Herr Distelkamm. Noch einen Krapfen?' } }] },
+      { from: [221.1, 0.75, 610.1], lookAt: 'milo', dur: 4.6, say: [{ who: 'milo', text: 'Was? Es ist doch gar keiner … Ach so. Nein. Danke.' }] },
+      { from: [218.1, 1.6, 612], lookAt: [222.2, 0.65, 608.6], to: [217.6, 1.75, 612.5], dur: 5, say: [
+        { who: 'hero', text: { elf: 'Dann bekommst du zwei. Ich merke mir Schulden sehr lange.', dwarf: 'Gut, dann zwei! Sobald wir Fett finden. Und Kartoffeln.', human: 'Dann vermerke ich zwei. Mit Datum und Unterschrift.' } }] },
     ] },
     { do: 'milo', mode: 'follow', light: 0.6 },
     { do: 'say', mode: 'bark', async: true, lines: [

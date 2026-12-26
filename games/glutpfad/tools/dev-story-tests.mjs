@@ -55,6 +55,9 @@ const EXTRA_SCRIPT = [
   { do: 'survive', text: 'Haltet durch', duration: 6, waves: [{ t: 1, groups: [{ type: 'wicht', count: 3, at: 'arena', spread: 8 }] }] },
   { do: 'milo', mode: 'follow' },
   { do: 'npc', id: 'scout', remove: true },
+  { do: 'thing', id: 'hut', kind: 'hat', at: [112, 1, 40] },
+  { do: 'thing', id: 'schale', kind: 'bowl', at: [113, 1, 40] },
+  { do: 'thing', id: 'schale', remove: true },
   { do: 'checkpoint', id: 'x1', at: 'gate' },
   { do: 'env', set: { fogDensity: 0.05 }, dur: 1 },
   { do: 'hint', text: { touch: 'Tippe', keys: 'Drücke' }, action: 'dodge', dur: 1 },
@@ -238,6 +241,7 @@ export const TESTS = [
       // Resume at the checkpoint: world state from replay, npc gone, base music restored, party at checkpoint.at.
       const cp = mock.checkpoints[0];
       const resumed = begin(chapter, { classId: 'human', checkpoint: { beat: cp.beat, flags: structuredClone(cp.flags) } }, { fromCheckpoint: true });
+      equal([...resumed.script.things.byId.keys()], ['hut'], 'things after resuming: one put down, one taken away');
       try {
         const m = resumed.mock;
         equal(m.objectStates().gate1, { open: true }, 'gate state after replay');
@@ -438,6 +442,36 @@ export const TESTS = [
     } finally { untrace(); }
   }],
 
+  ['Überspringen nimmt die direkt folgenden Zwischensequenzen mit, hält aber vor Dialog, Warten und Spiel', async () => {
+    const shot = { from: [110, 10, 6], lookAt: 'camp', dur: 30 };
+    const chapter = variant('skipchain', [
+      { do: 'cutscene', shots: [shot] },
+      { do: 'music', track: 'sorrow' }, { do: 'if', flag: 'unset', then: [], else: [{ do: 'cutscene', shots: [shot] }] },
+      { do: 'milo', mode: 'stay' }, { do: 'cutscene', shots: [shot] },
+      { do: 'flag', set: { passed: true } },
+      { do: 'say', lines: [{ who: 'narrator', text: 'Hier wird angehalten.' }] },
+      { do: 'cutscene', shots: [shot] },
+      { do: 'wait', t: 0.4 },
+      { do: 'cutscene', shots: [shot] },
+    ]);
+    const { mock, untrace, done, script } = begin(chapter, { modalSteps: 1e9 });
+    try {
+      await mock.step(20);
+      assert(script.skip() === true, 'skip() during the first cutscene');
+      await mock.step(4);
+      assert(G.state === 'dialogue' && G.flags.passed === true, `dialogue expected: ${script.describe()}`);
+      equal(mock.all('ui:cinematic').map((c) => c.on), [true, false], 'the other two cutscenes never opened');
+      script.skip();
+      await mock.step(4);
+      assert(G.state === 'cutscene', 'the cutscene after the talk plays');
+      script.skip();
+      await mock.step(30);
+      assert(G.state === 'cutscene', 'a wait ends the skipping');
+      script.skip();
+      assert(await mock.step(60, done) && mock.completed === 1, 'chapter completes');
+    } finally { untrace(); }
+  }],
+
   ['debugCompleteBeat() führt ohne Bot durch die ganze Sandbox', async (ctx) => {
     const { mock, trace, untrace, done, script } = begin(sandbox, { bot: false, enemyLife: Infinity, bossLife: Infinity, modalSteps: 1e9 });
     try {
@@ -469,7 +503,7 @@ export const TESTS = [
     try {
       await mock.step(10);
       const asked = mock.all('ui:choice')[0];
-      equal([asked.prompt, asked.options], ['Wohin, Dagna?', ['Links', 'Rechts']], 'choice call');
+      equal([asked.prompt, asked.options], ['Wohin, Hilka?', ['Links', 'Rechts']], 'choice call');
       assert(G.flags.way === 'right' && G.flags['_c:trig:0'] === 1, 'choice flags');
       equal(mock.all('grant').map((g) => g.reward.gold), [2], 'chosen branch ran');
       equal(mock.checkpoints.map((c) => [c.id, c.beat]), [['nested', 0]], 'nested checkpoint resumes at its top-level beat');

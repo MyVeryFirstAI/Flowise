@@ -23,7 +23,7 @@ const TASK_LABEL = {
 };
 const TASK_PAUSED_LABEL = 'Milo wird bedrängt!';
 const HAZARDS = {
-  avalanche: { fx: 'snow_puff', sfx: 'avalanche' },
+  avalanche: { fx: 'snow_puff', sfx: 'avalanche', front: 4 },
   collapse: { fx: 'rock_debris', sfx: 'hit_stone' },
   flood: { fx: 'splash', sfx: 'step_water' },
   darkness: { fx: 'shadow', sfx: 'ghost_wail' },
@@ -140,6 +140,7 @@ function endBossFight(b, R) {
   G.events.emit('boss:end', { actor: b.actor });
   R.clearObjective(b.thread);
   R.sfx('victory');
+  G.halfling?.revive?.();                          // the fight is won: Milo must not run out of time in what follows
   // The boss's retinue falls with its master.
   const list = Array.isArray(G.enemies) ? G.enemies : null;
   for (let i = list ? list.length - 1 : -1; i >= 0; i--) if (list[i] !== b.actor) dissolve(list[i]);
@@ -193,7 +194,7 @@ export const encounterBeats = {
       b.dur = Math.max(1, b.def.duration ?? 30);
       b.prog = 0; b.clock = 0; b.arrived = false; b.stuck = 0; b.wi = 0; b.markT = 0;
       b.taskToken = 0; b.taskOn = false; b.retry = 0; b.shown = -1; b.paused = false;
-      b.label = TASK_LABEL[b.def.task] ?? 'Milo ist beschäftigt';
+      b.label = b.def.label ? R.text(b.def.label) : TASK_LABEL[b.def.task] ?? 'Milo ist beschäftigt';
       b.waves = sortedWaves(b.def.waves);
       b.squad = new Squad(R, b.path);
       b.squad.total = countWaves(b.waves);
@@ -339,7 +340,7 @@ export const encounterBeats = {
       b.squad = new Squad(R, b.path);
       const m = G.halfling;
       if (m && !m.downed && (m.mode === 'stay' || m.mode === 'hide')) m.setMode?.('follow');
-      if (b.hazard) { R.sfx(b.hazard.sfx); G.cam?.shake?.(0.5, 0.8); }
+      if (b.hazard) { R.sfx(b.hazard.sfx); G.cam?.shake?.(b.hazard.front ? 0.8 : 0.5, b.hazard.front ? 1.6 : 0.8); }
       R.setObjective(b.thread, R.text(b.def.text ?? 'Lauf!'));
       R.setMarker(b.thread, b.p);
     },
@@ -358,11 +359,15 @@ export const encounterBeats = {
       const urgency = clamp01(b.t / b.dur);
       b.pulse = 2.4 - 1.4 * urgency;
       const dx = hero.x - b.p.x, dz = hero.z - b.p.z, d = Math.hypot(dx, dz) || 1;
-      const back = 6 + R.rng() * 5, side = (R.rng() - 0.5) * 10;
-      b.fxPos.x = hero.x + (dx / d) * back - (dz / d) * side;
-      b.fxPos.z = hero.z + (dz / d) * back + (dx / d) * side;
-      b.fxPos.y = G.level?.heightAt?.(b.fxPos.x, b.fxPos.z) ?? hero.y;
-      G.fx?.burst?.(b.hazard.fx, b.fxPos, BIG_FX_OPTS);
+      // An avalanche comes down as a wall of snow across the whole way, everything else strikes here and there.
+      const front = b.hazard.front ?? 0;
+      for (let i = -front; i <= front; i++) {
+        const back = 6 + R.rng() * (front ? 2.5 : 5), side = front ? i * 3.2 + R.rng() : (R.rng() - 0.5) * 10;
+        b.fxPos.x = hero.x + (dx / d) * back - (dz / d) * side;
+        b.fxPos.z = hero.z + (dz / d) * back + (dx / d) * side;
+        b.fxPos.y = G.level?.heightAt?.(b.fxPos.x, b.fxPos.z) ?? hero.y;
+        G.fx?.burst?.(b.hazard.fx, b.fxPos, BIG_FX_OPTS);
+      }
       G.cam?.shake?.(0.15 + 0.35 * urgency, 0.4);
       if (R.rng() < 0.4) R.sfx(b.hazard.sfx, 0.6);
     },

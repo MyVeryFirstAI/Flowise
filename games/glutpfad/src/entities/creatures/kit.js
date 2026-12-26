@@ -100,12 +100,14 @@ const frac = (v) => v - Math.floor(v);
 /** Phase helper: value in 0..1 shifted by an offset. */
 export const shiftPhase = (p, o) => frac(p + o);
 
-/** Keep a translucent rig translucent: later rig.setOpacity(a) calls are multiplied by `base`. */
+/** Make a rig see-through like glass for good (spirits): later rig.setOpacity(a) calls are multiplied by `base`. */
 export function setBaseOpacity(rig, base) {
-  const original = rig.setOpacity.bind(rig);
+  rig.material.transparent = true;
+  rig.material.depthWrite = false;
   rig.setOpacity = (a) => {
-    original(a * base);
-    rig.material.depthWrite = a * base > 0.85;
+    rig.material.opacity = a * base;
+    rig._solid = a * base > 0.5;
+    rig.mesh.castShadow = rig._solid && rig._shadow;
   };
   rig.setOpacity(1);
 }

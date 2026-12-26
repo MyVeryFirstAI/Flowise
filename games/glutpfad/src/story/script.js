@@ -3,9 +3,12 @@
 // The runner talks to the rest of the game only through G.* (see docs/ARCHITECTURE.md).
 import { G } from '../core/ctx.js';
 import { TAU, clamp, distSq2D, makeRng, resolveText, yawOf } from '../core/util.js';
+import { Things } from '../world/things.js';
 import { BOSS_SPEAKERS, HERO_NAMES } from './schema.js';
 import { HANDLERS } from './beats/index.js';
 import { noop } from './beats/helpers.js';
+import { Conversation } from './converse.js';
+import { rewardLines } from '../combat/items.js';
 
 /** Sound of an interactive object that changes state silently; all other types play their own in setState(). */
 const OBJECT_SFX = { beacon: 'beacon_ignite', brazier: 'spell_fire', campfire: 'spell_fire', shrine: 'heal' };
@@ -27,12 +30,17 @@ const EMBER_FX_OPTS = { count: 16, scale: 1 };
 const barkDuration = (text) => clamp(1.4 + text.length * 0.06, 2.2, 7);
 const round1 = (v) => Math.round(v * 10) / 10;
 
+/** Beats that may stand between the cutscenes of one scene: skipping the scene passes over them. */
+const SCENERY = new Set(['cutscene', 'npc', 'npcMove', 'object', 'env', 'weather', 'music', 'sfx', 'milo', 'teleport', 'flag', 'if', 'ember', 'thing']);
+
 /** One sequential strand of beats: the main script, a trigger body or a penalty sequence. */
 class Thread {
   constructor(runner, name, beats, basePath, isMain) {
     this.runner = runner; this.name = name; this.isMain = isMain;
     this.frames = [{ beats: Array.isArray(beats) ? beats : [], i: 0, path: basePath }];
     this.cur = null; this.done = false; this.objective = null; this.trigger = null;
+    /** The player skipped a cutscene: those that follow directly belong to the same scene and are skipped, too. */
+    this.skipping = false;
   }
 
   update(dt) {
@@ -62,6 +70,7 @@ class Thread {
       if (!handler) { R.warn(path, `unknown beat type "${def?.do}" skipped`); continue; }
       const b = { def, type: def.do, path, thread: this, handler, done: false, alive: true, sub: null, subTag: 'sub' };
       this.cur = b;
+      if (this.skipping && !SCENERY.has(def.do)) this.skipping = false;
       try { handler.enter(b, R); } catch (err) { R.fault(b, err); }
       return true;
     }
@@ -116,7 +125,7 @@ class ScriptRunner {
     this.threads = []; this.main = null; this.triggers = [];
     this.squads = []; this.walks = []; this.barkQueue = []; this.barkT = 0;
     this.npcs = new Map(); this.npcNames = new Map();
-    this.stage = null; this.outcome = null;
+    this.stage = null; this.outcome = null; this.talk = new Conversation(this); this.things = new Things();
     this.music = 'none'; this.env = {}; this.miloHitAt = -Infinity;
     this.anchor = null; this.replayFadedOut = false; this.resumedAt = -1;
     this.objSeq = 0; this.objDirty = false; this.topObjective = null; this.shownMarker = null; this.shownLabel = undefined;
@@ -173,6 +182,7 @@ class ScriptRunner {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.npcs.clear(); this.npcNames.clear();
+    this.talk.end(); this.things.clear();
     this.stage = null; this.outcome = null; this.chapter = null;
     this.refreshObjective();
   }
@@ -594,10 +604,11 @@ class ScriptRunner {
     return actor?.pos ?? (this.chapter?.pois?.[ref] ? this.pos(ref, 'lookAt') : null);
   }
 
-  /** A dialogue box shows the next line: turn the camera to an npc or boss who speaks from outside the picture. */
+  /** A dialogue box shows the next line: show who speaks, or at least turn the camera to where the voice comes from. */
   onLine(e) {
     const b = this.stage, hero = G.player?.pos;
     if (!b?.open || !hero || G.state !== 'dialogue') return;
+    if (b.def.lookAt === undefined && Number.isInteger(e?.index) && b.lines?.[e.index] && this.talk.line(b.lines, e.index)) return;
     const wanted = b.def.lookAt, p = wanted !== undefined ? (b.looked ? null : this.whereIs(wanted)) : e?.who === 'milo' ? null : this.whereIs(e?.who);
     if (!p) return;
     b.looked = true;
@@ -658,11 +669,7 @@ class ScriptRunner {
       }
       if (reward.item) G.events.emit('item:picked', { item: reward.item });
     }
-    const parts = [];
-    if (reward.xp) parts.push(`+${reward.xp} EP`);
-    if (reward.gold) parts.push(`+${reward.gold} Gold`);
-    if (reward.potions) parts.push(reward.potions === 1 ? '+1 Heiltrank' : `+${reward.potions} Heiltränke`);
-    if (reward.item) parts.push(`Erhalten: ${result?.itemName ?? result?.item?.name ?? 'ein neuer Gegenstand'}`);
+    const parts = rewardLines(reward, result);
     if (!parts.length) return;
     G.ui?.toast?.(parts.join(' · '));
     this.sfx(reward.item ? 'pickup' : 'gold');
@@ -687,30 +694,45 @@ class ScriptRunner {
     const actor = this.npc(def.id);
     if (def.remove) {
       if (!actor) return;
-      if (!instant && actor.pos) G.fx?.burst?.('dust', actor.pos);
       this.npcs.delete(def.id);
+      if (!instant && def.fade > 0 && actor.vanish) { actor.vanish(def.fade); return; }
+      if (!instant && actor.pos) G.fx?.burst?.('dust', actor.pos);
       if (G.game?.removeActor) G.game.removeActor(actor); else actor.alive = false;
       return;
     }
     if (def.name) this.npcNames.set(def.id, def.name);
-    const p = this.pos(def.at, path);
+    const p = actor && def.at === undefined ? actor.pos : this.pos(def.at, path);
     if (!p) return;
     if (actor) {
-      this.snapActor(actor, p.x, p.z);
+      if (def.at !== undefined) this.snapActor(actor, p.x, p.z);
       if (def.yaw !== undefined) actor.yaw = actor.homeYaw = def.yaw;
       if (def.ally !== undefined) actor.setAlly?.(def.ally);
       if (def.wander !== undefined) actor.wander = def.wander === true ? 4 : +def.wander;
       if (def.order) actor.setOrder?.(def.order);
+      actor.dress?.(def);
       return;
     }
     let spawned = null;
-    try { spawned = G.game?.spawnNpc?.(def.id, p.x, p.z, { name: def.name, model: def.model, yaw: def.yaw ?? 0, wander: def.wander, ally: def.ally }) ?? null; } catch (err) {
+    try { spawned = G.game?.spawnNpc?.(def.id, p.x, p.z, { name: def.name, model: def.model, yaw: def.yaw ?? 0, wander: def.wander, ally: def.ally, look: def.look }) ?? null; } catch (err) {
       this.warn(path, `spawnNpc("${def.id}") failed: ${err?.message ?? err}`);
     }
     if (!spawned) return;
     spawned.npcId ??= def.id;
     if (def.order) spawned.setOrder?.(def.order);
+    spawned.dress?.(def);
     this.npcs.set(def.id, spawned);
+  }
+
+  /** 'thing' beat: put a small thing somewhere, into somebody's hand or on his head, or take it away. */
+  applyThing(def, path) {
+    if (def.on === undefined || def.remove) {
+      const at = def.at ? this.pos([def.at[0], def.at[2]], path) : null;
+      if (at) at.y += def.at[1];
+      this.things.put(def, at, null);
+      return;
+    }
+    const actor = def.on === 'hero' ? G.player : def.on === 'milo' ? G.halfling : this.npc(def.on);
+    if (actor) this.things.put(def, null, actor); else this.warn(path, `thing: nobody called "${def.on}" is here`);
   }
 
   /** 'milo' beat: behaviour and, optionally, the strength of his lantern (`light`, 1 = normal). */

@@ -293,6 +293,9 @@ try {
   check(worn !== auto, `another item equipped: ${worn}`);
   await boot();
   await press('.gp-title__menu .gp-button', 'Fortsetzen');
+  await page.waitForSelector('.gp-camp', { timeout: 15000 });
+  check((await profile()).atCamp === true, 'after a reload at the camp the camp opens again');
+  await press('.gp-camp__rail .gp-button--primary');
   await waitState(LIVE);
   p = await profile();
   st = await state();

@@ -209,9 +209,10 @@ export class Squad {
   }
 }
 
-/** Remove an enemy from play with a puff of shadow (no reward path of its own). */
+/** Remove an enemy from play with a puff of shadow: nobody defeated it, so it pays nothing and counts as no kill. */
 export function dissolve(actor) {
   if (!actor || actor.alive === false) return;
+  actor.noReward = true; actor.dissolved = true;
   G.fx?.burst?.('shadow', actor.pos, DISMISS_FX_OPTS);
   if (typeof actor.die === 'function') actor.die(null);
   else { actor.alive = false; G.game?.removeActor?.(actor); }
@@ -240,6 +241,9 @@ export function closeModal(b, R, value) {
   if (G.state === 'dialogue') R.setState('playing');
   else if (G.state === 'paused' && G.game?.resumeTo === 'dialogue') G.game.resumeTo = 'playing';
   if (b.alive) b.onClose(b, R, value);
+  // What follows a talk at once (the next box, a choice, a cutscene) opens in the same moment, or the play view would flash.
+  if (b.alive && b.done && b.thread.cur === b && G.state === 'playing' && R.running) b.thread.update(0);
+  if (G.state !== 'dialogue') R.talk.end(G.state === 'cutscene');
 }
 
 /** Drop a modal without touching game state (beat aborted on chapter unload). */
@@ -247,4 +251,5 @@ export function abandonModal(b, R) {
   if (!b.open) return;
   b.open = false;
   R.releaseStage(b);
+  R.talk.end();
 }

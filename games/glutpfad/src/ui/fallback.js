@@ -22,8 +22,8 @@ const FALLBACK_CLASSES = {
     ]),
   },
   dwarf: {
-    id: 'dwarf', name: 'Dagna Erzhand', folk: 'Zwergin', title: 'Runenkriegerin', color: 0xd08a3c,
-    desc: 'Ein Bollwerk mit Axt und Schild. Dagna steht dort, wo es am schlimmsten ist, und weicht keinen Schritt.',
+    id: 'dwarf', name: 'Hilka Erzhand', folk: 'Zwergin', title: 'Runenkriegerin', color: 0xd08a3c,
+    desc: 'Ein Bollwerk mit Axt und Schild. Hilka steht dort, wo es am schlimmsten ist, und weicht keinen Schritt.',
     base: { hp: 140, stamina: 120, atk: 12, def: 12, speed: 5.0 }, ratings: { attack: 3, defense: 5, speed: 2, magic: 3 },
     abilities: ['erdstoss', 'runenwall', 'axtwurf'],
     skillTree: tree([
@@ -58,8 +58,8 @@ const FALLBACK_ABILITIES = Object.fromEntries([
   ability('pfeilhagel', 'Pfeilhagel', 'arrows', 14, 1, 'Fünf Wellen von Pfeilen regnen auf ein Gebiet herab und verlangsamen alle Feinde darin.'),
   ability('dornenranken', 'Dornenranken', 'leaf', 11, 2, 'Dornige Ranken brechen in einer Linie aus dem Boden und fesseln Feinde an Ort und Stelle.'),
   ability('heilender_tau', 'Heilender Tau', 'heal', 22, 4, 'Kühler Waldtau heilt Sylwen und Milo über sechs Sekunden.'),
-  ability('erdstoss', 'Erdstoß', 'slam', 12, 1, 'Dagna rammt ihre Axt in den Boden. Die Erschütterung betäubt alle Feinde ringsum.'),
-  ability('runenwall', 'Runenwall', 'rune', 20, 2, 'Ein Ring aus leuchtenden Runen schützt Dagna und Milo mit einem Schild.'),
+  ability('erdstoss', 'Erdstoß', 'slam', 12, 1, 'Hilka rammt ihre Axt in den Boden. Die Erschütterung betäubt alle Feinde ringsum.'),
+  ability('runenwall', 'Runenwall', 'rune', 20, 2, 'Ein Ring aus leuchtenden Runen schützt Hilka und Milo mit einem Schild.'),
   ability('axtwurf', 'Axtwurf', 'axe', 9, 4, 'Die Runenaxt durchschlägt jeden Feind auf ihrer Bahn – und kehrt in die Hand zurück.'),
   ability('flammenklinge', 'Flammenklinge', 'flame', 18, 1, 'Für kurze Zeit treffen Kaels Hiebe härter und setzen Feinde in Brand.'),
   ability('kettenblitz', 'Kettenblitz', 'bolt', 10, 2, 'Ein Blitz springt vom ersten Ziel auf bis zu vier weitere Feinde über.'),
@@ -77,7 +77,7 @@ const FALLBACK_ITEMS = Object.fromEntries([
   item('armor_elf_1', 'Waldläuferleder', 'armor', 'common', 30, { def: 3, hp: 10 }, 'Weiches Leder in den Farben des Unterholzes.', ['elf']),
   item('armor_elf_2', 'Schattenlaubgewand', 'armor', 'rare', 234, { def: 7, hp: 25, dodgeCostPct: -0.1 }, 'Raschelt nicht, selbst wenn man durch trockenes Laub rollt.', ['elf']),
   item('armor_dwarf_1', 'Schürfer-Kettenhemd', 'armor', 'common', 30, { def: 5, hp: 15 }, 'Klirrt gemütlich. Hält mehr aus, als es aussieht.', ['dwarf']),
-  item('armor_human_1', 'Gefütterter Wams', 'armor', 'common', 30, { def: 4, hp: 12 }, 'Warm, fest vernäht und mit vielen Taschen.', ['human']),
+  item('armor_human_1', 'Gefüttertes Wams', 'armor', 'common', 30, { def: 4, hp: 12 }, 'Warm, fest vernäht und mit vielen Taschen.', ['human']),
   item('flask_moss', 'Glutmoos-Flakon', 'trinket', 'common', 30, { potionPower: 0.3 }, 'Ein Fingerhut Glutmoos im Trank wärmt bis in die Zehen.'),
   item('ring_glimmer', 'Glimmerring', 'trinket', 'uncommon', 80, { crit: 0.05 }, 'Ein schmaler Ring, der im Dunkeln einen Hauch von Licht hält.'),
   item('vial_oil', 'Phiole mit Laternenöl', 'trinket', 'uncommon', 80, { emberGain: 0.35 }, 'Milo schwört, dass die Herdglut damit schneller Atem holt.'),
@@ -126,7 +126,7 @@ const MOD_LABELS = {
   potionPower: ['Trankwirkung', true], xpPct: ['Erfahrung', true], goldPct: ['Goldfund', true],
   emberGain: ['Glutaufladung', true], dodgeCostPct: ['Ausweichkosten', true], blockCostPct: ['Blockkosten', true],
   fireDmgPct: ['Feuerschaden', true], natureDmgPct: ['Naturschaden', true], lightDmgPct: ['Lichtschaden', true],
-  physDmgPct: ['Waffenschaden', true], resFire: ['Feuerresistenz', true], resFrost: ['Frostresistenz', true],
+  physDmgPct: ['Waffenschaden', true], dmgPct: ['Schaden', true], resFire: ['Feuerresistenz', true], resFrost: ['Frostresistenz', true],
   resShadow: ['Schattenresistenz', true], resNature: ['Naturresistenz', true], thornsPct: ['Dornen', true],
   killHealPct: ['Leben pro besiegtem Feind', true], lowHpAtkPct: ['Schaden bei wenig Leben', true],
   fullHpDmgPct: ['Schaden gegen unverletzte Feinde', true],
@@ -153,7 +153,7 @@ export const LORE_TIPS = [
   'Nur Milo kann die Herdglut tragen. Fällt er, bleibt dir wenig Zeit, ihm aufzuhelfen.',
   'Ist die Glut gefüllt, entfesselt Milo den Glutstoß: Er versengt die Fahlen und heilt euch beide.',
   'Gehaltene Angriffe treffen härter, kosten aber mehr Ausdauer.',
-  'Die Fahlen meiden das Licht. Wo ein Wachfeuer brennt, hat die Dämmerung keine Macht.',
+  'Wärme lockt die Fahlen an, helles Licht tut ihnen weh. Milos Glut kann beides.',
   'Schick Milo ins Versteck, wenn ein Kampf zu wild wird.',
   'Abseits des Weges warten Truhen und alte Lehrsteine.',
   'Im Nachtlager verteilst du Fähigkeitspunkte und kaufst beim Händler ein.',
@@ -189,10 +189,14 @@ export const GAME_OVER_REASONS = {
 };
 
 export const EPILOGUE = [
-  'Über der Dämmerfeste brennt das Morgenfeuer.',
-  'Von Gipfel zu Gipfel antworten die Wachfeuer, und zum ersten Mal seit langer Zeit hebt sich die Sonne über Aldermark.',
-  'Milo Distelkamm stellt die kleine Messinglaterne ab. Sie ist leer – und doch warm.',
-  '{hero} sieht dem Licht nach, bis es das Tal erreicht. Der Weg war lang. Er hat sich gelohnt.',
+  'Im Lampenhaus von Distelgrund hängt wieder ein Hut am Haken. Er ist seinem Besitzer immer noch zu groß.',
+  {
+    elf: 'Im Sommer lernt Milo schwimmen. Sylwen sagt, er lüge inzwischen deutlich besser.',
+    dwarf: 'In Tiefenhall gibt es dienstags Krapfen. Haken einundvierzig ist wieder besetzt.',
+    human: 'In Aldenthal deckt Kael das Dach der Bäckerei. Milo hält die Leiter. Beides wird schief.',
+  },
+  'Auf dem Sturmgrat zählt jemand jeden Abend sieben Feuer. Manchmal acht.',
+  'Und jeden Abend kürzt Milo den Docht.',
 ];
 
 export const CREDITS = [

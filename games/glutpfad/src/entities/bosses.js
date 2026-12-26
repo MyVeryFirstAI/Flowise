@@ -195,7 +195,7 @@ class Hazards {
     liveHazards.add(this);
   }
 
-  _scene() { return G.scene ?? this.owner.group.parent ?? null; }
+  _scene() { return G.scene ?? this.owner?.group.parent ?? null; }
 
   _ensureMesh() {
     if (this.mesh) return;
@@ -486,6 +486,14 @@ class Hazards {
     }
     this.beams.length = 0; this.zones.length = 0; this.rings.length = 0; this.strikes.length = 0;
   }
+}
+
+/** The meshes a boss creates during the fight, so that their shaders can be prepared while the chapter loads. */
+export function createHazardPreview() {
+  const h = new Hazards(null);
+  h._ensureMesh();
+  h._beam(0);
+  return h;
 }
 
 // ───────────────────────────────────────────── pattern helpers ─────────────────────────────────────────────
@@ -1484,7 +1492,7 @@ export const BOSSES = {
         { id: 'moorbrut', kind: 'summon', range: 30, type: 'moorkriecher', count: 2, max: 3, windup: 1.2, recover: 0.9, clip: 'summon',
           sfx: 'spell_nature', cooldown: 20, first: 8 },
       ] },
-      { hpBelow: 0.6, name: 'Der Sog', rest: 0.75, enter: { say: 'Kommt näher. Das Moor ist hungrig.' }, patterns: [
+      { hpBelow: 0.6, name: 'Der Sog', rest: 0.75, enter: { say: 'Kommt näher. Mir ist so kalt.' }, patterns: [
         MM_HIEB, MM_PEITSCHE, MM_SPOREN,
         { id: 'sog', kind: 'gust', mode: 'pull', range: 14, r: 14, force: 5.6, dur: 2.6, windup: 0.95, recover: 0.2, clip: 'summon',
           fx: 'leaves', cooldown: 13, first: 3, weight: 1.6,
@@ -1493,7 +1501,7 @@ export const BOSSES = {
         { id: 'irrlichter', kind: 'summon', range: 30, type: 'irrlicht', count: 2, max: 3, windup: 1.1, recover: 0.8, clip: 'summon',
           sfx: 'ghost_wail', cooldown: 16, first: 5 },
       ] },
-      { hpBelow: 0.3, name: 'Fäulnis', rest: 0.6, atk: 1.1, enter: { say: 'IHR … WERDET … WURZELN!', glow: 1.8 }, patterns: [
+      { hpBelow: 0.3, name: 'Fäulnis', rest: 0.6, atk: 1.1, enter: { say: 'NIE … WIEDER … KALT!', glow: 1.8 }, patterns: [
         MM_HIEB,
         { ...MM_PEITSCHE, id: 'wurzelsturm', count: 3, waves: 3, waveGap: 0.8, follow: true, cooldown: 7 },
         { id: 'wurzelstern', kind: 'lines', range: 12, count: 7, fan: TAU, length: 13, width: 1.5, waves: 2, waveGap: 1.0, windup: 1.2, recover: 1.4,
@@ -1510,16 +1518,16 @@ export const BOSSES = {
   },
 
   varga: {
-    id: 'varga', typeId: 'varga', name: 'Hauptmann Varga Rotdorn', title: 'Herrin der Rotdorn-Bande', model: 'varga', ai: 'boss', boss: true,
+    id: 'varga', typeId: 'varga', name: 'Hauptfrau Varga Rotdorn', title: 'Herrin der Rotdorn-Bande', model: 'varga', ai: 'boss', boss: true,
     hp: 6700, atk: 7.2, def: 6, speed: 5.3, poise: 75, xp: 230, gold: 110, loot: ['band_blood'],
     arena: 22, move: 'duel', rest: 0.9, voice: null, deathFx: 'dust', music: 'boss',
     guard: { power: 0.75, arc: 2.4, stamina: 60, cost: 0.9 },
     intro: [{ who: 'varga', text: 'Schöne Laterne. Die nehm ich mir – und eure Köpfe dazu.' }],
     hint: 'Sie blockt fast alles! Warte, bis sie selbst zuschlägt!',
-    death: 'Verdammt … gut gekämpft …',
+    death: 'Schluss. Ich hab genug.',
     phases: [
       { hpBelow: 1, name: 'Die Hauptfrau', patterns: [VG_TANZ, VG_FINTE, VG_AUSFALL, VG_MESSER] },
-      { hpBelow: 0.62, name: 'Rauch und Stahl', rest: 0.8, enter: { say: 'Schützen! Spickt sie!', clip: 'roar' }, patterns: [
+      { hpBelow: 0.62, name: 'Rauch und Stahl', rest: 0.8, enter: { say: 'Hanne! Ein Warnschuss. Oder zehn.', clip: 'roar' }, patterns: [
         VG_TANZ, VG_FINTE, VG_AUSFALL, VG_RAUCH,
         { id: 'armbrustsalve', kind: 'barrage', range: 30, count: 6, gap: 0.38, r: 1.7, warn: 1.0, mode: 'track', visual: 'bolt', damage: 1,
           stagger: 12, knockback: 2, windup: 0.6, recover: 0.4, clip: 'roar', hitSfx: 'arrow_hit', fx: 'dust', cooldown: 13, first: 2 },
@@ -1644,7 +1652,7 @@ export const BOSSES = {
         { id: 'albtraum', kind: 'summon', range: 30, type: 'schattenalb', count: 1, max: 2, windup: 1.1, recover: 0.8, clip: 'summon', cooldown: 24,
           first: 3 },
       ] },
-      { hpBelow: 0.3, name: 'Zerrissene Fäden', rest: 0.65, atk: 1.15, enter: { say: 'GEBT MIR DAS LICHT!', glow: 2 }, patterns: [
+      { hpBelow: 0.3, name: 'Zerrissene Fäden', rest: 0.65, atk: 1.15, enter: { say: 'LASST ES DOCH ENDLICH DUNKEL SEIN!', glow: 2 }, patterns: [
         NW_STICH, NW_LANZEN, { ...NW_FESSEL, cooldown: 16, first: 5, force: 3.2 },
         { ...NW_SCHLEIER, cooldown: 5, then: { id: 'nachtfaecher', kind: 'fan', projectile: 'shadow', speed: 12, count: 5, arc: 1.1, windup: 0.6,
           recover: 0.8, damage: 0.8, clip: 'cast', sfx: 'spell_shadow', color: 0x8a4dff } },
@@ -1698,18 +1706,18 @@ export const BOSSES = {
     resist: { shadow: 0.3, light: 1.4 }, statusImmune: { weaken: true }, knockResist: 0.9,
     guard: { power: 0.7, arc: 2.2, stamina: 70, cost: 0.9 },
     intro: [{ who: 'vhar', text: 'Ihr bringt mir die Herdglut selbst? Wie aufmerksam.' }],
-    death: 'Die Flamme … sie war nie … erloschen …',
+    death: 'So … leise …',
     phases: [
       { hpBelow: 1, name: 'Der Fürst', patterns: [VH_FOLGE, VH_FINTE, VH_STOSS, VH_LANZE, VH_SCHRITT] },
       { hpBelow: 0.66, name: 'Die Finsternis', move: 'keepaway', pref: [6, 11], guard: false, rest: 0.85,
-        enter: { say: 'Genug gespielt. Seht, was Dämmerung wirklich ist.', form: 2, clear: true, env: { preset: 'gloom' } }, patterns: [
+        enter: { say: 'Jedes Feuer, das ich hütete, hat mir jemanden genommen.', form: 2, clear: true, env: { preset: 'gloom' } }, patterns: [
           VH_FOLGE, VH_STOSS, VH_FLUCHT, VH_SPIRALE, VH_TEICHE,
           { id: 'finsternis', kind: 'eclipse', range: 60, r: 40, windup: 3.2, recover: 1.8, damage: 3.2, cooldown: 26, first: 6, weight: 3 },
           { id: 'daemmerstrahl', kind: 'beam', range: 18, minRange: 2, count: 2, fan: Math.PI, sweep: 2.1, dur: 3, length: 20, width: 1, windup: 1.0,
             recover: 1.2, damage: 0.45, clip: 'lance', color: 0x7f8cff, cooldown: 12 },
         ] },
       { hpBelow: 0.33, name: 'Letzte Dämmerung', move: 'keepaway', pref: [5, 10], guard: false, rest: 0.6, atk: 1.15, speed: 1.1,
-        enter: { say: 'NEIN! Diese Glut wird VERLÖSCHEN!', form: 3, glow: 2.2 }, patterns: [
+        enter: { say: 'Nie wieder Feuer! Nirgends!', form: 3, glow: 2.2 }, patterns: [
           VH_FLUCHT, VH_TEICHE,
           { ...VH_FOLGE, id: 'klingenwirbel', cooldown: 3,
             hits: [{ clip: 'attack1', damage: 0.9 }, { clip: 'attack2', damage: 0.9 }, { clip: 'attack1', damage: 0.9 },

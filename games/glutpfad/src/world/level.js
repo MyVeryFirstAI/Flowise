@@ -3,6 +3,7 @@ import * as THREE from '../three.js';
 import { G } from '../core/ctx.js';
 import { clamp, makeRng } from '../core/util.js';
 import { createTerrain, resolvePoint } from './terrain.js';
+import { prepareGround } from '../render/materials.js';
 import { CollisionWorld } from './collision.js';
 import { NavGrid } from './nav.js';
 import { buildWater } from './water.js';
@@ -305,6 +306,7 @@ export async function buildLevel(chapterDef, { onProgress } = {}) {
   const t1 = performance.now();
 
   await progress(0.35, 'Boden weben …');
+  await prepareGround(terrain.biome, (share) => progress(0.35 + 0.17 * share, 'Boden weben …'));
   const quality = G.renderer?.quality;
   level.root.add(terrain.buildMeshes(quality === 'low' || quality === 'high' ? quality : 'medium'));
   level._offQuality = G.events?.on?.('quality:changed', (e) => terrain.setQuality(e?.tier)) ?? null;

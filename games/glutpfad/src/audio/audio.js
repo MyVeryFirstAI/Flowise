@@ -7,6 +7,8 @@ import { createKit, createSfx, mtof } from './sfx.js';
 import { createMusic } from './music.js';
 
 const LOOKAHEAD = 0.25;      // seconds scheduled ahead of the audio clock
+const LOADING_AHEAD = 3;     // … while a chapter loads: building the world blocks the timer for moments at a time
+const CLOCK_CHECK_MS = 300;  // a running context whose clock stands still this long is dead (seen on iPhones after calls)
 const TICK_MS = 60;          // look-ahead timer period
 const MAX_HEAR_DIST = 75;    // positional sounds beyond this are dropped
 const CALM_STATES = new Set(['title', 'menu', 'chapterEnd']);      // no combat layer here, however the fight ended
@@ -387,6 +389,7 @@ export function createAudio() {
   let ctx = null, eng = null, timer = 0;
   let inited = false, userSuspended = false, muted = false;
   let lastTick = 0, autoIntensity = true, explicitAmbienceAt = -1e9;
+  let clockT = 0, checkNext = false, dead = false;      // see checkClock()
   let resumingUntil = 0, seenMusicVol, seenSfxVol;      // seen*: the G.settings values last applied
   const want = { music: 'none', fade: 2, ambience: 'none', intensity: 0, musicVol: 0.7, sfxVol: 0.9 };
   const recentCue = new Map();           // cue name → performance.now() of the last play
@@ -399,7 +402,28 @@ export function createAudio() {
 
   function tick() {
     lastTick = nowMs();
-    if (running()) eng.advance(ctx.currentTime + LOOKAHEAD);
+    if (!running()) return;
+    if (G.game?.loading) eng.music.advance(ctx.currentTime + LOADING_AHEAD);
+    eng.advance(ctx.currentTime + LOOKAHEAD);
+  }
+
+  /** After a return to the page: does the clock really run? First remedy is a restart, the last one a new context (needs a tap). */
+  function checkClock(step = 0) {
+    clearTimeout(clockT);
+    if (!ctx || userSuspended) return;
+    const mine = ctx, from = ctx.currentTime;
+    clockT = setTimeout(() => {
+      if (ctx !== mine || userSuspended || document.hidden || ctx.state !== 'running' || ctx.currentTime > from) return;
+      if (step > 0) { dead = true; return; }
+      ctx.suspend().then(() => ctx.resume()).catch(() => {}).finally(() => { if (ctx === mine) checkClock(1); });
+    }, CLOCK_CHECK_MS);
+  }
+
+  function dropContext() {
+    clearInterval(timer);
+    clearTimeout(clockT);
+    ctx?.close?.().catch(() => {});
+    ctx = null; eng = null; dead = false;
   }
 
   function resumeContext() {
@@ -460,7 +484,7 @@ export function createAudio() {
   function onVisibility() {
     if (!ctx) return;
     if (document.hidden) { if (ctx.state === 'running') ctx.suspend().catch(() => {}); }
-    else resumeContext();
+    else { resumeContext(); checkNext = true; checkClock(); }
   }
 
   const onGesture = () => api.unlock();
@@ -498,6 +522,7 @@ export function createAudio() {
     /** Create/resume the AudioContext. Must run inside a user gesture the first time. */
     unlock() {
       try {
+        if (dead) dropContext();
         if (!ctx) {
           createContext();
           if (ctx) {      // a silent buffer started inside the gesture unlocks iOS output
@@ -507,6 +532,7 @@ export function createAudio() {
           }
         }
         resumeContext();
+        if (checkNext) { checkNext = false; checkClock(); }
       } catch (err) { console.warn('[audio] unlock failed', err); }
       return !!ctx;
     },
@@ -607,9 +633,8 @@ export function createAudio() {
     /** Remove listeners and close the context. */
     dispose() {
       for (const off of offs.splice(0)) off();
-      clearInterval(timer);
-      ctx?.close?.().catch(() => {});
-      ctx = null; eng = null; inited = false;
+      dropContext();
+      inited = false;
     },
 
     /** 'off' (no context yet / unsupported) | 'suspended' | 'running' | 'closed' */

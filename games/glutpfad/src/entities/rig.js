@@ -426,14 +426,17 @@ const RIM = [0.17, 0.2, 0.27];
 const FILL = 0.07;
 export const HERO_FILL = 0.16;
 
+/** Fading (corpses, foes that melt into shadow) thins the pixels out: blending would need a second shader in the middle of a fight. */
+const FADE_BODY = 'if (uFade < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= uFade) discard;\n';
+
 /**
  * Create the vertex-colour material used by rigs and weapons: per-vertex surface, a cool rim light and a trace of fill.
  * Returns the material with .userData.uniforms {uGlow, uFlash, uRim, uFill, uAura, uVeil (0 = never dithered, see
- * render/sight.js)}. With `dusk` it also gets {uDusk, uTime, uSpan}: cloth and
+ * render/sight.js), uFade (see setOpacity)}. With `dusk` it also gets {uDusk, uTime, uSpan}: cloth and
  * skin below the head dissolve from the ground upwards into night with cold stars in it (uDusk 0 … 1, uSpan = rest heights).
  */
 export function createRigMaterial(dusk = false) {
-  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) }, uVeil: { value: 1 }, uSight, uGrain: { value: getNoiseTexture() } };
+  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) }, uVeil: { value: 1 }, uFade: { value: 1 }, uSight, uGrain: { value: getNoiseTexture() } };
   if (dusk) Object.assign(uniforms, { uDusk: { value: 0 }, uTime: { value: 0 }, uSpan: { value: new THREE.Vector2(0, 2) } });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   mat.userData.uniforms = uniforms;
@@ -443,8 +446,8 @@ export function createRigMaterial(dusk = false) {
       .replace('#include <common>', '#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;\nvarying vec3 vRest;\nvarying vec3 vRestN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvRest = position;\nvRestN = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nuniform sampler2D uGrain;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;\nuniform float uVeil;\n${SIGHT_PARS}${dusk ? DUSK_HEAD : ''}`)
-      .replace('#include <clipping_planes_fragment>', sightBody('0.3, 1.2', 0.3, 'uVeil > 0.0'))
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nvarying vec3 vRest;\nvarying vec3 vRestN;\nuniform sampler2D uGrain;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;\nuniform float uVeil;\nuniform float uFade;\n${SIGHT_PARS}${dusk ? DUSK_HEAD : ''}`)
+      .replace('#include <clipping_planes_fragment>', `${FADE_BODY}${sightBody('0.3, 1.2', 0.3, 'uVeil > 0.0')}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${RIG_SURFACE}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * vSurf.x - gRelief * 0.12 * (1.0 - gSkin), 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vSurf.y;')
@@ -459,7 +462,7 @@ export function createRigMaterial(dusk = false) {
         ${RIG_LIGHT}`)
       .replace('#include <opaque_fragment>', `${RIG_SHOULDER}\n#include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-6' : 'glut-rig-6');
+  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-7' : 'glut-rig-7');
   return mat;
 }
 
@@ -728,12 +731,9 @@ export class Rig {
     this.mesh.castShadow = on && this._solid;
   }
 
-  /** Fade the whole character (1 = opaque). */
+  /** Fade the whole character (1 = opaque). Never switches the shader. */
   setOpacity(a) {
-    const m = this.material;
-    const tr = a < 0.999;
-    if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
-    m.opacity = a;
+    this.material.userData.uniforms.uFade.value = a > 0.999 ? 1 : a;
     this._solid = a > 0.5;
     this.mesh.castShadow = this._solid && this._shadow;
   }

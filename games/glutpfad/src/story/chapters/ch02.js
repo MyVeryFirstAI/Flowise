@@ -3,7 +3,7 @@
 // Route: Waldrand → gespaltene Alte → krumme Alte → Schwarzer Teich → Köhlerplatz → Wegstein → Wolfsschlucht → Mondlichtung.
 export default {
   id: 'ch02', index: 1, title: 'Der Flüsterwald', subtitle: 'Kapitel 2',
-  recap: 'Das Dorffeuer brennt, und Milo trägt die Herdglut nach Norden. Veits Hut und Pfeife stecken in seiner Tasche. Vor euch liegt der Flüsterwald, und die Laterne wird mit jeder Stunde kleiner.',
+  recap: 'Das Dorffeuer brennt, und Milo trägt die Herdglut nach Norden. Veits Hut und die Dochtschere stecken in seiner Tasche. Vor euch liegt der Flüsterwald, und die Laterne wird mit jeder Stunde kleiner.',
   enemyLevel: 2, music: 'forest',
   env: { preset: 'night', exposure: 1.8, weather: 'fireflies', weatherIntensity: 0.8 },
   terrain: {
@@ -102,6 +102,14 @@ export default {
       { do: 'fight', text: 'Lösche die Irrlichter', groups: [{ type: 'irrlicht', count: 3, at: 'senke', spread: 10 }], waves: [[{ type: 'wicht', count: 3, at: 'senke', spread: 9 }]] },
       { do: 'say', mode: 'bark', lines: [{ who: 'milo', text: 'Die arme Seele mit dem Karren ist ihnen auch gefolgt.' }] },
     ] },
+    { id: 'rudel', at: [174, 372], r: 9, once: true, run: [
+      { do: 'sfx', name: 'howl' },
+      { do: 'cutscene', shots: [
+        { from: [196, 1.8, 357.5], lookAt: [204, 1.5, 351], to: [193.5, 1.7, 360], dur: 2.8 },
+        { from: [173, 1.7, 377], lookAt: 'hero', dur: 2.8, say: [{ who: 'hero', text: { elf: 'Zu viele. Sie treiben uns. Lauf, Milo!', dwarf: 'Das ist kein Rudel, das ist ein Umzug! Lauf!', human: 'Hier können wir nicht stehen bleiben. Lauf!' } }] },
+        { from: [156, 6.8, 383.5], lookAt: [138, 1.8, 408], to: [150, 6.4, 387.5], lookAtTo: [128, 1, 430], dur: 2.6 },
+      ] },
+    ] },
     { id: 'wegweiser', at: [180, 588], r: 9, once: true, run: [
       { do: 'say', mode: 'bark', lines: [{ who: 'milo', text: 'Moorwacht, steht da. Und darunter hat jemand geritzt: Lieber nicht.' }] },
     ] },
@@ -137,7 +145,7 @@ export default {
 
     // ── 2. The crooked tree: hold the wolves off while Milo asks ──
     { do: 'say', mode: 'bark', async: true, lines: [
-      { who: 'hero', text: { elf: 'Sie halten Abstand zum Licht. Also machen wir mehr davon.', dwarf: 'Vor dir haben die Angst, Milo. Vor dir! Merk dir das Gefühl.', human: 'Sie meiden die Laterne. Je heller sie brennt, desto besser für uns.' } },
+      { who: 'hero', text: { elf: 'Die Wärme lockt sie, das helle Licht tut ihnen weh. Also machen wir mehr davon.', dwarf: 'Vor dir haben die Angst, Milo. Vor dir! Merk dir das Gefühl.', human: 'Sie meiden die Laterne. Je heller sie brennt, desto besser für uns.' } },
     ] },
     { do: 'goto', to: 'krumme', r: 9, text: 'Finde den zweiten alten Baum' },
     { do: 'say', lines: [
@@ -145,7 +153,7 @@ export default {
       { who: 'milo', text: 'Ihr Harz sitzt tief. Ich muss sie richtig bitten. Das dauert. Und Singen macht Lärm.' },
       { who: 'hero', text: { elf: 'Sing. Um den Lärm kümmere ich mich.', dwarf: 'Sing du. Ich mache den Takt.', human: 'Sing leise. Ich höre auf den Rest.' } },
     ] },
-    { do: 'defend', text: 'Beschütze Milo, während er um das Harz bittet', at: [94, 169], duration: 31, task: 'pray', waves: [
+    { do: 'defend', label: 'Milo singt für den Baum', text: 'Beschütze Milo, während er um das Harz bittet', label: 'Milo bittet um das Harz', at: [94, 169], duration: 31, task: 'pray', waves: [
       { t: 3, groups: [{ type: 'fahlwolf', count: 2, at: [108, 180], spread: 7 }] },
       { t: 12, groups: [{ type: 'wicht', count: 3, at: [112, 156], spread: 7 }] },
       { t: 21, groups: [{ type: 'fahlwolf', count: 1, at: [108, 180], spread: 7 }, { type: 'wicht_speer', count: 2, at: [114, 166], spread: 5 }] },
@@ -260,13 +268,10 @@ export default {
     { do: 'goto', to: [180, 370], r: 7, text: 'Geh durch das Wurzeltor' },
 
     // ── 6. The hunt through the ravine ──
-    { do: 'sfx', name: 'howl' },
-    { do: 'cutscene', shots: [
-      { from: [163, 7, 379], lookAt: [142, 2, 402], to: [152, 6.5, 386], lookAtTo: [128, 1, 430], dur: 4, say: [{ who: 'hero', text: { elf: 'Zu viele. Sie treiben uns. Lauf, Milo!', dwarf: 'Das ist kein Rudel, das ist ein Umzug! Lauf!', human: 'Hier können wir nicht stehen bleiben. Lauf!' } }] },
-    ] },
+    // The look back at the pack is the trigger 'rudel': it needs the wolves of the first wave.
     { do: 'music', track: 'boss' },
-    { do: 'flee', text: 'Lauf durch die Schlucht!', to: 'schluchtende', r: 9, time: 65, waves: [
-      { t: 1, groups: [{ type: 'fahlwolf', count: 2, at: [190, 362], spread: 5 }] },
+    { do: 'flee', text: 'Lauf durch die Schlucht!', to: 'schluchtende', r: 9, time: 74, waves: [
+      { t: 0, groups: [{ type: 'fahlwolf', count: 3, at: [207, 347], spread: 4 }] },
       { t: 9, groups: [{ type: 'fahlwolf', count: 1, at: [128, 428], spread: 5 }] },
       { t: 18, groups: [{ type: 'wicht', count: 2, at: [142, 474], spread: 5 }] },
     ] },

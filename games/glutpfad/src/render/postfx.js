@@ -294,6 +294,16 @@ export function createPostFx(three) {
       draw(composite, null);
     },
 
+    /** Compile all shaders of a scene for this chain without blocking where the browser can. Resolves when they are linked. */
+    compile(scene, camera) {
+      if (!sceneTarget) buildTargets();
+      if (!composite) buildComposite();
+      three.setRenderTarget(sceneTarget);         // the shaders depend on the target they draw into
+      const linked = three.compileAsync(scene, camera);
+      three.setRenderTarget(null);
+      return linked;
+    },
+
     dispose() {
       disposeTargets();
       geometry.dispose();

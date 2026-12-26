@@ -143,7 +143,7 @@ export default {
     { type: 'ruin_tower', at: [72, 456], rot: 2.4, variant: 2, scale: 2.4 },
 
     // ── reading terrace with the library lamp
-    { type: 'beacon', id: 'leuchte', at: 'leuchte', rot: 3.3, scale: 0.62 },
+    { type: 'pillar', at: 'leuchte', rot: 3.3, variant: 1, scale: 0.28 }, { type: 'brazier', id: 'leuchte', at: [178, 1.7, 506], rot: 3.3, scale: 0.55 },
     { type: 'wall', from: [190, 494], to: [187, 512], height: 1.1, seal: false }, { type: 'wall', from: [160, 506], to: [168, 515], height: 1.1, seal: false },
     { type: 'pillar', at: [163, 500], variant: 0 }, { type: 'pillar', at: [187, 489], variant: 0 }, { type: 'ruin_pillar', at: [170, 514], variant: 2 },
     { type: 'ruin_arch', at: [152, 475], rot: 0.75, variant: 0, scale: 1.2 }, { type: 'tree', species: 'birch', at: [166, 511], scale: 0.9 },
@@ -165,7 +165,7 @@ export default {
     { id: 'wirtin', model: 'ghost', name: 'Wirtin', at: [165, 74.5], yaw: 0.6 },
     { id: 'adda', model: 'ghost', name: 'Bäckerin Adda', at: [113.5, 151.6], yaw: 0.95 },
     { id: 'torbrecht', model: 'ghost', name: 'Schmied Torbrecht', at: [151.6, 206.6], yaw: 3.6 },
-    { id: 'mirle', model: 'ghost', name: 'Mirle', at: [203, 231.6], yaw: 3.9 },
+    { id: 'mirle', model: 'ghost', name: 'Mirle', look: { scale: 0.7 }, at: [203, 231.6], yaw: 3.9 },
     { id: 'gaertner', model: 'ghost', name: 'Gärtner', at: [67, 201], yaw: 0.6, wander: 3 },
   ],
   triggers: [
@@ -206,12 +206,12 @@ export default {
     { do: 'say', mode: 'bark', lines: [{ who: 'milo', text: 'Da läuft jemand Streife. Ohne Gesicht.' }] },
     { do: 'hint', text: 'Angriff gedrückt halten: Ein schwerer Schlag bricht die Deckung.', action: 'attack', dur: 10 },
     { do: 'fight', text: 'Brich die Deckung des Aschenritters', groups: [{ type: 'aschenritter', count: 1, at: 'gasse', spread: 8 }] },
-    { do: 'give', xp: 150, gold: 15 },
     { do: 'say', lines: [
       { who: 'milo', text: 'In der Rüstung steckt nur Asche. Und ein sehr alter Dienstplan.' },
       { who: 'hero', text: { elf: 'Auch ein toter Baum bleibt stehen, bis ihn jemand umlegt.', dwarf: 'Leeres Blech, volle Pflicht. Etwas Traurigeres habe ich noch nie verdroschen.',
         human: 'Fünfzig Schritte hin, fünfzig zurück. Die Runde habe ich ihnen beigebracht.' } },
     ] },
+    { do: 'give', xp: 150, gold: 15 },
     { do: 'goto', to: 'markt', r: 10, text: 'Geh weiter zum Marktplatz' },
     { do: 'say', lines: [
       { who: 'adda', text: 'Mohnwecken! Die letzten zwei! Heute verdoppeln sie das Feuer, da schläft keiner!' },
@@ -259,7 +259,7 @@ export default {
       { who: 'hero', text: { elf: 'Ruhe ist hier das Teuerste. Lies schnell.', dwarf: 'Lies nur. Den Lärm mache ich.', human: 'Lies, Milo. Ganz gleich, was drinsteht.' } },
     ] },
     { do: 'env', set: { preset: 'gloom', weather: 'ash', weatherIntensity: 1.3, eclipse: 0, fogDensity: 0.0145, exposure: 1.42 }, dur: 6 },
-    { do: 'defend', text: 'Beschütze Milo, während er die Chronik liest', at: 'pult', duration: 44, task: 'read', object: 'chronik',
+    { do: 'defend', label: 'Milo liest die Chronik', text: 'Beschütze Milo, während er die Chronik liest', at: 'pult', duration: 44, task: 'read', object: 'chronik',
       waves: [
         { t: 3, groups: [{ type: 'wicht', count: 3, at: [190, 330], spread: 8 }] },
         { t: 16, groups: [{ type: 'aschenritter', count: 1, at: [180, 324], spread: 7 }, { type: 'aschenschuetze', count: 1, at: [192, 334], spread: 7 }] },
@@ -279,34 +279,54 @@ export default {
         human: 'Er hat dasselbe verloren wie ich. Ich hatte nur mehr Glück mit dem Danach.' } },
     ] },
     { do: 'give', xp: 300 },
-    { do: 'npc', id: 'mirle', model: 'ghost', name: 'Mirle', at: [131.5, 361], yaw: 1.3 },
+    { do: 'npc', id: 'mirle', model: 'ghost', name: 'Mirle', look: { scale: 0.7 }, at: [131.5, 361], yaw: 1.3 },
     { do: 'goto', to: 'stufen', r: 6, text: 'Geh zu den Stufen über dem Vogtshof' },
-    { do: 'say', lines: [
-      { who: 'mirle', text: 'Ich bin schon mal vorgegangen. Seht ihr meinen Vater? Er heißt Vharen.' },
-      { who: 'milo', text: '{hero} … was sagt man da?' },
+    { do: 'teleport', to: [134.6, 357.5], face: 'mirle', fade: false },
+    { do: 'milo', mode: 'stay', at: [131.75, 360.45] },
+    { do: 'cutscene', shots: [
+      { from: [134.05, 1.25, 360.3], lookAt: [131.6, 0.98, 360.7], to: [133.8, 1.2, 360.35], dur: 5, say: [{ who: 'mirle', text: 'Ich bin schon mal vorgegangen. Seht ihr meinen Vater? Er heißt Vharen.' }] },
+      { from: [133.1, 1.1, 362.2], lookAt: [132, 0.95, 359.9], dur: 3, say: [{ who: 'milo', text: '{hero} … was sagt man da?' }] },
     ] },
     { do: 'choice', prompt: 'Mirle wartet auf ihren Vater. Was sagt Milo ihr?', options: [
       { text: '„Du hast genug gewartet. Du darfst schlafen gehen.“', set: { ghostRested: true }, run: [
-        { do: 'say', lines: [
-          { who: 'milo', text: 'Er kann heute nicht kommen, Mirle. Aber du musst nicht mehr wach bleiben.' },
-          { who: 'mirle', text: 'Ist er böse, wenn ich nicht warte?' },
-          { who: 'milo', text: 'Nein. Halt die Hände an die Laterne. So. Ganz warm, oder?' },
-          { who: 'mirle', text: 'Oh. Das ist schön. Gebt ihm sein Siegel, ja? Er vergisst es immer …' },
+        { do: 'cutscene', shots: [
+          { from: [135, 1.2, 362], lookAt: [131.8, 1.1, 360.4], to: [134.7, 1.2, 361.9], dur: 5.4, say: [{ who: 'milo', text: 'Er kann heute nicht kommen, Mirle. Aber du musst nicht mehr wach bleiben.' }] },
+          { from: [133.5, 1.4, 361.2], lookAt: [134.4, 1.15, 357.8], to: [133.6, 1.35, 360.9], dur: 5.4, say: [{ who: 'hero', text: { elf: 'Auch ein Posten darf enden, Mirle. Das habe ich sehr spät gelernt.', dwarf: 'Schicht ist Schicht, Mädchen. Aber deine ist längst um. Ehrlich verdient.', human: 'Mirle. Ich habe gesagt, du sollst warten. Das war falsch. Es tut mir leid.' } }] },
+          { from: [134.05, 1.25, 360.3], lookAt: [131.6, 0.98, 360.7], to: [133.8, 1.2, 360.35], dur: 8.4, say: [
+            { who: 'mirle', text: { elf: 'Du redest wie meine Großmutter. Aber deine Ohren sind lustiger.', dwarf: 'Du bist ja kaum größer als ich. Musst du auch schon ins Bett?', human: 'Du bist der Mann vom Tor. Du bist ja zurückgekommen.' } },
+            { who: 'mirle', text: 'Ist er böse, wenn ich nicht warte?' }] },
         ] },
-        { do: 'npc', id: 'mirle', remove: true },
+        { do: 'milo', mode: 'stay', light: 1.5 },
+        { do: 'cutscene', shots: [
+          { from: [134.8, 1.15, 361.9], lookAt: [131.8, 1.05, 360.4], to: [134.3, 1.1, 361.6], dur: 5.6, say: [{ who: 'milo', text: 'Nein. Halt die Hände an die Laterne. So. Ganz warm, oder?' }] },
+        ] },
+        { do: 'npc', id: 'mirle', aura: 0xffb860, glow: 1.8 },
+        { do: 'cutscene', shots: [
+          { from: [134.05, 1.25, 360.3], lookAt: [131.6, 0.98, 360.7], to: [133.8, 1.2, 360.35], dur: 6, say: [{ who: 'mirle', text: 'Oh. Das ist schön. Gebt ihm sein Siegel, ja? Er vergisst es immer …' }] },
+        ] },
+        { do: 'npc', id: 'mirle', remove: true, fade: 2.6 },
+        { do: 'cutscene', shots: [
+          { from: [134.3, 1.1, 361.6], lookAt: [131.8, 1.05, 360.4], to: [135, 1.4, 362.1], dur: 4, say: [{ who: 'milo', text: 'Schlaf gut, Mirle.' }] },
+        ] },
         { do: 'give', xp: 150, item: 'seal_warden' },
-        { do: 'say', mode: 'bark', lines: [{ who: 'milo', text: 'Schlaf gut, Mirle.' }] },
       ] },
       { text: '„Er lebt. Wir bringen ihm einen Gruß von dir.“', set: { ghostRested: false }, run: [
-        { do: 'say', lines: [
-          { who: 'milo', text: 'Er ist weit weg, Mirle. Aber wir gehen zu ihm. Soll ich etwas ausrichten?' },
-          { who: 'mirle', text: 'Sagt ihm, ich hab die Suppe warm gestellt. Und dass ich nicht böse bin.' },
-          { who: 'milo', text: 'Das … merke ich mir. Wort für Wort.' },
-          { who: 'mirle', text: 'Dann warte ich noch ein bisschen. Hier, mein Spargeld. Für den weiten Weg.' },
+        { do: 'cutscene', shots: [
+          { from: [135, 1.2, 362], lookAt: [131.8, 1.1, 360.4], to: [134.7, 1.2, 361.9], dur: 5.2, say: [{ who: 'milo', text: 'Er ist weit weg, Mirle. Aber wir gehen zu ihm. Soll ich etwas ausrichten?' }] },
+          { from: [134.05, 1.25, 360.3], lookAt: [131.6, 0.98, 360.7], to: [133.8, 1.2, 360.35], dur: 5.4, say: [{ who: 'mirle', text: 'Sagt ihm, ich hab die Suppe warm gestellt. Und dass ich nicht böse bin.' }] },
+          { from: [133.1, 1.1, 362.2], lookAt: [132, 0.95, 359.9], dur: 4, say: [{ who: 'milo', text: 'Das … merke ich mir. Wort für Wort.' }] },
+          { from: [133.5, 1.4, 361.2], lookAt: [134.4, 1.15, 357.8], to: [133.6, 1.35, 360.9], dur: 5.4, say: [{ who: 'hero', text: { elf: 'Wir finden ihn, Mirle. Im Finden bin ich besser als im Reden.', dwarf: 'Wir tragen es ihm hin, Mädchen. Zwerge verlieren nichts. Fast nichts.', human: 'Mirle. Ich habe gesagt, du sollst warten. Das war falsch. Es tut mir leid.' } }] },
+        ] },
+        { do: 'milo', mode: 'stay', light: 1.5 },
+        { do: 'cutscene', shots: [
+          { from: [134.3, 1.15, 361.6], lookAt: [131.8, 1.1, 360.4], to: [134.9, 1.25, 362], dur: 9.4, say: [
+            { who: 'mirle', text: { elf: 'Mit den Ohren hörst du ihn bestimmt schon von weitem.', dwarf: 'Du bist ja kaum größer als ich. Und trotzdem darfst du so weit weg?', human: 'Du bist der Mann vom Tor. Du bist ja zurückgekommen.' } },
+            { who: 'mirle', text: 'Dann warte ich noch ein bisschen. Hier, mein Spargeld. Für den weiten Weg.' }] },
         ] },
         { do: 'give', xp: 150, gold: 60, potions: 1 },
       ] },
     ] },
+    { do: 'milo', mode: 'follow', light: 1 },
     { do: 'checkpoint', id: 'cp3' },
     { do: 'env', set: { preset: 'gloom', weather: 'embers', weatherIntensity: 0.7, eclipse: 0, fogDensity: 0.011, exposure: 1.42 }, dur: 7 },
     { do: 'goto', to: [118, 392], r: 6, text: 'Tritt vor den Richtstuhl des Vogts' },
@@ -324,26 +344,32 @@ export default {
     { do: 'say', lines: [
       { who: 'milo', text: 'Die Körbe sind aus. Und die Schritte haben aufgehört. Alle auf einmal.' },
       { who: 'hero', text: { elf: 'Die Asche fällt nicht mehr. Man sieht die Sterne.', dwarf: 'Feierabend, Jungs. Habt ihr euch verdient.', human: 'Garde von Aldenthal: Ablösung ist da. Ihr könnt gehen.' } },
-      { who: 'milo', text: 'Da oben hängt noch eine kleine Lampe. Im Lampenbuch steht: Es muss brennen. Von groß steht da nichts.' },
+      { who: 'milo', text: 'Da oben steht noch eine kleine Lampe. Im Lampenbuch steht: Es muss brennen. Von groß steht da nichts.' },
     ] },
     { do: 'npc', id: 'adda', model: 'ghost', name: 'Bäckerin Adda', at: [168, 502.5], yaw: 1.9 },
     { do: 'npc', id: 'torbrecht', model: 'ghost', name: 'Schmied Torbrecht', at: [184, 499.5], yaw: -0.9 },
     { do: 'npc', id: 'fuhrmann', model: 'ghost', name: 'Fuhrmann', at: [185.5, 503.5], yaw: -1.3 },
     { do: 'npc', id: 'wirtin', model: 'ghost', name: 'Wirtin', at: [168.5, 507], yaw: 1.6 },
-    { do: 'if', flag: 'ghostRested', then: [{ do: 'wait', t: 0.1 }], else: [{ do: 'npc', id: 'mirle', model: 'ghost', name: 'Mirle', at: [173.6, 501], yaw: 0.7 }] },
+    { do: 'if', flag: 'ghostRested', then: [{ do: 'wait', t: 0.1 }], else: [{ do: 'npc', id: 'mirle', model: 'ghost', name: 'Mirle', look: { scale: 0.7 }, at: [173.6, 501], yaw: 0.7 }] },
     { do: 'goto', to: 'terrasse', r: 7, text: 'Geh hinauf zur Bibliotheksleuchte' },
     { do: 'say', mode: 'bark', async: true, lines: [{ who: 'milo', text: 'Wieder zu hoch. Du weißt ja, wie das geht.' }] },
     { do: 'interact', text: 'Hebe Milo zur Lampe hoch', object: 'leuchte', prompt: 'Milo hochheben', set: { lit: true } },
-    { do: 'env', set: { preset: 'moonlit', weather: 'fireflies', stars: 1, fogDensity: 0.006, exposure: 1.5, ambientIntensity: 1.25, clouds: 0.1 }, dur: 5 },
+    { do: 'music', track: 'hope' },
+    { do: 'env', set: { preset: 'moonlit', weather: 'fireflies', stars: 1, fogDensity: 0.006, exposure: 1.5, ambientIntensity: 1.25, clouds: 0.1 }, dur: 3 },
     { do: 'cutscene', shots: [
-      { from: [168, 3, 484], to: [166, 5.5, 488], lookAt: [178, 4.5, 506], dur: 6, say: [{ who: 'narrator', text: 'Früher hieß dieses Licht: Die Bibliothek hat noch offen. Kommt herein.' }] },
-      { from: [182, 2.2, 494], to: [180, 2.4, 493], lookAt: [170, 1.4, 503], dur: 6, say: [{ who: 'adda', text: 'Ach. Es ist ja schon Morgen.' }, { who: 'torbrecht', text: 'Dann war das wohl der letzte Schlag.' }] },
+      { from: [173.4, 1.9, 499.4], lookAt: [178, 2.4, 506], to: [170.6, 3, 495.6], dur: 6, say: [{ who: 'narrator', text: 'Früher hieß dieses Licht: Die Bibliothek hat noch offen. Kommt herein.' }] },
     ] },
-    { do: 'npc', id: 'adda', remove: true },
+    { do: 'env', set: { preset: 'dawn', weather: 'fireflies', fogDensity: 0.006, clouds: 0.25 }, dur: 4 },
+    { do: 'cutscene', shots: [
+      { from: [184, 3, 492], lookAt: [172, 3.4, 506], to: [184, 4.2, 490], dur: 4.2 },
+      { from: [172, 1.7, 499.8], lookAt: [168.2, 1.35, 502.5], to: [171.7, 1.65, 500], dur: 3.8, say: [{ who: 'adda', text: 'Ach. Es ist ja schon Morgen.' }] },
+      { from: [180.6, 1.7, 501.6], lookAt: [184, 1.35, 499.6], to: [180.9, 1.65, 501.5], dur: 3.8, say: [{ who: 'torbrecht', text: 'Dann war das wohl der letzte Schlag.' }] },
+    ] },
+    { do: 'npc', id: 'adda', remove: true, fade: 1.5 },
     { do: 'wait', t: 0.7 },
-    { do: 'npc', id: 'torbrecht', remove: true }, { do: 'npc', id: 'wirtin', remove: true },
+    { do: 'npc', id: 'torbrecht', remove: true, fade: 1.5 }, { do: 'npc', id: 'wirtin', remove: true, fade: 1.8 },
     { do: 'wait', t: 0.6 },
-    { do: 'npc', id: 'fuhrmann', remove: true },
+    { do: 'npc', id: 'fuhrmann', remove: true, fade: 1.5 },
     { do: 'if', flag: 'ghostRested', then: [
       { do: 'say', lines: [{ who: 'milo', text: 'Ich glaube, Mirle ist schon vorgegangen. Sie war ja immer schnell.' }] },
     ], else: [

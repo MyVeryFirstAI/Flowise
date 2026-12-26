@@ -1,6 +1,7 @@
 // Full-screen menus: title, chapter select, class select, controls overview, loading, pause, settings,
 // game over, chapter summary, camp (recap / skills / equipment / merchant), credits. Every control is a real <button>/<input>, so touch,
 // mouse and keyboard all work; arrow keys move the focus spatially, Escape goes back.
+import { heroPortrait } from '../render/portraits.js';
 import { G } from '../core/ctx.js';
 import { CLASS_IDS, HERO_NAMES } from '../story/schema.js';
 import { CHAPTERS } from '../story/chapters/index.js';
@@ -79,6 +80,7 @@ function requirementsOf(node) {
  * @param {HTMLElement} root overlay root (#ui), receives the `has-menu` state class
  */
 export function createMenus(layer, root) {
+  const portraits = new Map();        // class id → canvas, drawn once per visit
   const stack = [];
   let loadingEl = null, loadingText = null, loadingFill = null, loadingTip = null, tipTimer = 0, tipIndex = -1;
   let pauseScreen = null, pauseResolve = null;
@@ -298,7 +300,7 @@ export function createMenus(layer, root) {
       });
       const s = makeScreen('gp-sheet', el('div', 'gp-panel gp-sheet__panel',
         el('header', 'gp-sheet__head', back, el('h2', 'gp-h2', 'Kapitelauswahl')),
-        el('div', 'gp-sheet__body', el('p', 'gp-sub gp-chapters__note', 'Stufe, Fähigkeiten und Gepäck nimmst du mit. Dein Platz in der Geschichte bleibt erhalten.'), list)));
+        el('div', 'gp-sheet__body', el('p', 'gp-sub gp-chapters__note', 'Stufe, Fähigkeiten und Gepäck nimmst du mit. Dein Platz in der Geschichte bleibt erhalten. Entscheidest du dich diesmal anders, gilt das, sobald das Kapitel geschafft ist.'), list)));
       s.onBack = () => done(null);
       open(s);
     });
@@ -380,7 +382,25 @@ export function createMenus(layer, root) {
       s.focus = cards[classId];
       paint();
       open(s);
+      showPortraits(ids, cards);
     });
+  }
+
+  /** Put the picture of each protector on its card, one after the other so that the screen stays responsive. */
+  function showPortraits(ids, cards) {
+    const next = (i) => {
+      const id = ids[i];
+      if (!id || !cards[id].isConnected) return;
+      const picture = portraits.get(id) ?? heroPortrait(id, { width: 420, height: 380, turn: -0.45, zoom: 0.9 });
+      if (picture) {
+        portraits.set(id, picture);
+        picture.className = 'gp-class__portrait';
+        picture.setAttribute('aria-hidden', 'true');
+        cards[id].prepend(picture);
+      }
+      setTimeout(next, 60, i + 1);
+    };
+    setTimeout(next, 250, 0);
   }
 
   // ================================================================ loading
@@ -486,6 +506,7 @@ export function createMenus(layer, root) {
         quality,
         slider('Musik', 0, 1, 0.05, st.music ?? 0.7, pct, (v) => set('music', v, false), () => apply(true)),
         slider('Effekte', 0, 1, 0.05, st.sfx ?? 0.9, pct, (v) => set('sfx', v, false), () => { apply(true); sfx('ui_click'); }),
+        isTouchDevice() ? el('p', 'gp-sub gp-settings__note', 'Kein Ton? Prüfe den Stummschalter und die Lautstärke des Geräts.') : null,
         button('Steuerungsübersicht', { cls: 'gp-button--wide', icon: 'controls', onClick: () => showControls() }),
       );
       const colB = el('div', 'gp-settings__col',
@@ -495,6 +516,7 @@ export function createMenus(layer, root) {
         toggle('Linkshänder-Modus', st.lefty, (v) => set('lefty', v)),
         toggle('Schadenszahlen', st.damageNumbers !== false, (v) => set('damageNumbers', v)),
         toggle('Vibration', st.vibration !== false, (v) => { set('vibration', v); if (v) navigator.vibrate?.(30); }),
+        document.fullscreenEnabled ? toggle('Vollbild', !!document.fullscreenElement, (v) => G.game?.toggleFullscreen?.(v)) : null,
       );
       const s = makeScreen('gp-sheet',
         el('div', 'gp-panel gp-sheet__panel',
@@ -531,7 +553,7 @@ export function createMenus(layer, root) {
       else ensureState('playing');
     };
     const quit = async () => {
-      if (!(await confirmDialog('Zurück zum Titel? Der Fortschritt seit dem letzten Wegpunkt geht verloren.', 'Zum Titel'))) return;
+      if (!(await confirmDialog('Zurück zum Titel? Der Fortschritt seit dem letzten Rastpunkt geht verloren.', 'Zum Titel'))) return;
       closePause('title');
       G.events.emit('ui:quit', {});
       G.game?.toTitle?.();
@@ -587,7 +609,7 @@ export function createMenus(layer, root) {
           el('h1', 'gp-over__title', 'Die Flamme ist erloschen'),
           rule(),
           el('p', 'gp-over__reason', reasonText(reason)),
-          el('p', 'gp-sub', 'Du kehrst zum letzten Wegpunkt zurück.'),
+          el('p', 'gp-sub', 'Du kehrst zum letzten Rastpunkt zurück.'),
           el('nav', 'gp-over__actions', retry,
             button('Zum Titel', { cls: 'gp-button--ghost', icon: 'home', onClick: () => finish('title') }))));
       s.focus = retry;

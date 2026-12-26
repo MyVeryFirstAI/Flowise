@@ -162,7 +162,7 @@ async function run(size) {
 
     // ── class select → controls overview → chapter 1 ──
     await tap('.gp-title__menu .gp-button', 'Neues Spiel');
-    await tap('.gp-class', { elf: 'Sylwen', dwarf: 'Dagna', human: 'Kael' }[classId]);
+    await tap('.gp-class', { elf: 'Sylwen', dwarf: 'Hilka', human: 'Kael' }[classId]);
     await wait(500);
     check(await js((id) => document.querySelectorAll('.gp-class')[['elf', 'dwarf', 'human'].indexOf(id)].getAttribute('aria-pressed') === 'true', classId), 'tap picks the class');
     await shot('class');

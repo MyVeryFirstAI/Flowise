@@ -112,7 +112,13 @@ export function createProjectiles(cfg = {}) {
   syncLight();
   const offQuality = G.events?.on?.('quality:changed', syncLight);
 
-  const api = { root, spawn, update, clear, dispose, activeCount: 0 };
+  const api = { root, spawn, update, clear, dispose, prepare, activeCount: 0 };
+
+  /** Create the meshes of all kinds, so that no shader has to be built when the first one flies. */
+  function prepare() {
+    for (const kind in PROJECTILE_KINDS) kindState(kind);
+    if (G.scene && root.parent !== G.scene) G.scene.add(root);
+  }
 
   function kindState(kind) {
     let k = kinds[kind];

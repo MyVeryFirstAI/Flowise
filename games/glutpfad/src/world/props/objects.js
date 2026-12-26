@@ -10,6 +10,7 @@ import { propMaterial } from './mats.js';
 import { C } from './look.js';
 import { dk } from './buildings.js';
 import { rune } from './monuments.js';
+import { rewardLines } from '../../combat/items.js';
 
 /** State changes during the first moments of a level (checkpoint replay) are applied without animation. */
 const WARMUP = 0.4;
@@ -220,11 +221,7 @@ function grantLoot(loot) {
     }
     if (reward.item) G.events?.emit?.('item:picked', { item: reward.item });
   }
-  const parts = [];
-  if (reward.xp) parts.push(`+${reward.xp} EP`);
-  if (reward.gold) parts.push(`+${reward.gold} Gold`);
-  if (reward.potions) parts.push(reward.potions === 1 ? '+1 Heiltrank' : `+${reward.potions} Heiltränke`);
-  if (reward.item) parts.push(`Erhalten: ${result?.itemName ?? result?.item?.name ?? 'ein neuer Gegenstand'}`);
+  const parts = rewardLines(reward, result);
   G.ui?.toast?.(parts.length ? `Truhe geöffnet · ${parts.join(' · ')}` : 'Die Truhe ist leer.');
 }
 
