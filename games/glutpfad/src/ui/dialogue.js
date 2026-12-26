@@ -86,7 +86,15 @@ export function createDialogue(layer, barkHost, root) {
     const text = el('span', 'gp-bark__text');
     const node = el('div', 'gp-bark', who, text);
     barks.append(node);
-    barkPool.push({ node, who, text, t: 0, resolve: null });
+    barkPool.push({ node, who, text, t: 0, resolve: null, small: false });
+  }
+
+  function endBark(b) {
+    b.t = 0;
+    b.node.classList.remove('is-on', 'is-out');
+    const r = b.resolve;
+    b.resolve = null;
+    r?.();
   }
 
   // ---------------------------------------------------------------- box dialogue state
@@ -121,6 +129,7 @@ export function createDialogue(layer, barkHost, root) {
     rest.textContent = full;
     box.classList.remove('is-complete');
     if (full.length === 0) finishTyping();
+    G.events?.emit?.('dialogue:line', { who: line?.who ?? 'narrator' });
   }
 
   function finishTyping() {
@@ -221,11 +230,16 @@ export function createDialogue(layer, barkHost, root) {
 
     /**
      * Subtitle line during play. Resolves when it has expired.
-     * @param {{who?:string,text:string|object,dur?:number}|string} line @returns {Promise<void>}
+     * @param {{who?:string,text:string|object,dur?:number,small?:boolean}|string} line small: a passing remark, dropped
+     *   while another line is showing and taken away as soon as the story says something
+     * @returns {Promise<void>}
      */
     bark(line) {
       const text = resolveLine(line);
       if (!text) return Promise.resolve();
+      const small = line?.small === true;
+      if (small && barkPool.some((b) => b.t > 0)) return Promise.resolve();
+      if (!small) for (const b of barkPool) if (b.small && b.t > 0) endBark(b);
       const sp = resolveSpeaker(typeof line === 'string' ? null : line);
       let slot = barkPool[0];
       for (let i = 0; i < BARK_POOL; i++) {
@@ -233,6 +247,7 @@ export function createDialogue(layer, barkHost, root) {
         if (barkPool[i].t < slot.t) slot = barkPool[i];
       }
       slot.resolve?.();
+      slot.small = small;
       barks.append(slot.node);
       slot.node.dataset.kind = sp.kind;
       slot.node.style.setProperty('--speaker', sp.color || '');
@@ -251,10 +266,7 @@ export function createDialogue(layer, barkHost, root) {
 
     /** Remove all subtitles immediately. */
     clearBarks() {
-      for (const b of barkPool) {
-        b.t = 0; b.node.classList.remove('is-on', 'is-out');
-        const r = b.resolve; b.resolve = null; r?.();
-      }
+      for (const b of barkPool) endBark(b);
     },
 
     /**
@@ -320,10 +332,7 @@ export function createDialogue(layer, barkHost, root) {
         const b = barkPool[i];
         if (b.t <= 0) continue;
         b.t -= dt;
-        if (b.t <= 0) {
-          b.node.classList.remove('is-on', 'is-out');
-          const r = b.resolve; b.resolve = null; r?.();
-        } else if (b.t < 0.3) b.node.classList.add('is-out');
+        if (b.t <= 0) endBark(b); else if (b.t < 0.3) b.node.classList.add('is-out');
       }
       if (!session) return;
       if (G.input?.pressed?.('skip')) advance();

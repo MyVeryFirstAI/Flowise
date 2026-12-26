@@ -10,9 +10,11 @@
 //   --mobile                    844x390 touch context instead of 960x540 desktop
 //   --quality <low|medium|high> render tier (default medium)   --wait <s> simulated seconds before the shot (default 1.5)
 //   --enemies wicht:3,schrat:1  spawn enemies in front of the hero (after moving him)   --boss <id>  a boss fight there
+//   --flags a,b=false            story flags set beforehand       --checkpoint <id> resume there instead of at the start
+//   --beat <n>                  force the script forward to beat n (0-based index in chapter.script)
 //   --nohud                     hide the HUD overlay           --autopilot <s> let the bot play that long first
 // Starts its own server on a free port. Exit code 1 on console errors.
-import { parseArgs, startServer, openBrowser, openGame, outPath } from './dev-core-lib.mjs';
+import { parseArgs, parseFlags, startServer, openBrowser, openGame, outPath } from './dev-core-lib.mjs';
 
 const args = parseArgs();
 const chapter = String(args.chapter ?? 'sandbox');
@@ -37,8 +39,16 @@ try {
     await page.waitForTimeout(Number(args.wait ?? 1.5) * 1000);
   } else {
     const ref = /^\d+$/.test(chapter) ? Number(chapter) : chapter;
-    await page.evaluate(([cls, ch]) => window.__glut.start(cls, ch, { god: true }), [args.class ?? 'human', ref]);
-    await page.evaluate(() => window.__glut.settle());
+    await page.evaluate(([cls, ch, o]) => window.__glut.start(cls, ch, { god: true, ...o }), [args.class ?? 'human', ref,
+      { flags: parseFlags(args.flags), checkpoint: args.checkpoint }]);
+    if (args.beat !== undefined) {
+      const reached = await page.evaluate(async (n) => {
+        const g = window.__glut;
+        for (let i = 0; i < 4000 && g.G.script.running && g.G.script.beatIndex < n; i++) { g.killAll(); g.completeBeat(); await g.step(1 / 30, 2); }
+        return g.G.script.beatIndex;
+      }, Number(args.beat));
+      console.log(`  at beat ${reached}`);
+    } else await page.evaluate(() => window.__glut.settle());
     if (args.autopilot) {
       await page.evaluate(() => window.__glut.autopilot(true, { menus: false }));
       await page.evaluate((n) => window.__glut.step(1 / 30, n), Math.round(Number(args.autopilot) * 30));
@@ -62,6 +72,7 @@ try {
       }, [String(args.enemies ?? '').split(',').filter((e) => e && e !== 'true').map((e) => { const [type, n] = e.split(':'); return [type, Number(n ?? 1)]; }), args.boss ?? null]);
     }
     await page.evaluate((n) => window.__glut.step(1 / 30, n), Math.max(1, Math.round(Number(args.wait ?? 1.5) * 30)));
+    await page.evaluate(() => window.__glut.finishEnv());
     if (args.nohud || args.top) await page.evaluate(() => { document.getElementById('ui').style.opacity = '0'; });
     if (args.top) {
       await page.evaluate((h) => window.__glut.renderTop({ height: h }), Number(args.height ?? 70));

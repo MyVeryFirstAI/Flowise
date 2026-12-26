@@ -30,7 +30,7 @@ const ROWS = {
   bosse1: ['haeuptling', 'grauzahn', 'varga', 'aschenvogt'],
   bosse2: ['moormutter', 'schlackenwaechter', 'kreischwind'],
   bosse3: ['nachtweberin', 'frostkoloss', 'vhar'],
-  npc1: ['villager_m', 'villager_f', 'villager_elder', 'merchant', 'ranger', 'prisoner'],
+  npc1: ['villager_m', 'villager_f', 'villager_elder', 'villager_eldress', 'merchant', 'ranger', 'prisoner'],
   npc2: ['elf_guard', 'elf_sage', 'dwarf_smith', 'dwarf_guard', 'ghost'],
 };
 
@@ -47,7 +47,7 @@ const SHEETS = {
   hain: ['ch08', ['schattenalb', 'nachtweberin']],
   eis: ['ch09', ['eisbrut', 'frostgaenger', 'frostkoloss']],
   zitadelle: ['ch10', ['daemmergarde', 'vhar', 'vhar@2', 'vhar@3']],
-  volk: ['ch01', ['villager_m', 'villager_f', 'villager_elder', 'merchant', 'ranger', 'prisoner']],
+  volk: ['ch01', ['villager_m', 'villager_f', 'villager_elder', 'villager_eldress', 'merchant', 'ranger', 'prisoner']],
   wachen: ['ch08', ['elf_guard', 'elf_sage', 'dwarf_smith', 'dwarf_guard', 'ghost']],
 };
 

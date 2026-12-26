@@ -8,11 +8,12 @@ import { OBJECT_TYPES, SCATTER_TYPES, SINGLE_PROPS, LINE_PROPS } from '../story/
 import { Batcher, placement, followSlope } from './props/batch.js';
 import { FireSystem } from './props/fire.js';
 import { propMaterial, propUniforms, NEAR_FADE_START, NEAR_FADE_END } from './props/mats.js';
+import { aimSight } from '../render/sight.js';
 import { toGeometry } from './props/geo.js';
 import { Parts } from './props/model.js';
 import { biomeLook } from './props/look.js';
 import { TREES, buildTree, buildBush, buildGrass, buildReeds, buildFlowers, buildMushrooms, buildStump, buildLog } from './props/vegetation.js';
-import { MINERALS, buildMineral } from './props/rocks.js';
+import { MINERALS, buildMineral, rockFootprint } from './props/rocks.js';
 import { STRUCTURES } from './props/structures.js';
 import { LINES, buildLine, lineEnds } from './props/lines.js';
 import { createObject, createPickupObject } from './props/objects.js';
@@ -46,6 +47,7 @@ const KEEP_OUT = { house: 6, barn: 7.5, hut: 4, windmill: 5, watchtower: 3.5, to
   barricade: 4, stairs: 4, throne: 3.5, altar: 3, pickup: 1.2, torch: 1, signpost: 1.2, lantern_post: 1.2, crate: 1.2, barrel: 1.2 };
 
 const _m = new THREE.Matrix4();
+const _p = new THREE.Vector3();
 const _s = [1, 1, 1];
 
 /**
@@ -107,13 +109,14 @@ class PropContext {
 
   /**
    * Cached static model.
-   * @param {string} key @param {(P: Parts) => void} build
+   * @param {string} key @param {(P: Parts) => void} build @param {boolean} [dark] without any light or fire
    * @returns {import('./props/model.js').Model}
    */
-  model(key, build) {
+  model(key, build, dark = false) {
+    if (dark) key += ':dark';
     let model = this.models.get(key);
     if (!model) {
-      const P = new Parts(hashString(key));
+      const P = new Parts(hashString(dark ? key.slice(0, -5) : key), dark);
       build(P);
       model = P.build();
       this.models.set(key, model);
@@ -127,7 +130,7 @@ class PropContext {
    */
   place(model, x, y, z, yaw = 0, scale = 1, opts = {}) {
     const matrix = placement(x, y, z, yaw, scale, new THREE.Matrix4());
-    if (opts.batch !== false) for (const part of model.parts) this.batch.addStatic(part.mat, part.data, matrix);
+    if (opts.batch !== false) for (const part of model.parts) this.batch.addStatic(part.mat, part.data, matrix, opts.landmark);
     const cs = Math.cos(yaw), sn = Math.sin(yaw);
     const wx = (lx, lz) => x + (lx * cs + lz * sn) * scale, wz = (lx, lz) => z + (-lx * sn + lz * cs) * scale;
     if (opts.colliders !== false) {
@@ -212,11 +215,21 @@ class PropContext {
     const key = `${kind}:${variant}${small ? ':s' : ''}`;
     this.batch.model(key, () => buildMineral(kind, variant, this.look), small ? { mat: `${def.mat}Mid`, tier: 'mid' } : { mat: def.mat, shadow: def.shadow });
     const k = 0.85 + rng() * 0.3;
-    const y = this.ground(x, z);
+    let y = this.ground(x, z);
+    if (kind === 'rock' && scale > 0.6) {                   // on a slope a big rock sinks in until its lower side touches
+      const d = 0.75 * scale, low = Math.min(this.ground(x + d, z), this.ground(x - d, z), this.ground(x, z + d), this.ground(x, z - d));
+      y -= clamp(y - low - 0.3 * scale, 0, 0.7 * scale);
+    }
     placement(x, y, z, yaw, scale, _m);
     if (def.flat) followSlope(_m, (this.ground(x + 1, z) - this.ground(x - 1, z)) / 2, (this.ground(x, z + 1) - this.ground(x, z - 1)) / 2);
     this.batch.addInstance(key, _m, kind === 'crystals' ? null : [k, k, k]);
-    if (def.collide > 0 && def.collide * scale > 0.3 && this.level.edgeDistance(x, z) < 2) this.collide({ x, z, r: def.collide * scale, h: 2 * scale });
+    if (kind === 'snowdrifts') this.level.addMound(x, z, yaw, scale, variant % 2 === 1);
+    if (def.collide > 0 && def.collide * scale > 0.3 && this.level.edgeDistance(x, z) < 2 + scale) {
+      if (kind === 'rock') {
+        const f = rockFootprint(variant, this.look), a = _p.set(f.x1, 0, f.z1).applyMatrix4(_m), x1 = a.x, z1 = a.z, b = _p.set(f.x2, 0, f.z2).applyMatrix4(_m);
+        this.collide({ x1, z1, x2: b.x, z2: b.z, thick: 2 * f.r * scale, h: f.h * scale });
+      } else this.collide({ x, z, r: def.collide * scale, h: 2 * scale });
+    }
     if (kind === 'crystals') {
       this.fire.add({ kind: 'glow', x, y: y + 0.9 * scale, z, w: 3.6 * scale, color: this.look.crystal, amp: 0.3 });
       this.fire.addLight({ x, y: y + 1.1 * scale, z, color: this.look.crystal, intensity: 16 * scale, dist: 10, flicker: 0.04 });
@@ -251,6 +264,7 @@ class PropContext {
    */
   prepareView(camera) {
     if (this.disposed || !camera) return;
+    aimSight(camera, G.cam?.mode === 'follow' && G.state !== 'title' && G.player?.group?.visible !== false ? G.player : null);
     const last = this._view, pos = camera.position;
     const half = sectorOf(camera, _sector);
     const turned = half !== last.half && (half >= Math.PI || last.half >= Math.PI) || Math.abs(half - last.half) > 0.1
@@ -496,8 +510,8 @@ function buildSingle(ctx, def) {
   }
   const spec = STRUCTURES[def.type];
   const variant = ((def.variant ?? 0) % spec.variants + spec.variants) % spec.variants;
-  const model = ctx.model(`${def.type}:${variant}`, (P) => spec.build(P, makeRng(hashString(def.type) + variant * 101), variant, ctx.look));
-  ctx.place(model, p.x, p.y + (spec.sink ?? 0) * scale, p.z, yaw, scale);
+  const model = ctx.model(`${def.type}:${variant}`, (P) => spec.build(P, makeRng(hashString(def.type) + variant * 101), variant, ctx.look), def.lit === false);
+  ctx.place(model, p.x, p.y + (spec.sink ?? 0) * scale, p.z, yaw, scale, { landmark: !!def.landmark });
   if (spec.surface) ctx.surfaces.push({ x: p.x, z: p.z, r: spec.surface.r * scale, surface: spec.surface.name });
 }
 

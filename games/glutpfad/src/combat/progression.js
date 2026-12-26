@@ -9,10 +9,13 @@ export const LEVEL_CAP = 20;
 /** Balancing knobs for the integrator: kill XP = base × killScale × level factors. */
 export const XP_TUNING = { killScale: 1, perEnemyLevel: 0.2, bossMul: 6, eliteMul: 2.2, defaultKillXp: 10 };
 
-/** XP needed to advance from `level` to `level + 1` (≈ 13 500 XP in total for level 20). */
+/**
+ * XP needed to advance from `level` to `level + 1` (≈ 18 700 XP in total for level 20). Fitted to what the ten chapters
+ * really give (story, kills, some secrets): the hero starts them at about level 1, 3, 4, 6, 8, 10, 12, 14, 16 and 18.
+ */
 export function xpNeeded(level) {
   const l = clamp(level, 1, LEVEL_CAP) - 1;
-  return Math.round(40 + 25 * l + 4 * l * l);
+  return 130 + 95 * l;
 }
 
 /**

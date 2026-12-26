@@ -2,6 +2,8 @@
 // deep water, level bounds). Movement is sub-stepped (no tunnelling) and slides along obstacles without pushing back.
 
 const BUCKET = 8;            // spatial hash cell size in metres
+/** Sine and cosine of the turns tried when a step along rock is caught (35, 60 and 80 degrees to either side). */
+const TURNS = [0.61, 1.05, 1.4].flatMap((a) => [Math.sin(a), Math.cos(a) * 0.9, -Math.sin(a), Math.cos(a) * 0.9]);
 const MAX_SUBSTEPS = 24;
 const DEFAULT_HEIGHT = 4;    // collider height used by ray tests when none is given
 
@@ -256,6 +258,11 @@ export class CollisionWorld {
           const into = sx * this._gx + sz * this._gz;
           if (into > 0) { sx -= this._gx * into; sz -= this._gz * into; }
           ok = T.blockAt(x0 + sx, z0 + sz) < 0;
+        }
+        // Rounded walls and single bumps leave no room along the tangent: look for the smallest turn that does.
+        for (let k = 0; !ok && k < TURNS.length; k += 2) {
+          sx = sxFull * TURNS[k + 1] - szFull * TURNS[k]; sz = sxFull * TURNS[k] + szFull * TURNS[k + 1];
+          ok = T.blockAt(x0 + sx, z0 + sz) < -0.02;
         }
         if (!ok) { sx = 0; sz = 0; }
       }

@@ -34,6 +34,17 @@ const SPECS = {
       posture: 'old',
     },
   },
+  // Village elder: white bun, shawl over a long dark dress.
+  villager_eldress: {
+    spec: {
+      height: 1.6, shoulderWidth: 0.36, bulk: 0.96, bust: 0.55, belly: 0.35, detail: 0,
+      colors: { skin: 0xcaa086, hair: 0xe2ded6, brow: 0xb8b2a8, torso: 0x4c5668, sleeve: 0x4c5668, legs: 0x4a4650, boots: 0x3c2e26, belt: 0x42322a, cloak: 0x9a4a3a, trim: 0xc4a05a },
+      face: { jaw: 0.9, nose: 1.1, lips: 0x96605a, cheeks: 0.35, brow: -0.03 }, hair: { style: 'bun' },
+      outfit: [['boots', { height: 0.35 }], ['skirt', { length: 0.92, flare: 0.42, color: 0x4c5668, trim: 0xc4a05a, rows: 5 }], ['belt', { buckle: false, width: 0.8 }],
+        ['cloak', { length: 0.3, color: 0x9a4a3a, bones: 2, clasp: 0xc4a05a, patches: [[0.3, 0.5, 0xd8c8a0]] }], ['scarf', { color: 0x9a4a3a, tail: false, size: 1.35 }]],
+      posture: 'old',
+    },
+  },
   // Wandering trader: bulging pack with a bedroll, wide hat, a lantern swinging from the belt.
   merchant: {
     spec: {

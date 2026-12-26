@@ -1,7 +1,7 @@
 // Flow and world-state beats: title, give, npc, npcMove, object, env, weather, music, sfx, milo, teleport,
 // fade, wait, flag, if, checkpoint, end, hint, ember.
 import { G } from '../../core/ctx.js';
-import { clamp } from '../../core/util.js';
+import { clamp, yawOf } from '../../core/util.js';
 
 const TELEPORT_FADE = 0.45;
 const HINT_TIME = 8;
@@ -16,6 +16,13 @@ function hintFollowed(b, dt) {
   if (action === 'move') return (b.effort += Math.hypot(input?.move?.x ?? 0, input?.move?.y ?? 0) > 0.4 ? dt : 0) >= HINT_WALK;
   if (action === 'look') return (b.effort += Math.hypot(input?.look?.dx ?? 0, input?.look?.dy ?? 0)) >= HINT_TURN;
   return !!input?.pressed?.(action);
+}
+
+/** Direction the hero looks after a teleport: `yaw`, or toward `face` (npc, poi or [x,z]); undefined keeps the old one. */
+function arrivalYaw(b, R) {
+  if (b.def.yaw !== undefined) return b.def.yaw;
+  const p = b.def.face !== undefined ? R.whereIs(b.def.face) : null;
+  return p ? yawOf(p.x - b.p.x, p.z - b.p.z) : undefined;
 }
 
 function countdown(b, dt) {
@@ -107,14 +114,14 @@ export const flowBeats = {
       b.t -= dt;
       if (b.t > 0) return;
       if (b.moved) { b.done = true; return; }
-      R.placeParty(b.p.x, b.p.z);
+      R.placeParty(b.p.x, b.p.z, arrivalYaw(b, R));
       b.moved = true;
       b.t = b.fade;
       if (b.fade > 0) R.fade(false, b.fade); else b.done = true;
     },
     exit(b, R, aborted) { if (aborted && b.fade > 0 && !b.moved) R.fade(false, 0); },
     force(b, R) {
-      if (!b.moved) { R.placeParty(b.p.x, b.p.z); b.moved = true; }
+      if (!b.moved) { R.placeParty(b.p.x, b.p.z, arrivalYaw(b, R)); b.moved = true; }
       if (b.fade > 0) R.fade(false, 0);
       b.done = true;
     },

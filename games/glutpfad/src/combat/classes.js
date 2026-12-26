@@ -88,8 +88,8 @@ export const CLASSES = {
     id: 'human', name: 'Kael Rabenmark', firstName: 'Kael', folk: 'Mensch', title: 'Klingenmagier', color: 0xe0623a,
     ratings: { attack: 4, defense: 3, speed: 3, magic: 5 },
     desc: 'Klinge und Flamme im Gleichgewicht. Kael tanzt durch die Reihen der Feinde und lässt Feuer und Blitz für sich sprechen.',
-    base: { hp: 134, stamina: 100, atk: 11.3, def: 11, speed: 5.6, critChance: 0.08, critMult: 1.6, poise: 22 },
-    perLevel: { hp: 13, stamina: 3, atk: 1.4, def: 1 },
+    base: { hp: 146, stamina: 100, atk: 11.3, def: 13, speed: 5.6, critChance: 0.08, critMult: 1.6, poise: 22 },
+    perLevel: { hp: 14.5, stamina: 3, atk: 1.4, def: 1.2 },
     staminaRegen: 22, weapon: 'weapon_human_1', armor: 'armor_human_1',
     basic: {
       type: 'melee', kind: 'phys', sfx: 'swing',
@@ -100,11 +100,11 @@ export const CLASSES = {
       ],
     },
     heavy: { id: 'flammenstoss', name: 'Flammenstoß', clip: 'heavy', dur: 0.9, hit: 0.48, cost: 14, mult: 1.5, range: 3.4, arc: 1.0, step: 3.4, stagger: 35, knockback: 4, waveMult: 1.0, waveLength: 5.5, waveWidth: 1.8 },
-    block: { type: 'parry', power: 0.75, arc: 2.6, cost: 0.25, perfect: 0.15, perfectStagger: 0.9, moveMul: 0.6 },
+    block: { type: 'parry', power: 0.82, arc: 2.6, cost: 0.25, perfect: 0.15, perfectStagger: 0.9, moveMul: 0.6 },
     dodge: { dist: 4.4, dur: 0.38, iframes: 0.33, cost: 18 },
     abilities: ['flammenklinge', 'kettenblitz', 'feuerring'],
     passives: [
-      { id: 'kampfrausch', name: 'Kampfrausch', desc: 'Trifft der dritte Schlag einer Kombo, stellt er 8 Ausdauer und etwas Leben wieder her.', effect: [fx('comboStamina', 8), fx('comboHeal', 0.007)] },
+      { id: 'kampfrausch', name: 'Kampfrausch', desc: 'Trifft der dritte Schlag einer Kombo, stellt er 8 Ausdauer und etwas Leben wieder her.', effect: [fx('comboStamina', 8), fx('comboHeal', 0.012)] },
       { id: 'glutherz', name: 'Glutherz', desc: 'Brennende Feinde erleiden 10 % mehr Schaden von Kael.', effect: [fx('burnBonus', 0.1)] },
     ],
     skillTree: [
@@ -113,7 +113,7 @@ export const CLASSES = {
       { id: 'reflexe', name: 'Reflexe', desc: '+3 % Krit-Chance und −8 % Ausweichkosten je Rang.', maxRank: 3, effect: [fx('crit', 0.03), fx('dodgeCostPct', -0.08)] },
       { id: 'glutklinge', name: 'Glutklinge', desc: 'Flammenklinge: 3 s länger und +10 % Bonusschaden je Rang.', maxRank: 2, requires: 'funkenflug', effect: [fx('flammenklinge.dur', 3), fx('flammenklinge.bonus', 0.1)] },
       { id: 'gewitter', name: 'Gewitter', desc: 'Kettenblitz: +20 % Schaden und ein zusätzlicher Sprung je Rang.', maxRank: 2, effect: [fx('kettenblitz.damage', 0.2), fx('kettenblitz.jumps', 1)] },
-      { id: 'glutschild', name: 'Glutschild', desc: 'Feuerring: +10 % Radius je Rang und ein Schild, der 12 % deines Lebens je Rang abfängt.', maxRank: 2, effect: [fx('feuerring.radius', 0.1), fx('feuerring.shield', 0.12)] },
+      { id: 'glutschild', name: 'Glutschild', desc: 'Feuerring: +10 % Radius je Rang, und sein Hitzeschild fängt weitere 12 % deines Lebens je Rang ab.', maxRank: 2, effect: [fx('feuerring.radius', 0.1), fx('feuerring.shield', 0.12)] },
       { id: 'ausdauer', name: 'Langer Atem', desc: '+10 Ausdauer und +8 % Ausdauerregeneration je Rang.', maxRank: 3, effect: [fx('stamina', 10), fx('staminaRegenPct', 0.08)] },
       { id: 'riposte', name: 'Riposte', desc: 'Nach einer perfekten Parade verursachst du 4 s lang +20 % Schaden je Rang.', maxRank: 2, requires: 'reflexe', effect: [fx('retaliate', 0.2)] },
       { id: 'aschenphoenix', name: 'Aschenphönix', desc: 'Ab Stufe 10: −10 % Abklingzeiten und 4 % Lebensraub.', maxRank: 1, requires: 'glutklinge', minLevel: 10, effect: [fx('cooldown', -0.1), fx('lifesteal', 0.04)] },

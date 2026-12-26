@@ -27,6 +27,10 @@ const OBJECT_STATE = {
   beacon: ['lit'], gate: ['open'], bridge: ['down'], chest: ['open'], lever: ['on'], brazier: ['lit'], shrine: ['active'],
   lorestone: ['read'], barricade: ['broken'], campfire: ['lit'], pickup: ['taken'], cart: ['at', 'rot'], door: ['open'],
 };
+/** Every field the engine reads; anything else is a typo or stands in the wrong place (for example `water` beside `terrain`). */
+const CHAPTER_KEYS = ['id', 'index', 'title', 'subtitle', 'recap', 'enemyLevel', 'music', 'ambience', 'shop', 'env', 'terrain', 'pois', 'props', 'npcs',
+  'triggers', 'script'];
+const TERRAIN_KEYS = ['size', 'cell', 'seed', 'biome', 'path', 'rise', 'relief', 'corridor', 'clearings', 'branches', 'water', 'ceilingHeight'];
 const FIXED_SPEAKERS = ['milo', 'hero', 'narrator'];
 const CAMERA_ACTORS = ['hero', 'milo'];
 const NPC_ROLES = ['soldier', 'archer'];
@@ -57,12 +61,19 @@ function position(c, where, ref, field, required = true) {
     xz = c.pois[ref];
     if (!xz) { err(c, where, `"${field}" references unknown poi "${ref}"`); return null; }
   }
-  if (!Array.isArray(xz) || xz.length < 2 || !isNum(xz[0]) || !isNum(xz[1])) {
-    err(c, where, `"${field}" must be a poi name or [x,z]`);
+  if (Array.isArray(xz) && xz.length === 3 && isNum(xz[1])) xz = [xz[0], xz[2]];       // [x, height above ground, z]
+  if (!Array.isArray(xz) || xz.length !== 2 || !isNum(xz[0]) || !isNum(xz[1])) {
+    err(c, where, `"${field}" must be a poi name, [x,z] or [x,height,z]`);
     return null;
   }
   if (!inBounds(c, xz[0], xz[1])) { err(c, where, `"${field}" [${xz[0]},${xz[1]}] is outside the terrain ${c.size.join('×')}`); return null; }
   return { x: xz[0], z: xz[1] };
+}
+
+/** Optional thing to look at: npc or boss id, 'milo', poi name or [x,z]. */
+function lookTarget(c, where, ref, field) {
+  if (ref === undefined || (typeof ref === 'string' && (ref === 'milo' || S.BOSS_SPEAKERS[ref] || c.speakers.has(ref)))) return;
+  position(c, where, ref, field);
 }
 
 /** Camera point: [x, heightAboveGround, z], poi name, or 'hero' / 'milo'. */
@@ -111,6 +122,11 @@ function oneOf(c, where, value, list, field, required = true) {
   }
   if (!list.includes(value)) { err(c, where, `"${field}" has unknown id "${value}"`); return false; }
   return true;
+}
+
+/** Warn about fields nobody reads. */
+function knownKeys(c, where, obj, known) {
+  for (const key of Object.keys(obj)) if (!known.includes(key)) warn(c, where, `unknown field "${key}" is ignored by the game (known: ${known.join(', ')})`);
 }
 
 function number(c, where, value, field, { min = -Infinity, max = Infinity, required = true, integer = false } = {}) {
@@ -268,6 +284,8 @@ const BEATS = {
   say(b, c, where) {
     oneOf(c, where, b.mode, ['box', 'bark'], 'mode', false);
     const seconds = lines(c, where, b.lines, 'lines');
+    lookTarget(c, where, b.lookAt, 'lookAt');
+    if (b.lookAt !== undefined && b.mode === 'bark') warn(c, where, '"lookAt" only works in dialogue boxes, not in barks');
     return { ...newEstimate(), talk: b.mode === 'bark' && b.async ? 0 : seconds };
   },
 
@@ -451,16 +469,20 @@ const BEATS = {
     if (!Array.isArray(b.options) || b.options.length < 2) { err(c, where, '"options" must list at least 2 options'); return e; }
     const start = c.cur;
     let longest = newEstimate(), end = c.cur;
+    const before = new Set(c.present), after = [];        // who is there: each option starts from the same scene
     b.options.forEach((o, i) => {
       const at = `${where} options[${i}]`;
       if (!isObj(o)) { err(c, at, 'option must be an object {text}'); return; }
       text(c, at, o.text, 'text');
       if (o.set !== undefined) flagPatch(c, at, o.set);
-      if (o.run === undefined) return;
+      if (o.run === undefined) { after.push(before); return; }
       c.cur = start;
+      c.present = new Set(before);
       const sub = beatList(c, o.run, `${where}.o${i}.`, true);
+      after.push(c.present);
       if (totalOf(sub) >= totalOf(longest)) { longest = sub; end = c.cur; }
     });
+    c.present = new Set(after.flatMap((set) => [...set]));
     c.cur = end;
     return addInto(e, longest);
   },
@@ -532,6 +554,9 @@ const BEATS = {
   teleport(b, c, where) {
     const to = position(c, where, b.to, 'to');
     if (to) c.cur = to;
+    number(c, where, b.yaw, 'yaw', { required: false });
+    lookTarget(c, where, b.face, 'face');
+    if (b.yaw !== undefined && b.face !== undefined) warn(c, where, 'both "yaw" and "face" given – "yaw" wins');
     return { ...newEstimate(), other: 1 };
   },
 
@@ -551,10 +576,12 @@ const BEATS = {
   if(b, c, where) {
     if (!isStr(b.flag)) err(c, where, 'missing "flag"');
     if (!Array.isArray(b.then)) { err(c, where, '"then" must be a beat list'); return newEstimate(); }
-    const start = c.cur;
-    const yes = beatList(c, b.then, `${where}.then.`, true), afterYes = c.cur;
+    const start = c.cur, before = new Set(c.present);
+    const yes = beatList(c, b.then, `${where}.then.`, true), afterYes = c.cur, there = c.present;
     c.cur = start;
+    c.present = before;
     const no = b.else === undefined ? newEstimate() : beatList(c, b.else, `${where}.else.`, true);
+    c.present = new Set([...there, ...c.present]);
     if (totalOf(yes) >= totalOf(no)) { c.cur = afterYes; return yes; }
     return no;
   },
@@ -627,6 +654,7 @@ const validSize = (size) => Array.isArray(size) && size.length === 2 && size.eve
 function checkTerrain(c, def) {
   const t = def.terrain;
   if (!isObj(t)) { err(c, 'terrain', 'missing terrain definition'); return; }
+  knownKeys(c, 'terrain', t, TERRAIN_KEYS);
   if (!validSize(t.size)) err(c, 'terrain', '"size" must be [width, depth] in metres (40 … 2000)');
   number(c, 'terrain', t.cell, 'cell', { min: 0.5, max: 8 });
   number(c, 'terrain', t.seed, 'seed');
@@ -709,6 +737,7 @@ function checkProps(c, def) {
     }
     number(c, where, p.rot, 'rot', { required: false });
     number(c, where, p.scale, 'scale', { min: 0.1, max: 10, required: false });
+    for (const key of ['lit', 'landmark']) if (p[key] !== undefined && typeof p[key] !== 'boolean') err(c, where, `"${key}" must be true or false`);
     if (p.type === 'tree') oneOf(c, where, p.species, S.TREE_SPECIES, 'species', false);
     if (!S.OBJECT_TYPES.includes(p.type)) return;
     if (!isStr(p.id)) { warn(c, where, 'interactive object without "id" cannot be referenced by beats'); return; }
@@ -777,6 +806,7 @@ export function validateChapter(def, options = {}) {
   });
   if (!isObj(def)) { err(c, 'chapter', 'definition must be an object'); return result(newEstimate()); }
 
+  knownKeys(c, 'chapter', def, CHAPTER_KEYS);
   if (!isStr(def.id)) err(c, 'chapter', 'missing "id"');
   number(c, 'chapter', def.index, 'index', { min: -1, integer: true });
   text(c, 'chapter', def.title, 'title');

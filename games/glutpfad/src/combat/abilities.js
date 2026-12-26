@@ -347,7 +347,7 @@ export const ABILITIES = {
 
   feuerring: {
     id: 'feuerring', classId: 'human', name: 'Feuerring', icon: 'light',
-    desc: 'Ein Ring aus Flammen bricht um Kael hervor, verbrennt alle Feinde in der Nähe und schleudert sie zurück.',
+    desc: 'Ein Ring aus Flammen bricht um Kael hervor, verbrennt alle Feinde in der Nähe und schleudert sie zurück. Die Hitze fängt kurz Schaden ab.',
     cooldown: 16, unlockLevel: 4, clip: 'cast', castTime: 0.6, castPoint: 0.3, range: 0, sfx: 'spell_fire', armor: true,
     use(p) {
       const r = 5.2 * (1 + p.mod('feuerring.radius'));
@@ -364,8 +364,7 @@ export const ABILITIES = {
       G.fx?.light?.(v.set(x, p.pos.y + 1, z), { color: 0xff7a2a, intensity: 16, dist: 12, dur: 0.45 });
       sfx('explosion', p.pos);
       G.cam?.shake?.(0.5, 0.3);
-      const shield = p.mod('feuerring.shield');
-      if (shield > 0) p.statuses.add('shield', { dur: 6, power: p.hpMax * shield, source: p });
+      p.statuses.add('shield', { dur: 6, power: p.hpMax * (0.12 + p.mod('feuerring.shield')), source: p });
     },
   },
 };

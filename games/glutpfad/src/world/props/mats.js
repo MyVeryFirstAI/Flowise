@@ -2,6 +2,7 @@
 // and vertex-driven glow. One shared set of uniforms animates every material.
 import * as THREE from '../../three.js';
 import { getMaterial } from '../../render/materials.js';
+import { uSight, SIGHT_PARS, sightBody } from '../../render/sight.js';
 
 /** Uniforms shared by all wind-animated prop materials. */
 export const propUniforms = {
@@ -10,6 +11,7 @@ export const propUniforms = {
   uWindDir: { value: new THREE.Vector2(0.8, 0.6) },   // world XZ direction (normalised)
   uFadeNear: { value: new THREE.Vector3(26, 40, 8) },    // fade start, fade end, per-instance random spread (metres)
   uFadeMid: { value: new THREE.Vector3(52, 68, 8) },  // end distance follows the quality tier (props.js)
+  uSight,                                             // see render/sight.js
 };
 
 /** Distance beyond which instances of the 'near' fading materials are fully gone. */
@@ -104,7 +106,7 @@ const LEAFY_RIM = /* glsl */`
   }
 `;
 
-function inject(mat, key, def) {
+function inject(mat, def) {
   const glowK = { value: def.glow ?? 0 };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, propUniforms, { uGlowK: glowK });
@@ -127,10 +129,14 @@ function inject(mat, key, def) {
       fs = fs.replace('#include <common>', '#include <common>\nuniform float uGlowK;\nvarying float vGlow;');
       fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow * uGlowK);');
     }
+    if (def.wind !== 'grass') {
+      fs = fs.replace('#include <common>', `#include <common>\n${SIGHT_PARS}`).replace('#include <clipping_planes_fragment>', sightBody(def.leafy ? '0.9, 3.4' : '0.3, 1.5', 0.06));
+    }
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `glutpfad-prop-${key}`;
+  const program = `glutpfad-prop-${def.wind ?? ''}-${def.fade ?? ''}-${def.glow ? 'glow' : ''}-${def.leafy ? 'leafy' : ''}`;   // same code, same program
+  mat.customProgramCacheKey = () => program;
 }
 
 const cache = new Map();
@@ -151,16 +157,16 @@ export function propMaterial(key) {
   } else if (def.lambert) {
     // blades are tiny: no texture, and no specular (flat blades lit like the ground would mirror sun and fires)
     mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    inject(mat, key, def);
+    inject(mat, def);
   } else if (def.plain) {
     mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
-    inject(mat, key, def);
+    inject(mat, def);
   } else {
     mat = getMaterial(def.base).clone();
     mat.vertexColors = true;
     mat.color.setScalar(def.boost);
     if (def.noEmissive) mat.emissive.setScalar(0);
-    if (def.wind || def.glow || def.fade) inject(mat, key, def);
+    inject(mat, def);
   }
   mat.name = `prop:${key}`;
   cache.set(key, mat);

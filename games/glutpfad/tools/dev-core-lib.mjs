@@ -30,6 +30,16 @@ export function parseArgs(argv = process.argv.slice(2)) {
   return args;
 }
 
+/** `--flags vargaSpared,ghostRested=false,borgrimGift=ruestung` → {vargaSpared: true, ghostRested: false, borgrimGift: 'ruestung'}. */
+export function parseFlags(text) {
+  const flags = {};
+  for (const part of typeof text === 'string' ? text.split(',') : []) {
+    const [key, value = 'true'] = part.split('=');
+    if (key) flags[key] = value === 'true' ? true : value === 'false' ? false : value;
+  }
+  return flags;
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();

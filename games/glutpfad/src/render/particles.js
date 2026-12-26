@@ -214,7 +214,8 @@ const P_POS = 0, P_VEL = 3, P_LIFE = 6, P_MAX = 7, P_S0 = 8, P_S1 = 9, P_ROT = 1
   P_C0 = 14, P_C1 = 17, P_C2 = 20, P_ALPHA = 23, P_ADD = 24, P_TEX = 25, P_STRETCH = 26, P_TURB = 27, P_LIT = 28, P_PHASE = 29,
   P_FADEIN = 30;
 
-const PATCH_POOL = 14, PATCH_N = 13;        // telegraph / ring decals: 13×13 vertex grid each
+const SNOW_MARK_LIGHT = 0.42, _hsl = { h: 0, s: 0, l: 0 };
+const PATCH_POOL = 14, PATCH_N = 17;        // telegraph / ring decals: 17×17 vertex grid each
 const BEAM_POOL = 8, BEAM_SEGMENTS = 16;
 const TRAIL_POOL = 8, TRAIL_SAMPLES = 22;
 const TELEGRAPH_FLASH = 0.2, TELEGRAPH_FADE = 0.12;
@@ -408,6 +409,12 @@ function readPos(p, out) {
 function groundAt(x, z, fallback) {
   const y = G.level?.heightAt?.(x, z);
   return Number.isFinite(y) ? y : fallback;
+}
+
+/** Like groundAt, but on top of snowdrifts. */
+function coverAt(x, z, fallback) {
+  const y = G.level?.coverAt?.(x, z);
+  return Number.isFinite(y) ? y : groundAt(x, z, fallback);
 }
 
 /** Sprite atlas (2×2 tiles): soft glow, spark, smoke puff, shard. */
@@ -676,7 +683,7 @@ export function createFx() {
       for (let k = 0; k < PATCH_N; k++, i++) {
         const lx = (k / (PATCH_N - 1) * 2 - 1) * hx;
         const wx = cx + rx * lx + fx * lz, wz = cz + rz * lx + fz * lz;
-        const y = (hug ? groundAt(wx, wz, baseY) : baseY) + 0.09;
+        const y = (hug ? coverAt(wx, wz, baseY) : baseY) + 0.09;
         posA[i * 3] = wx; posA[i * 3 + 1] = y; posA[i * 3 + 2] = wz;
         locA[i * 2] = lx; locA[i * 2 + 1] = lz + originZ;
         if (y < minY) minY = y;
@@ -945,7 +952,12 @@ export function createFx() {
       p.ring = false; p.dur = Math.max(0.05, dur);
       const u = p.uniforms;
       u.uShape.value = SHAPE_ID[shape] ?? 0;
-      u.uColor.value.set(color).multiplyScalar(1.5);
+      const c = u.uColor.value.set(color);
+      if (G.level?.snowy) {                   // pale frost colours vanish on snow: same hue, but deep and saturated
+        c.getHSL(_hsl);
+        if (_hsl.l > SNOW_MARK_LIGHT) c.setHSL(_hsl.h, 1, SNOW_MARK_LIGHT);
+      }
+      c.multiplyScalar(1.5);
       u.uProgress.value = 0; u.uFlash.value = 0; u.uOpacity.value = 0;
       p.mesh.material.blending = THREE.NormalBlending;
       const baseY = groundAt(x, z, G.player?.pos?.y ?? 0);

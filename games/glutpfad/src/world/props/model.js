@@ -6,9 +6,11 @@ import { Geo } from './geo.js';
  * Builder handed to model functions. `m(material)` returns the geometry accumulator of that material.
  */
 export class Parts {
-  /** @param {number} seed */
-  constructor(seed = 1) {
+  /** @param {number} seed @param {boolean} [dark] nothing burns or glows in this model */
+  constructor(seed = 1, dark = false) {
     this.seed = seed;
+    /** a building without fire: no flames, lamps or embers, panes and lamps are black */
+    this.dark = dark;
     this.geos = new Map();
     /** local colliders: {x,z,r,h?} or {x1,z1,x2,z2,thick,h?} */
     this.colliders = [];
@@ -66,8 +68,13 @@ export class Parts {
   /** Finished model. */
   build() {
     const parts = [];
-    for (const [mat, g] of this.geos) if (g.count) parts.push({ mat, data: g.data() });
-    return { parts, colliders: this.colliders, emitters: this.emitters, movers: this.movers };
+    for (const [mat, g] of this.geos) {
+      if (!g.count || (this.dark && mat === 'ember')) continue;
+      const data = g.data();
+      if (this.dark && mat === 'glow') for (let k = 0; k < data.color.length; k++) data.color[k] = Math.min(18, data.color[k] >> 4);
+      parts.push({ mat, data });
+    }
+    return { parts, colliders: this.colliders, emitters: this.dark ? [] : this.emitters, movers: this.movers };
   }
 }
 

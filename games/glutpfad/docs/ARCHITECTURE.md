@@ -34,7 +34,7 @@ The player is Milo's protector, chosen at the start:
 Milo is AI-controlled, weak, must survive. If he is downed the player has limited time to revive him.
 Chapters: 1 Distelgrund (village, dusk) · 2 Flüsterwald (forest, night) · 3 Moorwacht (marsh, fog) ·
 4 Räuberpass (highland) · 5 Tiefenhall (dwarven mine) · 6 Sturmgrat (mountain storm) · 7 Aldenthal (ruined city) ·
-8 Lirienhain (elven grove siege) · 9 Die Fahle Öde (frost waste) · 10 Dämmerfeste (citadel, finale, sunrise).
+8 Glockenhain (elven grove siege) · 9 Die Fahle Öde (frost waste) · 10 Dämmerfeste (citadel, finale, sunrise).
 
 ## 1. Files and ownership
 
@@ -53,7 +53,7 @@ src/core/util.js      math helpers, seeded rng, value noise/fbm                 
 src/core/input.js     unified input (keyboard, mouse, touch, gamepad optional)             [input]
 src/core/camera.js    third-person camera controller + cinematic camera                    [input]
 src/ui/touch.js       on-screen touch controls                                             [input]
-src/render/renderer.js, postfx.js, sky.js, weather.js, particles.js, materials.js          [render]
+src/render/renderer.js, postfx.js, sky.js, weather.js, particles.js, materials.js, sight.js [render]
 src/world/terrain.js, level.js, collision.js, nav.js, water.js                             [world]
 src/world/props.js (+ src/world/props/*.js)   prop/structure builders, instancing          [props]
 src/entities/rig.js, anim.js, characters.js, weapons.js                                    [rig]
@@ -211,6 +211,8 @@ camera's shoulder. Its strength is what the environment lacks to a fixed ground 
 ≈ 0.26 in `twilight`/`night`, 0.42 in `cave`), so the ground, the heroes and the enemies stay readable in every preset.
 Chapter authors do not need to brighten dark presets by hand.
 
+Clear view: `render/sight.js`. Props and enemies between the follow camera and the hero are dithered away in a cone (`uSight`, set per frame
+in `level.prepareView`; off in cutscenes). New prop or character materials take part through `SIGHT_PARS` / `sightBody()`.
 Materials: `materials.js` exports shared procedural textures/materials: `getMaterial(name)` for
 `'bark' 'leaf' 'pine' 'rock' 'stone_wall' 'wood' 'thatch' 'metal' 'dark_metal' 'cloth' 'leather' 'skin' 'snow' 'ice'
 'moss' 'crystal' 'ember' 'water'` and `groundTextures(biome)` for terrain. Quality tiers decide shadow map size,
@@ -231,6 +233,7 @@ const level = await buildLevel(chapterDef, {onProgress});   // adds its root to 
 level.size [w,d]   level.root (THREE.Group)   level.pois {name:{x,z,y}}   level.pos('poiName'|[x,z]) -> {x,y,z}
 level.heightAt(x,z)   level.normalAt(x,z,out)   level.surfaceAt(x,z) -> 'grass'|'stone'|'snow'|'water'|'mud'|'wood'
 level.isWalkable(x,z, radius=0.4)
+level.coverAt(x,z) -> height of ground plus snowdrift (ground marks lie on it)   level.snowy   // true in snow biomes
 level.resolveMove(pos /*Vector3, mutated*/, radius, dx, dz) -> void   // slides along colliders, bounds, steep slopes, deep water; sets pos.y
 level.raycast(origin, dir, maxDist) -> {dist, point, normal}|null   // terrain + static colliders (coarse is fine)
 level.hasLineOfSight(a, b) -> bool
@@ -352,7 +355,7 @@ Text may contain `{hero}` (protector's first name) and class-specific variants:
 | do | fields | behaviour |
 |---|---|---|
 | `title` | – | chapter title card |
-| `say` | `lines:[{who,text,dur?}]`, `mode:'box'|'bark'` (default box) | box: freezes world (`dialogue` state), tap to advance; bark: subtitles during play, non-blocking for the world but the beat waits unless `async:true` |
+| `say` | `lines:[{who,text,dur?}]`, `mode:'box'|'bark'` (default box), `lookAt?` (default: the camera turns to a speaker nearby) | box: freezes world (`dialogue` state), tap to advance; bark: subtitles during play, non-blocking for the world but the beat waits unless `async:true` |
 | `cutscene` | `shots:[{from,lookAt,to?,lookAtTo?,dur,say?:[lines]}]` | cinematic bars, camera shots (positions `[x,y,z]` with y relative to ground, or poi name), skippable |
 | `goto` | `to, r=6, text, withMilo=true` | objective marker; done when player (and Milo if withMilo) are within r |
 | `fight` | `text, groups:[{type,count,at,spread=5,elite?,level?}]`, `waves?:[[groups],…]`, `music?` | spawn; done when all are dead (waves: next when ≤1 left) |
@@ -374,7 +377,7 @@ Text may contain `{hero}` (protector's first name) and class-specific variants:
 | `music` | `track` | – |
 | `sfx` | `name` | – |
 | `milo` | `mode?:'follow'|'stay'|'hide', at?, light?:0..1.5` | set Milo mode and/or the brightness of his lantern (1 = normal) |
-| `teleport` | `to` | move party (with fade) |
+| `teleport` | `to, yaw? or face?` | move party (with fade); `face` = poi or position to look at on arrival, default along the way |
 | `fade` | `out:boolean, dur=0.8` | – |
 | `wait` | `t` | – |
 | `flag` | `set:{k:v}` | profile flags |
@@ -438,16 +441,19 @@ never clip, ≤ 1 ms scheduling per 100 ms. One track and one ambience at a time
 ## 15. Debug/test hooks (debug/debug.js → `window.__glut`)
 
 ```js
-__glut.G  __glut.ready (Promise)  __glut.start(classId, chapterIndex, {quality:'low'})  __glut.step(dt, n)   // headless sim steps
+__glut.G  __glut.ready (Promise)  __glut.start(classId, chapterIndex, {quality, difficulty, seed, god, flags, checkpoint})  __glut.step(dt, n)   // headless sim steps
 __glut.god(bool)  __glut.killAll()  __glut.teleport(x,z|poi)  __glut.completeBeat()  __glut.autopilot(bool)  __glut.state()
 ```
 `autopilot`: bot that walks to the objective marker, fights nearest enemies, interacts, revives Milo — used to
 prove every chapter can be finished. URL params: `?debug=1&class=elf&chapter=3&quality=low&autopilot=1&mute=1`.
-`__glut.settle()` steps (without rendering) through title card, cutscenes and dialogue boxes until the hero can act.
+`flags` are profile flags from earlier chapters, `checkpoint` resumes there. `__glut.finishEnv()` ends running light and weather changes at once,
+`__glut.report()` returns metrics, deaths and the chapter statistics. `__glut.settle()` steps (without rendering) through title card, cutscenes and dialogue boxes until the hero can act.
 
 Test tools (each starts its own server): `tools/smoke.mjs` (boot + 20 s per class), `tools/autoplay.mjs` (bot plays a
 chapter; `--choice N` option taken in choices, `--secrets` also visits optional triggers and chests, `--seed N` repeatable,
-`--fps N`, `--json` one line with time, damage and potions per beat), `tools/dev-gauntlet.mjs` (every boss and enemy type against
+`--fps N`, `--json` one line with time, damage and potions per beat, `--flags a,b=false`, `--checkpoint id`), `tools/matrix.mjs --set normal,hard,story,choices,flags,checkpoints|full` (many autoplay runs in parallel with a
+summary), `tools/playthrough.mjs --class elf` (one journey through all chapters, camps and menus by touch, with a reload in between), `tools/dev-walk.mjs`
+(random routes, reports where walking gets caught), `tools/dev-gauntlet.mjs` (every boss and enemy type against
 every class: balance table and rule checks), `tools/dev-core-flow.mjs [--mobile]` (whole flow through the real UI and input devices), `tools/dev-core-saves.mjs`
 (old and damaged saves), `tools/dev-core-camera.mjs` (camera in every chapter), `tools/dev-core-audio.mjs` (loudness, clicks),
 `tools/dev-ui.mjs [scenes|all] [sizes|all] [--notch] [--lefty]` (every screen at phone sizes with a layout audit),

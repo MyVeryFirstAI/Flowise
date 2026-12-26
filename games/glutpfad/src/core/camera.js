@@ -19,13 +19,13 @@ const CFG = {
   followLambda: 14, followLambdaY: 7,
   lookAhead: 0.22, lookAheadMax: 1.2,
   collisionMargin: 0.3, minDist: 0.55, pullIn: 60, easeOut: 2.2,
-  groundClearance: 0.4,
+  groundClearance: 0.4, liftMax: 0.9,       // more rock than this above the camera: shorten the boom instead of climbing out
   groundNormal: 0.6, groundBoom: 0.7,   // hits on ground flatter than this keep at least this fraction of the boom
   closeLift: 0.5,            // extra height when the boom is squeezed short, to look over the hero's shoulder
   // No room behind the hero (wall, tower, mine shaft): the camera climbs above him instead of closing in.
   comfort: 3.2,              // boom length that counts as enough room
   riseStep: 0.16, riseMax: 1.36, riseLambda: 5, riseBack: 1.8,
-  riseAhead: 0.6, riseFov: 7, // look this far in front of the hero from up there, through a wider lens
+  riseAhead: 0.76, riseFov: 7, // look this far in front of the hero from up there, through a wider lens
   slipDelay: 0.6, slipLambda: 1.5, // … and the view slips sideways around slim obstacles when the player lets it
   // Tall opponents: keep head and hero in frame together (shares of the vertical field of view around the centre).
   frameTop: 0.29, frameBottom: 0.46, frameLambda: 4, frameReach: 20,
@@ -36,6 +36,8 @@ const CFG = {
   blendBack: 0.9,
   shakeYaw: 0.035, shakePitch: 0.03, shakeRoll: 0.028, shakePos: 0.12, shakeFreq: 21,
   teleportDist: 8,
+  // Conversations: turn to a speaker who stands outside the picture, but leave him beside the hero's shoulder.
+  glanceFrom: 0.62, glanceSide: 0.24, glanceLambda: 3.2, glanceTime: 2.2,
 };
 
 /** Yaw offsets tried by snapBehind, nearest to the wanted direction first. */
@@ -78,6 +80,7 @@ export function createCameraController() {
   let lookIdle = 0;
   let aimBlend = 0;
   let bossActive = false;
+  let glance = null;                        // {pos, t}: speaker to bring into the picture
   let hidden = null;                        // actor group hidden because the camera sits too close
 
   // shake / fov
@@ -115,13 +118,16 @@ export function createCameraController() {
       if (actor) cam.snapBehind();
     },
 
-    /** Place the camera straight behind the followed actor without any smoothing. */
-    snapBehind() {
+    /** Place the camera straight behind the followed actor (or looking along `yaw`) without any smoothing. */
+    snapBehind(yaw) {
       const t = cam.target;
       cam.pitch = CFG.pitchDefault;
-      if (t) cam.yaw = freeYaw(t, wrapAngle(t.yaw ?? 0));
+      if (t) cam.yaw = freeYaw(t, wrapAngle(yaw ?? t.yaw ?? 0));
       cam.snap();
     },
+
+    /** Turn the follow camera gently until `pos` is in the picture (nothing happens when it already is); null stops. */
+    glanceAt(pos) { glance = pos ? { pos, t: CFG.glanceTime } : null; },
 
     /** Drop all smoothing (after teleports): the next update starts exactly at the target. */
     snap() {
@@ -129,6 +135,7 @@ export function createCameraController() {
       colFrac = 1; lift = 0; lookIdle = 0; tilt = 0;
       ahead.set(0, 0, 0); lockShift.set(0, 0, 0);
       blend.t = 1;
+      glance = null;
     },
 
     /**
@@ -337,6 +344,21 @@ export function createCameraController() {
     return lt;
   }
 
+  function turnToSpeaker(tp, dt, looking) {
+    const dx = glance.pos.x - tp.x, dz = glance.pos.z - tp.z, off = angleDiff(cam.yaw, yawOf(dx, dz));
+    if (looking || (glance.t -= dt) <= 0 || Math.hypot(dx, dz) < 0.6 || (!glance.on && Math.abs(off) < CFG.glanceFrom)) { glance = null; return; }
+    glance.on = true;
+    const goal = off - Math.sign(off) * CFG.glanceSide;
+    cam.yaw = dampAngle(cam.yaw, cam.yaw + goal, CFG.glanceLambda, dt);
+    if (Math.abs(goal) < 0.03) glance = null;
+  }
+
+  /** How far the camera position vPos lies below the ground plus clearance (0 = free). */
+  function buried() {
+    const ground = G.level.heightAt(vPos.x, vPos.z);
+    return Number.isFinite(ground) ? Math.max(0, ground + CFG.groundClearance - vPos.y) : 0;
+  }
+
   function updateFollow(camera, dt) {
     const t = cam.target;
     if (!t) return;
@@ -349,6 +371,7 @@ export function createCameraController() {
     if (ldx !== 0 || ldy !== 0) lookIdle = 0; else lookIdle += dt;
     cam.yaw = wrapAngle(cam.yaw - ldx);
     cam.pitch = clamp(cam.pitch + ldy, CFG.pitchMin, CFG.pitchMax);
+    if (glance) turnToSpeaker(tp, dt, ldx !== 0 || ldy !== 0);
 
     // --- target motion (from position deltas: works for every kind of actor)
     let vx = 0, vz = 0;
@@ -445,8 +468,13 @@ export function createCameraController() {
 
     // --- stay above the terrain
     if (G.level?.heightAt) {
-      const ground = G.level.heightAt(vPos.x, vPos.z);
-      const need = Number.isFinite(ground) ? Math.max(0, ground + CFG.groundClearance - vPos.y) : 0;
+      let need = buried();
+      for (let k = 0.85; need > CFG.liftMax && k > 0.1; k -= 0.15) {
+        vPos.copy(vOrigin).addScaledVector(vDir, cam.distance * k);
+        vPos.y += close * CFG.closeLift;
+        need = buried();
+      }
+      need = Math.min(need, CFG.liftMax);
       lift = need > lift ? need : damp(lift, need, 4, dt);
       vPos.y += lift;
     }

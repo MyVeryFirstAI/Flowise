@@ -117,6 +117,12 @@ function escortFireWaves(b) {
   for (const w of b.def.waves ?? []) if (w && w.atPoint === b.next) b.squad.add(w.groups);
 }
 
+/** Objective and marker of a boss beat; set as soon as he appears, so nobody stands there without a direction. */
+function announceBoss(b, R) {
+  R.setObjective(b.thread, R.text(b.def.text ?? `Besiege ${b.actor.name ?? 'den Gegner'}`));
+  R.setMarker(b.thread, b.actor.pos ?? b.p);
+}
+
 function beginBossFight(b, R) {
   const boss = b.actor;
   b.phase = 'fight';
@@ -124,8 +130,7 @@ function beginBossFight(b, R) {
   R.playMusic(b.def.music ?? 'boss');
   b.music = true;
   G.events.emit('boss:start', { actor: boss, name: boss.name });
-  R.setObjective(b.thread, R.text(b.def.text ?? `Besiege ${boss.name ?? 'den Gegner'}`));
-  R.setMarker(b.thread, boss.pos ?? b.p);
+  announceBoss(b, R);
 }
 
 function endBossFight(b, R) {
@@ -389,6 +394,7 @@ export const encounterBeats = {
       G.cam?.shake?.(0.4, 0.6);
       b.lines = R.lines(b.def.intro, b.path, false);
       b.phase = b.lines.length ? 'intro' : 'fight';
+      announceBoss(b, R);
       if (b.phase === 'fight') beginBossFight(b, R);
       else openModal(b, R, () => G.ui?.dialogue?.(b.lines), beginBossFight);
     },

@@ -46,7 +46,7 @@ const BARKS = {
     'Glühchen, du bist heute aber gesprächig.',
     'Meine Füße sagen, wir sind schon dreimal um die Welt gelaufen.',
     'Wenn das hier vorbei ist, schlafe ich eine Woche. Mindestens.',
-    'Odo hat immer gesagt: Wer die Lampe trägt, trägt auch den Weg.',
+    'Veit hat immer gesagt: Wer die Lampe trägt, trägt auch den Weg.',
     'Riechst du das? Nein? Eben. Kein einziger Herdrauch.',
     'Ich zähle Schritte, das beruhigt. Ich bin bei … ach, verzählt.',
     'Zu Hause wäre jetzt Teezeit.',
@@ -133,7 +133,7 @@ const BARKS = {
   ],
   busy: ['Gleich! Ich bin noch nicht fertig.', 'Einen Augenblick noch!'],
   task_ignite: ['Gib mir einen Moment. Altes Holz will überredet werden.', 'Komm schon, Glühchen. Nur ein Funke.'],
-  task_unlock: ['Ein Schloss. Odo hat mir das eine oder andere gezeigt.'],
+  task_unlock: ['Ein Schloss. Veit hat mir das eine oder andere gezeigt.'],
   task_read: ['Die Schrift ist alt. Ich brauche etwas Zeit.'],
   task_pray: ['Still jetzt. Das Glutgebet verträgt keine Eile.'],
   task_repair: ['Das kriege ich hin. Halt sie mir bloß vom Leib!'],
@@ -342,11 +342,14 @@ export class Halfling extends Actor {
 
   // ───────────────────────────── barks ─────────────────────────────
 
-  /** Say a line right now (subtitle bark). Dialogue and cutscenes are never talked over. */
-  say(text) {
+  /**
+   * Say a line right now (subtitle bark). Dialogue and cutscenes are never talked over.
+   * @param {string|object} text @param {boolean} [small] a passing remark that gives way to lines of the story
+   */
+  say(text, small = false) {
     if (G.state === 'dialogue' || G.state === 'cutscene') return;
     const cls = G.profile?.classId ?? G.player?.classId;
-    G.ui?.bark?.({ who: 'milo', text: resolveText(text, cls, HERO_NAMES[cls] ?? '') });
+    G.ui?.bark?.({ who: 'milo', text: resolveText(text, cls, HERO_NAMES[cls] ?? ''), small });
     this._barkFree = this._clock + BARK_GAP;
   }
 
@@ -362,7 +365,7 @@ export class Halfling extends Actor {
     if (list.length > 1 && i === this._barkLast[cat]) i = (i + 1) % list.length;
     this._barkLast[cat] = i;
     this._barkAt[cat] = this._clock + cooldown;
-    this.say(list[i]);
+    this.say(list[i], !force);
     return true;
   }
 

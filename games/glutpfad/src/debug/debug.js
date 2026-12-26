@@ -22,6 +22,7 @@ const STUCK_AFTER_PASSIVE = 100;
 const UNSTICK_AFTER = 7;         // s without progress before the bot starts wriggling
 const IGNORE_TIME = 9;           // s an enemy without a path to it is left alone
 const SECRET_RANGE = 90, SECRET_TIME = 60;
+const SECRET_RETRY = 12;         // s until a place without a way to it (closed gate, raised bridge) is tried again
 /** The bot plays like an attentive but human player: it needs a moment and overlooks some warnings. */
 const REACTION = 0.3, NOTICE = 0.88, REACT_SWING = 0.4, REACT_BOSS_SWING = 0.65;
 const fwd = new THREE.Vector3(), right = new THREE.Vector3();
@@ -67,7 +68,7 @@ class Autopilot {
     /** Also walk to optional triggers, chests and lore stones. */
     this.secrets = false;
     this.ignored = new WeakMap();   // enemy → clock time until which it is left alone
-    this.detour = null; this.visited = new Set();
+    this.detour = null; this.visited = new Set(); this.shut = new Map();
     /** Attack every enemy wherever it is, whatever the script says (tests that run without one). */
     this.hunt = false;
   }
@@ -338,8 +339,13 @@ class Autopilot {
     const prompt = G.ui.interactPrompt, it = player.interactTarget;
     let goal = null, want = null;
 
-    if (b?.type === 'puzzle' && b.objs && !b.solved) want = b.objs[b.def.order[b.step]];
-    else if (b?.type === 'interact' && b.obj && !b.used) want = b.obj;
+    // Objects the script waits for: those of the main script first, then those of triggers that are running.
+    for (const t of [G.script.main, ...G.script.threads.filter((x) => !x.isMain)]) {
+      const c = t?.cur;
+      if (c?.type === 'puzzle' && c.objs && !c.solved) want = c.objs[c.def.order[c.step]];
+      else if (c?.type === 'interact' && c.obj && !c.used) want = c.obj;
+      if (want) break;
+    }
     if (want) {
       if (prompt && it === want) { G.input.simulateMove(0, 0); this.tap('interact'); return; }
       goal = want;
@@ -360,6 +366,7 @@ class Autopilot {
 
   /** Optional places (triggers not fired yet, closed chests, unread lore stones) within reach of the route, one at a time. */
   pickDetour(p) {
+    if (this.places !== G.level) { this.places = G.level; this.detour = null; this.visited.clear(); this.shut.clear(); }   // ids repeat from chapter to chapter
     const cur = this.detour;
     if (cur) {
       const obj = cur.obj, open = obj ? !obj.state?.[FREE_INTERACT[obj.type]] : cur.trigger.armed;
@@ -374,11 +381,11 @@ class Autopilot {
     let best = null, bestD = SECRET_RANGE;
     for (const s of spots) {
       const d = dist(s, p);
-      if (d < bestD && !this.visited.has(s.key)) { bestD = d; best = s; }
+      if (d < bestD && !this.visited.has(s.key) && !(this.shut.get(s.key) > this.clock)) { bestD = d; best = s; }
     }
     if (!best) return null;
+    if (!G.level.findPath(p, best)) { this.shut.set(best.key, this.clock + SECRET_RETRY); return null; }
     this.visited.add(best.key);
-    if (!G.level.findPath(p, best)) return null;
     best.until = this.clock + SECRET_TIME;
     return (this.detour = best);
   }
@@ -390,6 +397,7 @@ class Autopilot {
   walkTo(x, z, dt, direct = false) {
     const p = G.player.pos, r = this.route, level = G.level;
     const d = Math.hypot(x - p.x, z - p.z);
+    this.prog.why = `unterwegs nach (${round1(x)}, ${round1(z)})`;
     if (this.wriggleT > 0) {                                           // unstick: slide sideways for a moment
       this.steer((z - p.z) * this.wriggleDir, -(x - p.x) * this.wriggleDir, 1);
       return true;
@@ -400,8 +408,8 @@ class Autopilot {
       r.pts = level.findPath(p, { x, z });
       r.i = 1; r.gx = x; r.gz = z; r.t = clamp(d / 40, 1.2, 4);      // long routes are searched less often
       r.failed = !r.pts;
-      if (r.failed) this.prog.why = `kein Pfad nach (${round1(x)}, ${round1(z)})`;
     }
+    if (r.failed) this.prog.why = `kein Pfad nach (${round1(x)}, ${round1(z)})`;
     const pts = r.pts;
     if (!pts || pts.length < 2) { this.steer(x - p.x, z - p.z, 1); return !r.failed; }
     while (r.i < pts.length - 1 && Math.hypot(pts[r.i].x - p.x, pts[r.i].z - p.z) < 1.3) r.i++;
@@ -555,9 +563,15 @@ export function installDebug(opts = {}) {
       profile.skillPoints--;
     }
     // Gear of a normal playthrough: what the chapters before this one handed out.
+    // (chest and script rewards of this chapter itself are still missing, or finding them would count as duplicates)
     const index = o.gear ?? (story >= 0 ? story : HERO_LEVELS.findLastIndex((l) => l <= level));
     if (index > 0) {
-      const tiers = tiersForChapter(index);
+      const tiers = { ...tiersForChapter(index) };
+      if (o.gear === undefined && story >= 0) {
+        for (const [, slot, tier] of JSON.stringify([chapter.props, chapter.script, chapter.triggers]).matchAll(/"(weapon|armor)_t(\d)"/g)) {
+          tiers[slot] = Math.max(1, Math.min(tiers[slot], Number(tier) - 1));
+        }
+      }
       grantItem(`weapon_t${tiers.weapon}`, { silent: true });
       grantItem(`armor_t${tiers.armor}`, { silent: true });
     }
@@ -579,8 +593,9 @@ export function installDebug(opts = {}) {
      * Start a chapter directly with a fresh hero.
      * @param {'elf'|'dwarf'|'human'} [classId] @param {number|string} [chapter] story index, chapter id or 'sandbox'
      * @param {{quality?:string, difficulty?:string, level?:number, gear?:number, potions?:number, god?:boolean,
-     *   autopilot?:boolean, fromCheckpoint?:boolean, seed?:number}} [o] gear: story index (0–9) whose usual equipment the
-     *   hero wears; seed: makes the run repeatable by replacing Math.random
+     *   autopilot?:boolean, fromCheckpoint?:boolean, checkpoint?:string, flags?:object, seed?:number}} [o] gear: story index
+     *   (0–9) whose usual equipment the hero wears; checkpoint: id of a checkpoint of the chapter to resume at with a
+     *   fresh hero; flags: story flags set beforehand; seed: makes the run repeatable by replacing Math.random
      */
     async start(classId = 'human', chapter = 0, o = {}) {
       const ref = typeof chapter === 'string' && /^\d+$/.test(chapter) ? Number(chapter) : chapter;
@@ -589,13 +604,20 @@ export function installDebug(opts = {}) {
       if (o.quality) { G.settings.quality = o.quality; G.renderer.setQuality(o.quality); }
       Math.random = o.seed === undefined ? systemRandom : makeRng(o.seed);
       bot.set(false);
-      timeline.length = 0; report.deaths.length = 0; report.complete = null; bot.stuckLog.length = 0; bot.visited.clear();
+      timeline.length = 0; report.deaths.length = 0; report.complete = null; bot.stuckLog.length = 0; bot.visited.clear(); bot.shut.clear();
       for (const key in metrics) metrics[key] = 0;
+      G.time = 0; lastPotions = 0; report.errors.length = 0; game.errors.clear();
       game.token++;                          // abandon the title flow that is waiting for a menu choice
       G.ui.destroy();                        // … and take its open screens down with it
       G.ui.init();
       if (!o.fromCheckpoint || !G.profile?.classId) prepareProfile(classId, def, o);
-      await game.loadChapter(ref, { fromCheckpoint: !!o.fromCheckpoint });
+      Object.assign(G.profile.flags, o.flags);
+      if (o.checkpoint) {
+        const beat = def.script.findIndex((b) => b.do === 'checkpoint' && b.id === o.checkpoint);
+        if (beat < 0) throw new Error(`chapter "${def.id}" has no checkpoint "${o.checkpoint}"`);
+        G.profile.checkpoint = { id: o.checkpoint, beat, flags: { ...o.flags } };
+      }
+      await game.loadChapter(ref, { fromCheckpoint: !!o.fromCheckpoint || !!o.checkpoint });
       api.god(!!o.god);
       if (o.autopilot) api.autopilot(true);
       return api.state();
@@ -635,6 +657,13 @@ export function installDebug(opts = {}) {
     /** Leave manual stepping: the animation-frame loop drives the game again. */
     run() { game.manual = false; game.lastNow = performance.now(); },
 
+    /** Finish running changes of light, sky and fog; stepping without drawing leaves them where they began. */
+    finishEnv() {
+      if (!G.script?.running) return;
+      G.renderer.applyEnv?.(G.script.env, 0);
+      G.sky?.applyEnv?.(G.script.env, 0);
+    },
+
     /** Draw one frame now (screenshots while stepping manually). */
     render() {
       if (game.title) game.updateTitleCamera(0); else if (G.player) G.cam.update(0);
@@ -659,7 +688,14 @@ export function installDebug(opts = {}) {
       const grade = G.renderer.postfx?.params, exposure = grade?.exposure, vignette = grade?.vignette;
       if (fog && density !== undefined) fog.density = density * (4 / h);
       if (grade) { grade.exposure = exposure * 2.2; grade.vignette = 0; }
+      const roofs = [];                      // a cave is looked at without its ceiling
+      G.level?.root.traverse((m) => { if (m.name === 'terrainCeiling' && m.visible) { m.visible = false; roofs.push(m); } });
+      if (roofs.length && fog && density !== undefined) fog.density = 0.4 / h;
+      const lamp = roofs.length ? new THREE.AmbientLight(0xffffff, 3) : null;
+      if (lamp) G.scene.add(lamp);
       G.renderer.render(0);
+      for (const m of roofs) m.visible = true;
+      if (lamp) G.scene.remove(lamp);
       if (fog && density !== undefined) fog.density = density;
       if (grade) { grade.exposure = exposure; grade.vignette = vignette; }
       cam.up.set(0, 1, 0);

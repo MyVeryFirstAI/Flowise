@@ -75,7 +75,7 @@ export const BOSS_IDS = [
   'vhar',           // ch10 Vhar, der Dämmerfürst (multi-phase finale)
 ];
 // Visual model ids (buildCharacter). Heroes + halfling + every enemy/boss id + NPC models.
-export const NPC_MODELS = ['villager_m', 'villager_f', 'villager_elder', 'merchant', 'ranger', 'elf_guard', 'elf_sage',
+export const NPC_MODELS = ['villager_m', 'villager_f', 'villager_elder', 'villager_eldress', 'merchant', 'ranger', 'elf_guard', 'elf_sage',
   'dwarf_smith', 'dwarf_guard', 'prisoner', 'ghost'];
 /** Models a chapter may give to its npcs: the NPC models plus foes who appear as people in the story. */
 export const STORY_MODELS = [...NPC_MODELS, 'varga', 'raeuber', 'raeuber_schuetze', 'raeuber_schlaeger', 'vhar'];

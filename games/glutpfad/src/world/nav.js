@@ -44,14 +44,25 @@ export class NavGrid {
   build() {
     const { cols, rows, cell, terrain: T, base } = this;
     for (let r = 0; r < rows; r++) {
-      const z = (r + 0.5) * cell;
-      for (let c = 0; c < cols; c++) base[r * cols + c] = T.blockAt((c + 0.5) * cell, z) < TERRAIN_MARGIN ? 1 : 0;
+      for (let c = 0; c < cols; c++) base[r * cols + c] = this._open(T, (c + 0.5) * cell, (r + 0.5) * cell) ? 1 : 0;
     }
     this.walk.set(base);
     const [w, d] = T.size;
     this.collision.query(0, 0, w, d, (col) => this._stampCollider(col));
     this._compDirty = true;
     this.built = true;
+  }
+
+  /**
+   * Whether the terrain of a cell can be walked: its centre with some margin, and no blocked spot anywhere on its rim
+   * (a single steep bump between two cell centres would otherwise catch everybody who follows a path across it).
+   */
+  _open(T, x, z) {
+    if (!(T.blockAt(x, z) < TERRAIN_MARGIN)) return false;
+    const h = this.cell * 0.5;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && T.blockAt(x + i * h, z + j * h) >= 0) return false;
+    const vx = Math.round(x / T.cell) * T.cell, vz = Math.round(z / T.cell) * T.cell;       // peaks sit on the terrain's own grid
+    return Math.abs(vx - x) > h || Math.abs(vz - z) > h || T.blockAt(vx, vz) < 0;
   }
 
   _stampCollider(col) {

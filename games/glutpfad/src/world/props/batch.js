@@ -76,14 +76,16 @@ export class Batcher {
    * @param {string} mat prop material key
    * @param {import('./geo.js').GeoData} data
    * @param {THREE.Matrix4} matrix
+   * @param {boolean} [keep] always keep the cell apart from the level-wide mesh, so that it vanishes beyond the view distance
    */
-  addStatic(mat, data, matrix) {
+  addStatic(mat, data, matrix, keep = false) {
     if (!data || !data.count) return;
     const e = matrix.elements;
-    const cell = GLOBAL_MATERIALS.has(mat) ? -1 : this._cellKey(e[12], e[14]);
+    const cell = GLOBAL_MATERIALS.has(mat) && !keep ? -1 : this._cellKey(e[12], e[14]);
     const key = `${cell}|${mat}`;
     let bucket = this._static.get(key);
-    if (!bucket) { bucket = { cell, mat, chunks: [], verts: 0 }; this._static.set(key, bucket); }
+    if (!bucket) { bucket = { cell, mat, chunks: [], verts: 0, keep: false }; this._static.set(key, bucket); }
+    bucket.keep ||= keep;
     bucket.chunks.push({ data, matrix: matrix.clone() });
     bucket.verts += data.count;
   }
@@ -140,7 +142,7 @@ export class Batcher {
   finalize() {
     // fold tiny static buckets into the level-wide mesh of their material
     for (const [key, b] of [...this._static]) {
-      if (b.cell < 0 || b.verts >= MIN_CELL_VERTS) continue;
+      if (b.cell < 0 || b.keep || b.verts >= MIN_CELL_VERTS) continue;
       const gk = `-1|${b.mat}`;
       let g = this._static.get(gk);
       if (!g) { g = { cell: -1, mat: b.mat, chunks: [], verts: 0 }; this._static.set(gk, g); }

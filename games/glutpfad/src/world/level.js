@@ -49,6 +49,7 @@ export class Level {
     this.pois = {};
     this.stats = { buildMs: 0, terrainMs: 0, meshMs: 0, propsMs: 0, navMs: 0, triangles: 0, chunks: 0, colliders: 0 };
     this._surfaces = [];
+    this._mounds = [];                      // snowdrifts: soft heaps that ground markers must lie on top of
     this._hit = { dist: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
     this._dir = new THREE.Vector3();
     this._offQuality = null;
@@ -61,6 +62,34 @@ export class Level {
       if (terrain.blockAt(x, z) >= 0) warn(`poi "${name}" [${p.x}, ${p.z}] lies on ground that cannot be walked`);
       this.pois[name] = { x, z, y: terrain.heightAt(x, z) };
     }
+  }
+
+  /** Whether snow covers the ground of this level. */
+  get snowy() { return this.terrain?.style?.snow === true; }
+
+  /** A snowdrift prop (sizes as in props/rocks.js) at (x,z); `double` ones have a second heap beside the first. */
+  addMound(x, z, yaw, scale, double) {
+    const T = this.terrain, gx = (T.heightAt(x + 1, z) - T.heightAt(x - 1, z)) / 2, gz = (T.heightAt(x, z + 1) - T.heightAt(x, z - 1)) / 2;
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const heap = (lx, rx, rz, h) => {
+      const dx = lx * cos * scale, dz = -lx * sin * scale;
+      this._mounds.push({ x: x + dx, z: z + dz, y: T.heightAt(x, z) + dx * gx + dz * gz, gx, gz, cos, sin, rx: rx * scale, rz: rz * scale, h: h * scale });
+    };
+    heap(0, 3.5, 2.3, 0.5);
+    if (double) heap(1.8, 1.9, 2.1, 0.32);
+  }
+
+  /** Height of what lies on the ground at (x,z) for flat markers: the ground itself or the snowdrift on top of it. */
+  coverAt(x, z) {
+    let y = this.terrain.heightAt(x, z);
+    for (const m of this._mounds) {
+      const dx = x - m.x, dz = z - m.z;
+      if (dx * dx + dz * dz > m.rx * m.rx) continue;
+      const q = Math.hypot((dx * m.cos - dz * m.sin) / m.rx, (dx * m.sin + dz * m.cos) / m.rz);
+      if (q >= 0.85) continue;
+      y = Math.max(y, m.y + dx * m.gx + dz * m.gz + m.h * (q < 0.36 ? 1 - 0.75 * q : 0.73 * (0.85 - q) / 0.49));
+    }
+    return y;
   }
 
   /**

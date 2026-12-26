@@ -741,11 +741,11 @@ class Game {
     }
   }
 
-  /** Move hero and Milo to (x,z) and put the camera behind them. */
-  teleportParty(x, z) {
+  /** Move hero and Milo to (x,z), facing `yaw` when it is given, and put the camera behind them. */
+  teleportParty(x, z, yaw) {
     const player = G.player, milo = G.halfling;
     const spot = this.groundSpot(x, z);
-    if (player) { player.teleport(spot.x, spot.z); player.rig?.resetMotion?.(); }
+    if (player) { if (yaw !== undefined) player.yaw = yaw; player.teleport(spot.x, spot.z); player.rig?.resetMotion?.(); }
     if (milo) {
       const side = this.besideSpot(spot.x, spot.z, player?.yaw ?? 0);
       milo.teleport(side.x, side.z);

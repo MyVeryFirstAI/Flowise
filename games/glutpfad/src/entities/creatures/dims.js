@@ -17,7 +17,7 @@ export const CREATURE_DIMENSIONS = {
   schlackenwaechter: d(3.4, 1.0), kreischwind: d(3.45, 0.8), aschenvogt: d(2.9, 0.55), nachtweberin: d(3.25, 0.5),
   frostkoloss: d(4.3, 1.0), vhar: d(2.55, 0.42),
   // NPCs
-  villager_m: d(1.77, 0.3), villager_f: d(1.66, 0.27), villager_elder: d(1.68, 0.28), merchant: d(1.75, 0.36),
+  villager_m: d(1.77, 0.3), villager_f: d(1.66, 0.27), villager_elder: d(1.68, 0.28), villager_eldress: d(1.6, 0.27), merchant: d(1.75, 0.36),
   ranger: d(1.83, 0.3), elf_guard: d(1.95, 0.3), elf_sage: d(1.86, 0.28), dwarf_smith: d(1.32, 0.38),
   dwarf_guard: d(1.36, 0.4), prisoner: d(1.74, 0.27), ghost: d(1.95, 0.3),
 };

@@ -1,16 +1,22 @@
 // Performance probe: loads a chapter, puts a pack of enemies around the hero and measures CPU time of the
 // simulation (update) and of the renderer call per frame, plus draw calls and triangles.
 //   node tools/perf.mjs [--chapter sandbox] [--class human] [--poi arena] [--enemies 12] [--frames 300]
-//                       [--quality low,medium] [--desktop] [--idle]
+//                       [--quality low,medium] [--desktop] [--idle] [--flags a,b=false]
+//   node tools/perf.mjs --chapter all (or ch05,ch06)   story chapters at their densest spots, one line per tier;
+// takes about a minute per chapter and tier because everything is drawn in software
+// --poi densest (default for story chapters) looks around every 20 m of the way and at every point of interest first and
+// measures where the picture is most expensive.
 // Prints per quality tier: update/render time (avg, p95, max), draw calls, triangles, lights, shadow casters, shader
 // programs, heap growth, DOM writes per frame below #ui and the time per system.
 // --idle keeps the enemies passive (pure walking-around cost). Default viewport is the phone one (844x390).
 // Budget (docs/ARCHITECTURE.md §2): ≤ 150 draw calls, ≤ 350k triangles, update ≤ 4 ms. Exit code 1 when exceeded.
 // Render times come from the software GL driver of the headless browser and only compare runs with each other.
-import { parseArgs, startServer, openBrowser, openGame } from './dev-core-lib.mjs';
+import { parseArgs, parseFlags, startServer, openBrowser, openGame } from './dev-core-lib.mjs';
 
 const args = parseArgs();
-const chapter = /^\d+$/.test(String(args.chapter ?? '')) ? Number(args.chapter) : args.chapter ?? 'sandbox';
+const STORY = Array.from({ length: 10 }, (_, i) => `ch${String(i + 1).padStart(2, '0')}`), many = String(args.chapter).split(',');
+const every = args.chapter === 'all' || many.length > 1;
+const chapters = every ? (args.chapter === 'all' ? STORY : many) : [/^\d+$/.test(String(args.chapter ?? '')) ? Number(args.chapter) : args.chapter ?? 'sandbox'];
 const tiers = String(args.quality ?? 'low,medium').split(',');
 const frames = Number(args.frames ?? 300), enemies = Number(args.enemies ?? 12);
 const BUDGET = { calls: 150, triangles: 350000, update: 4 };
@@ -21,12 +27,40 @@ let exitCode = 0;
 
 try {
   await openGame(page, server.base, { quality: tiers[0] });
-  for (const quality of tiers) {
-    await page.evaluate(([cls, ch, q]) => window.__glut.start(cls, ch, { god: true, quality: q }), [args.class ?? 'human', chapter, quality]);
+  for (const chapter of chapters) for (const quality of tiers) {
+    await page.evaluate(([cls, ch, q, f]) => window.__glut.start(cls, ch, { god: true, quality: q, flags: f }), [args.class ?? 'human', chapter, quality, parseFlags(args.flags)]);
     await page.evaluate(() => window.__glut.settle());
-    const result = await page.evaluate(async ({ poi, count, n, idle }) => {
+    // no story from here on: a dialogue triggered by the teleport would freeze the world and fake a cheap update
+    if (chapter !== 'sandbox') await page.evaluate(() => { const { G } = window.__glut; G.script.stop(); window.__glut.finishEnv?.(); });
+    const poi = args.poi ?? (chapter === 'sandbox' ? 'arena' : 'densest');
+    const spot = poi !== 'densest' ? null : await page.evaluate(async () => {
+      const g = window.__glut, G = g.G, L = G.level, spots = [...Object.values(L.pois)];
+      for (const line of [L.pathPoints, ...L.branches]) {
+        for (let i = 0; i + 1 < line.length; i++) {
+          const a = line[i], b = line[i + 1], steps = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 20));
+          for (let k = 0; k < steps; k++) spots.push({ x: a.x + (b.x - a.x) * k / steps, z: a.z + (b.z - a.z) * k / steps });
+        }
+      }
+      let best = null, calls = 0, tris = 0;
+      for (const p of spots) {
+        if (!L.isWalkable(p.x, p.z, 0.4)) continue;
+        g.teleport(p.x, p.z);
+        for (let yaw = 0; yaw < 6; yaw += Math.PI / 3) {
+          g.look(yaw, 0.2);
+          G.game.manual = true;
+          G.game.frame(1 / 60, false);
+          G.renderer.render(0);
+          const s = G.renderer.stats, cost = Math.max(s.calls / 150, s.triangles / 350000);
+          calls = Math.max(calls, s.calls); tris = Math.max(tris, s.triangles);
+          if (!best || cost > best.cost) best = { x: p.x, z: p.z, yaw, cost, calls: s.calls, tris: s.triangles };
+        }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      return { ...best, views: spots.length * 6, callsAll: calls, trisAll: tris };
+    });
+    const result = await page.evaluate(async ({ poi, spot, count, n, idle }) => {
       const g = window.__glut, G = g.G, game = G.game;
-      if (poi) g.teleport(poi);
+      if (spot) { g.teleport(spot.x, spot.z); g.look(spot.yaw, 0.2); } else if (poi) g.teleport(poi);
       const p = G.player.pos, types = ['wicht', 'wicht', 'fahlwolf', 'wicht_speer'];
       for (let i = 0; G.enemies.filter((e) => e.alive).length < count && i < count * 3; i++) {
         const a = (i / count) * Math.PI * 2, r = 5 + (i % 3) * 2.5;
@@ -100,13 +134,22 @@ try {
       G.scene.traverseVisible((o) => { if (o.isPointLight) lights.point++; else if (o.isDirectionalLight) lights.dir++; });
       let meshes = 0, casters = 0;
       G.scene.traverseVisible((o) => { if (o.isMesh || o.isPoints || o.isLine) { meshes++; if (o.castShadow) casters++; } });
-      return { update: stat(upd), render: stat(ren), calls: calls / n, callsMax, tris: tris / n, trisMax, enemies: alive / n,
+      return { state: G.state, update: stat(upd), render: stat(ren), calls: calls / n, callsMax, tris: tris / n, trisMax, enemies: alive / n,
         systems: Object.fromEntries(Object.entries(sys).map(([k, v]) => [k, v / n])), peak, allocUpd: allocUpd / 1024 / n, allocRen: allocRen / 1024 / n, domWrites: domWrites / n, domTop,
         lights, meshes, casters, programs: G.renderer.three.info.programs?.length ?? 0,
         size: `${G.renderer.stats.width}x${G.renderer.stats.height}` };
-    }, { poi: args.poi ?? 'arena', count: enemies, n: frames, idle: !!args.idle });
+    }, { poi, spot, count: enemies, n: frames, idle: !!args.idle });
 
     const f = (v) => v.toFixed(2).padStart(6);
+    if (result.state !== 'playing') { exitCode = 1; console.log(`FAIL ${chapter} ${quality}: the world stood still (state ${result.state}), update times are void`); }
+    if (every) {
+      const over = result.callsMax > BUDGET.calls || result.trisMax > BUDGET.triangles || result.update.avg > BUDGET.update;
+      if (over) exitCode = 1;
+      console.log(`${over ? 'OVER' : 'ok  '} ${chapter} ${quality.padEnd(6)} (${spot.x.toFixed(0)}, ${spot.z.toFixed(0)}) yaw ${spot.yaw.toFixed(1)}  empty ${spot.calls} calls ${Math.round(spot.tris / 1000)}k`
+        + `  with ${result.enemies.toFixed(0)} enemies ${result.callsMax} calls ${Math.round(result.trisMax / 1000)}k tris  update avg ${result.update.avg.toFixed(2)} p95 ${result.update.p95.toFixed(2)} ms`);
+      continue;
+    }
+    if (spot) console.log(`\ndensest of ${spot.views} views: (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}) yaw ${spot.yaw.toFixed(1)} · ${spot.calls} calls, ${Math.round(spot.tris / 1000)}k triangles without enemies`);
     console.log(`\n${quality} · ${result.size} · ${frames} frames · ${result.enemies.toFixed(1)} enemies alive on average`);
     console.log(`  update  avg ${f(result.update.avg)} ms   p95 ${f(result.update.p95)}   max ${f(result.update.max)}`);
     console.log(`  render  avg ${f(result.render.avg)} ms   p95 ${f(result.render.p95)}   max ${f(result.render.max)}   (software GL)`);

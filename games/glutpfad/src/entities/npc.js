@@ -136,6 +136,9 @@ export class Npc extends Actor {
     this.faction = r ? 'hero' : 'neutral';
     this.deathless = !!r; this.invulnerable = !r;
     this.target = null;
+    this._swing = null; this._hit = false;       // a blow begun in the old role has no numbers any more
+    if (this.downed) { this.downed = false; this.superArmor = false; }
+    if (this.state !== 'idle') { this.state = 'idle'; this._clip = null; }
     if (!r) return;
     const grow = (k) => Math.pow(k, this.level - 1);
     this.hpMax = Math.round(this.spec.hp * grow(LEVEL_SCALE.hp)); this.hp = this.hpMax;

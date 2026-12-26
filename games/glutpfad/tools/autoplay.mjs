@@ -2,14 +2,16 @@
 //   node tools/autoplay.mjs --chapter sandbox --class human [--difficulty normal] [--level N] [--god]
 //                           [--choice N] [--secrets] [--seed N] [--fps 30] [--json]
 //                           [--max 2400] [--shots] [--force] [--quality low] [--verbose]
+//                           [--flags vargaSpared,ghostRested=false] [--checkpoint cp2]
 // Simulates with __glut.step (no rendering). Prints the beat timeline with simulated time per beat, deaths and
 // stuck reports. Exit code 0 = chapter completed without stuck report or error, 1 otherwise.
 //   --choice   option taken in choice beats (0-based, default 0)     --secrets  also visit optional triggers, chests, lore stones
 //   --seed     repeatable run                                        --fps      simulation steps per second
 //   --force    complete a beat the bot is stuck on (reported, still exit 1) so the rest of the chapter gets tested
+//   --flags    story flags set before the chapter starts             --checkpoint  resume at this checkpoint with a fresh hero
 //   --json     print one JSON line instead of the report: totals plus beats [{beat, type, text, dur (sim s), damage, potions}].
 //              Dialogue, choices and cutscenes are skipped by the bot, so `dur` is playing time without reading time.
-import { parseArgs, startServer, openBrowser, openGame, outPath } from './dev-core-lib.mjs';
+import { parseArgs, parseFlags, startServer, openBrowser, openGame, outPath } from './dev-core-lib.mjs';
 
 const args = parseArgs();
 const chapter = args.chapter ?? 'sandbox';
@@ -31,7 +33,7 @@ try {
   const started = Date.now();
   await page.evaluate(([cls, ch, o]) => window.__glut.start(cls, ch, o), [classId, chapter, {
     difficulty: args.difficulty, level: args.level ? Number(args.level) : undefined, god: !!args.god, quality: args.quality ?? 'low',
-    seed: args.seed === undefined ? undefined : Number(args.seed),
+    seed: args.seed === undefined ? undefined : Number(args.seed), flags: parseFlags(args.flags), checkpoint: args.checkpoint,
   }]);
   const engage = () => page.evaluate((o) => window.__glut.autopilot(true, o), bot);
   await engage();
@@ -80,7 +82,7 @@ try {
   const m = report.metrics;
   if (args.json) {
     console.log(JSON.stringify({ chapter, class: classId, difficulty: args.difficulty ?? 'normal', completed, simTime: report.time,
-      deaths: report.deaths, stuck: report.stuck, forced, ...m, errors: problems, beats }));
+      deaths: report.deaths, stuck: report.stuck, forced, ...m, errors: problems, stats: report.complete?.stats ?? null, beats }));
   } else {
     console.log(`\nAutoplay · chapter "${chapter}" · ${classId} · ${args.difficulty ?? 'normal'}${args.god ? ' · god' : ''}`);
     console.log('  sim     dur   beat type        dmg  pot  text');

@@ -73,7 +73,7 @@ const LIST = [
   W('weapon_elf_1', 'elf', 1, 'Eschenbogen', 'common', { atk: 2 }, 'Ein schlichter Jagdbogen aus dem Flüsterwald. Verlässlich wie ein alter Freund.'),
   W('weapon_elf_2', 'elf', 2, 'Bogen der Dämmerwacht', 'uncommon', { atk: 6, crit: 0.03 }, 'Getragen von den Spähern, die als Erste das Verlöschen kommen sahen.'),
   W('weapon_elf_3', 'elf', 3, 'Silberlaubbogen', 'rare', { atk: 11, crit: 0.05, speed: 0.2 }, 'Aus dem Holz eines Silberlaubbaums, der freiwillig einen Ast gab.'),
-  W('weapon_elf_4', 'elf', 4, 'Mondsehne', 'epic', { atk: 17, crit: 0.07, natureDmgPct: 0.1 }, 'Die Sehne ist aus Mondlicht geflochten, sagen die Lirien. Sie summt bei Nacht.'),
+  W('weapon_elf_4', 'elf', 4, 'Mondsehne', 'epic', { atk: 17, crit: 0.07, natureDmgPct: 0.1 }, 'Die Sehne ist aus Mondlicht geflochten, sagt man in Glockenhain. Sie summt bei Nacht.'),
   W('weapon_elf_5', 'elf', 5, 'Morgenlied', 'legendary', { atk: 25, crit: 0.1, critMult: 0.2, lightDmgPct: 0.1 }, 'Jeder Pfeil klingt wie der erste Vogel nach einer langen Nacht.'),
   // Axes (Dagna)
   W('weapon_dwarf_1', 'dwarf', 1, 'Schürferbeil', 'common', { atk: 2 }, 'Halb Werkzeug, halb Waffe. Hat schon mehr Fels als Feinde gespalten.'),
@@ -90,7 +90,7 @@ const LIST = [
   // Armour
   A('armor_elf_1', 'elf', 1, 'Waldläuferleder', 'common', { def: 3, hp: 10 }, 'Weiches Leder in den Farben des Unterholzes.'),
   A('armor_elf_2', 'elf', 2, 'Schattenlaubgewand', 'rare', { def: 7, hp: 25, dodgeCostPct: -0.1 }, 'Raschelt nicht, selbst wenn man durch trockenes Laub rollt.'),
-  A('armor_elf_3', 'elf', 3, 'Sternenweberkleid', 'epic', { def: 12, hp: 45, speed: 0.3, resShadow: 0.15 }, 'Gewebt in Lirienhain, in Nächten, als es noch Sterne gab.'),
+  A('armor_elf_3', 'elf', 3, 'Sternenweberkleid', 'epic', { def: 12, hp: 45, speed: 0.3, resShadow: 0.15 }, 'Gewebt in Glockenhain, in Nächten, als es noch Sterne gab.'),
   A('armor_dwarf_1', 'dwarf', 1, 'Schürfer-Kettenhemd', 'common', { def: 5, hp: 15 }, 'Klirrt gemütlich. Hält mehr aus, als es aussieht.'),
   A('armor_dwarf_2', 'dwarf', 2, 'Runenplatte', 'rare', { def: 11, hp: 35, poise: 10 }, 'Jede Platte trägt den Namen einer Ahnin. Sie stehen alle hinter dir.'),
   A('armor_dwarf_3', 'dwarf', 3, 'Bergköniginnenharnisch', 'epic', { def: 18, hp: 60, blockCostPct: -0.15, resFrost: 0.15 }, 'Ein Harnisch, der Lawinen überdauert hat.'),

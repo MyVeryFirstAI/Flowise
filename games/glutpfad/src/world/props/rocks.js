@@ -129,6 +129,38 @@ export const MINERALS = {
   graves: { mat: 'rock', variants: 3, build: grave, shadow: true, collide: 0.3 },
 };
 
+const footprints = new Map();
+
+/**
+ * Outline of a rock variant seen from above (unit size), fitted with a capsule: rocks are longish and off centre, so a
+ * circle would let hero and camera into them.
+ * @returns {{x1:number, z1:number, x2:number, z2:number, r:number, h:number}} end points, radius and height
+ */
+export function rockFootprint(variant, look) {
+  if (footprints.has(variant)) return footprints.get(variant);
+  const p = buildMineral('rock', variant, look).position, pts = [];
+  let h = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    if (p[i + 1] < 0) continue;
+    h = Math.max(h, p[i + 1]);
+    pts.push(p[i], p[i + 2]);
+  }
+  let best = null;
+  for (let k = 0; k < 12; k++) {                          // the direction in which the rock is slimmest
+    const a = k / 12 * Math.PI, c = Math.cos(a), s = Math.sin(a);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (let i = 0; i < pts.length; i += 2) {
+      const u = pts[i] * c + pts[i + 1] * s, v = pts[i + 1] * c - pts[i] * s;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    if (best && v1 - v0 >= best.w) continue;
+    const r = (v1 - v0) / 2, m = (v0 + v1) / 2, a0 = Math.min(u0 + r, (u0 + u1) / 2), a1 = Math.max(u1 - r, (u0 + u1) / 2);
+    best = { w: v1 - v0, x1: a0 * c - m * s, z1: a0 * s + m * c, x2: a1 * c - m * s, z2: a1 * s + m * c, r: r * 0.92, h };
+  }
+  footprints.set(variant, best);
+  return best;
+}
+
 /**
  * Geometry of one variant of a mineral kind.
  * @param {string} kind key of MINERALS @param {number} variant @param {object} look biome palette

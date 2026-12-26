@@ -510,17 +510,21 @@ export class Terrain {
         h += this._wall(s, x, z) * (style.sheer ? 1 : smoothstep(-6, 24, db) * smoothstep(DRAWN_BEYOND, DRAWN_BEYOND * 0.5, s));
 
         // authored pools: basin, bank and a shallow ford where a path crosses
+        const dry = h;
+        let bed = Infinity;                                       // lowest basin here: overlapping pools form one lake
         for (let k = 0; k < pools.length; k++) {
           const p = pools[k];
           const dp = Math.hypot(x - p.x, z - p.z);
-          const bank = clamp((h - p.level) * 3.6, p.bank, 18);     // wider shore where the ground is higher
+          const bank = clamp((dry - p.level) * 3.6, p.bank, 18);   // wider shore where the ground is higher
           if (dp >= p.r + bank) continue;
           let target = dp <= p.r ? p.level - 0.02 - p.depth * smoothstep(p.r, p.r * 0.35, dp) : p.level + 0.5 * ((dp - p.r) / bank);
           const ford = smoothstep(4.5, 2, dPath);
           if (ford > 0) target = lerp(target, Math.max(target, p.level - 0.3), ford);
+          if (dp <= p.r) bed = Math.min(bed, target);
           h = lerp(h, target, smoothstep(p.r + bank, p.r + bank * 0.3, dp));
           if (dp < p.r + cell * 1.5) { WY[i] = p.level; WM[i] = 1; }
         }
+        if (bed < h) h = bed;
 
         H[i] = h;
         E[i] = s;

@@ -1,6 +1,7 @@
 // Procedural character rigs: a geometry sculptor with skin weights, a bone/socket/secondary-motion runtime and the
 // parametric humanoid builder (body, face, hair, outfit). One SkinnedMesh (= one draw call) per character.
 import * as THREE from '../three.js';
+import { uSight, SIGHT_PARS, sightBody } from '../render/sight.js';
 import { clamp, clamp01, lerp, smoothstep, TAU } from '../core/util.js';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -354,11 +355,12 @@ export const HERO_FILL = 0.16;
 
 /**
  * Create the vertex-colour material used by rigs and weapons: per-vertex surface, a cool rim light and a trace of fill.
- * Returns the material with .userData.uniforms {uGlow, uFlash, uRim, uFill, uAura}. With `dusk` it also gets {uDusk, uTime, uSpan}: cloth and
+ * Returns the material with .userData.uniforms {uGlow, uFlash, uRim, uFill, uAura, uVeil (0 = never dithered, see
+ * render/sight.js)}. With `dusk` it also gets {uDusk, uTime, uSpan}: cloth and
  * skin below the head dissolve from the ground upwards into night with cold stars in it (uDusk 0 … 1, uSpan = rest heights).
  */
 export function createRigMaterial(dusk = false) {
-  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) } };
+  const uniforms = { uGlow: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) }, uRim: { value: new THREE.Color(...RIM) }, uFill: { value: FILL }, uAura: { value: new THREE.Color(0, 0, 0) }, uVeil: { value: 1 }, uSight };
   if (dusk) Object.assign(uniforms, { uDusk: { value: 0 }, uTime: { value: 0 }, uSpan: { value: new THREE.Vector2(0, 2) } });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   mat.userData.uniforms = uniforms;
@@ -368,7 +370,8 @@ export function createRigMaterial(dusk = false) {
       .replace('#include <common>', `#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;${dusk ? '\nvarying vec3 vRest;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSurf = surf;${dusk ? '\nvRest = position;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;${dusk ? DUSK_HEAD : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSurf;\nuniform float uGlow;\nuniform vec3 uFlash;\nuniform vec3 uRim;\nuniform vec3 uAura;\nuniform float uFill;\nuniform float uVeil;\n${SIGHT_PARS}${dusk ? DUSK_HEAD : ''}`)
+      .replace('#include <clipping_planes_fragment>', sightBody('0.3, 1.2', 0.3, 'uVeil > 0.0'))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vSurf.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vSurf.y;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -378,7 +381,7 @@ export function createRigMaterial(dusk = false) {
         ${dusk ? DUSK_BODY : ''}
         totalEmissiveRadiance += vColor.rgb * (vSurf.z * uGlow + uFill) + uRim * rim * (0.35 + vColor.rgb) + uAura * (0.05 + graze * graze) + uFlash;`);
   };
-  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-4' : 'glut-rig-4');
+  mat.customProgramCacheKey = () => (dusk ? 'glut-rig-dusk-5' : 'glut-rig-5');
   return mat;
 }
 
@@ -455,6 +458,7 @@ export class Rig {
     }
     this.material = createRigMaterial(!!opts.dusk);
     if (opts.fill != null) this.material.userData.uniforms.uFill.value = opts.fill;
+    if (opts.fill === HERO_FILL) this.material.userData.uniforms.uVeil.value = 0;     // hero and Milo never open up
     this.mesh = new THREE.SkinnedMesh(bp.geometry, this.material);
     this.mesh.name = 'rigMesh';
     this._solid = true; this._shadow = true;       // see setOpacity() and setShadow()

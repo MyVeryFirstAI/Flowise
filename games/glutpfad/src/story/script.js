@@ -20,6 +20,8 @@ const BEATS_PER_UPDATE = 64;
 const MUSIC_FADE = { fade: 2 };
 const PARTY_HEAL = 0.6;
 const BARK_GAP = 0.25;
+/** The camera turns to a speaker who stands within this distance of the hero (m). */
+const SPEAKER_RANGE = 20;
 const EMBER_FX_OPTS = { count: 16, scale: 1 };
 
 const barkDuration = (text) => clamp(1.4 + text.length * 0.06, 2.2, 7);
@@ -140,6 +142,7 @@ class ScriptRunner {
     this.offs.push(
       G.events.on('actor:died', (e) => this.onActorDied(e)),
       G.events.on('actor:damaged', (e) => this.onActorDamaged(e)),
+      G.events.on('dialogue:line', (e) => this.onLine(e)),
     );
     this.collectNpcNames(chapter.script);
     for (const t of chapter.triggers ?? []) this.collectNpcNames(t?.run);
@@ -573,12 +576,34 @@ class ScriptRunner {
 
   /** Stage lock: only one dialogue box / choice / cutscene at a time across all threads. */
   acquireStage(b) {
-    if (this.stage && this.stage !== b) return false;
+    if (this.stage && this.stage !== b && this.stage.alive) return false;
     this.stage = b;
     return true;
   }
 
   releaseStage(b) { if (this.stage === b) this.stage = null; }
+
+  /**
+   * Position of someone or something to look at: an npc or boss on the scene, 'milo', a poi or [x,z]; null when absent.
+   */
+  whereIs(ref) {
+    if (ref === undefined || ref === null || ref === 'narrator' || ref === 'hero') return null;
+    if (ref === 'milo') return G.halfling?.pos ?? null;
+    if (typeof ref !== 'string') return this.pos(ref, 'lookAt');
+    const actor = this.npc(ref) ?? G.enemies?.find((e) => e.isBoss && e.alive && e.typeId === ref);
+    return actor?.pos ?? (this.chapter?.pois?.[ref] ? this.pos(ref, 'lookAt') : null);
+  }
+
+  /** A dialogue box shows the next line: turn the camera to an npc or boss who speaks from outside the picture. */
+  onLine(e) {
+    const b = this.stage, hero = G.player?.pos;
+    if (!b?.open || !hero || G.state !== 'dialogue') return;
+    const wanted = b.def.lookAt, p = wanted !== undefined ? (b.looked ? null : this.whereIs(wanted)) : e?.who === 'milo' ? null : this.whereIs(e?.who);
+    if (!p) return;
+    b.looked = true;
+    const d = Math.hypot(p.x - hero.x, p.z - hero.z);
+    if (wanted !== undefined || (d < SPEAKER_RANGE && G.level?.hasLineOfSight?.(hero, p) !== false)) G.cam?.glanceAt?.(p);
+  }
 
   setState(state) {
     if (G.state === state) return;
@@ -717,9 +742,9 @@ class ScriptRunner {
     actor.setOrder?.(actor.order);           // an NPC's post moves along, or he would walk back to the old one
   }
 
-  /** Move hero and Milo to (x,z). */
-  placeParty(x, z) {
-    if (G.game?.teleportParty) { G.game.teleportParty(x, z); return; }
+  /** Move hero and Milo to (x,z), looking along `yaw` when it is given. */
+  placeParty(x, z, yaw) {
+    if (G.game?.teleportParty) { G.game.teleportParty(x, z, yaw); return; }
     this.snapActor(G.player, x, z);
     this.snapActor(G.halfling, x, z, 1.4);
     G.cam?.snapBehind?.();

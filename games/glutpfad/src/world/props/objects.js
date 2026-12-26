@@ -3,8 +3,8 @@
 // change are separate meshes. setState() animates the visual and keeps the colliders in step.
 import * as THREE from '../../three.js';
 import { G } from '../../core/ctx.js';
-import { TAU, clamp01, lerp, easeInOut, easeOutCubic, makeRng } from '../../core/util.js';
-import { PICKUP_KINDS } from '../../story/schema.js';
+import { TAU, clamp01, lerp, easeInOut, easeOutCubic, makeRng, resolveText } from '../../core/util.js';
+import { PICKUP_KINDS, HERO_NAMES } from '../../story/schema.js';
 import { Geo, mixColor } from './geo.js';
 import { propMaterial } from './mats.js';
 import { C } from './look.js';
@@ -479,6 +479,59 @@ function gateModel(P, rng, look) {
   for (const s of [-1, 1]) { mt.color(C.ironDark, C.iron).box(0.1, 0.3, 0.2, s * 3.2, 2.85, 0.8); mt.cyl(0.07, 0.11, 0.16, 6, { x: s * 3.2, y: 3.05, z: 0.95, cap: false }); }
 }
 
+/** Gate variant 1: two old trunks grown together over the way, roots as pillars, glowing moss instead of torches. */
+function rootGateModel(P, rng, look) {
+  const bark = P.m('wood'), dark = dk(C.timberDark, 0.55), mid = dk(C.timber, 0.35);
+  for (const s of [-1, 1]) {
+    const x = s * 3.35;
+    // trunk: three leaning, twisting stages from a wide foot
+    bark.color(dark, mid).prismoid(2.5, 2.3, 1.75, 1.7, 1.7, x, -1.4, 0);
+    bark.beam([x, 0.1, 0], [s * 3.15, 2.3, 0.12], 1.5, 1.5);
+    bark.beam([s * 3.2, 2.0, 0.1], [s * 2.75, 4.0, -0.1], 1.2, 1.2);
+    bark.beam([s * 2.9, 3.6, -0.05], [s * 1.5, 5.05, 0.05], 0.95, 0.95);
+    bark.beam([s * 3.2, 3.2, 0], [s * 4.5, 5.4, 0.5], 0.5, 0.5);                     // broken crown
+    bark.beam([s * 4.4, 5.2, 0.5], [s * 4.3, 6.6, 0.1], 0.24, 0.24);
+    for (let k = 0; k < 6; k++) {                                                     // roots gripping the ground
+      const a = (k + 0.5) / 6 * Math.PI * 2, r0 = 0.8, r1 = rng.range(1.5, 2.1);
+      const ex = x + Math.sin(a) * r1;
+      if (Math.abs(ex) < GATE_HALF + 0.1) continue;
+      bark.beam([x + Math.sin(a) * r0, 0.75, Math.cos(a) * r0], [ex, -0.2, Math.cos(a) * r1], 0.42, 0.34);
+    }
+    for (let k = 0; k < 3; k++) bark.beam([s * (2.75 + k * 0.3), 0.1, 0.78], [s * (2.95 - k * 0.12), 3.9, 0.6 - k * 0.12], 0.17, 0.17);
+    P.rect(1.7, 1.7, x, 0, 6);
+  }
+  bark.color(dark, mid).beam([-1.75, 4.85, 0.05], [0.25, 5.45, -0.05], 0.85, 0.85);
+  bark.beam([1.75, 4.85, 0.05], [-0.25, 5.45, 0.05], 0.8, 0.8);
+  for (let k = 0; k < 7; k++) {                                                       // hanging root ends
+    const x = -1.8 + k * 0.6 + rng.range(-0.12, 0.12), y = 5.0 - Math.abs(x) * 0.12;
+    bark.beam([x, y, 0.3], [x + rng.range(-0.15, 0.15), y - rng.range(0.35, 0.85), 0.36], 0.09, 0.04);
+  }
+  bark.cap(0, 0x4c6234, { min: 0.45, max: 0.9, strength: 0.75, noise: 0.9, seed: 6 });
+  const glow = P.m('glow');
+  for (const s of [-1, 1]) for (let k = 0; k < 4; k++) {
+    const r = 0.075 + rng.range(0, 0.05);
+    glow.color(0x58c8a0).blob(r, r, r, 0, { x: s * (2.62 + k * 0.17), y: 1.5 + k * 0.62, z: 0.8 - k * 0.05 });
+  }
+}
+
+/** Leaf of the root gate: crooked roots woven into a lattice; same frame as leafGeo. */
+function rootLeafGeo(w, h, seed) {
+  const g = new Geo(seed), rng = makeRng(seed), dark = dk(C.timberDark, 0.5), mid = dk(C.timber, 0.25);
+  g.uvS = 0.5;
+  g.vary(0.12).color(dark, mid);
+  g.beam([0.06, 0, 0], [0.1, h, 0], 0.22, 0.2);
+  for (let k = 0; k < 6; k++) {
+    const x = 0.3 + k * (w - 0.4) / 5, bend = rng.range(-0.16, 0.16);
+    g.beam([x, 0, 0], [x + bend, h * 0.5, 0.05], 0.2, 0.17);
+    g.beam([x + bend, h * 0.48, 0.05], [x + rng.range(-0.1, 0.1), h * rng.range(0.9, 1.02), 0], 0.17, 0.1);
+  }
+  for (let k = 0; k < 5; k++) {
+    const y = 0.35 + k * h / 5.4, up = k % 2 ? 0.55 : -0.3;
+    g.beam([0.05, y, 0.11], [w - 0.06, Math.min(h, y + up), 0.11], 0.13, 0.11);
+  }
+  return g;
+}
+
 /** One door leaf in its own frame: hinge on the Y axis at x = 0, leaf extending toward +X. */
 function leafGeo(w, h, seed, bands = 3) {
   const g = new Geo(seed), rng = makeRng(seed);
@@ -500,9 +553,9 @@ function leafGeo(w, h, seed, bands = 3) {
 function gate(ctx, def) {
   const o = new InteractiveObject(ctx, def, { open: false });
   o.interactRadius = 4;
-  o.model('gate', (P) => gateModel(P, makeRng(71), ctx.look));
-  const H = 3.95;
-  const left = o.part(leafGeo(GATE_HALF, H, 11), 'wood'), right = o.part(leafGeo(GATE_HALF, H, 12), 'wood');
+  const H = 3.95, roots = def.variant === 1, leaf = roots ? rootLeafGeo : leafGeo;
+  o.model(roots ? 'rootgate' : 'gate', (P) => (roots ? rootGateModel : gateModel)(P, makeRng(71), ctx.look));
+  const left = o.part(leaf(GATE_HALF, H, 11), 'wood'), right = o.part(leaf(GATE_HALF, H, 12), 'wood');
   left.position.set(-GATE_HALF, 0.02, 0);
   right.position.set(GATE_HALF, 0.02, 0);
   const swing = o.channel(0, 1 / 1.7, (v) => {
@@ -857,8 +910,9 @@ function lorestone(ctx, def) {
   const halo = fire.add({ kind: 'glow', x: o.wx(0, 0.3), y: o.y + 1.2 * o.scale, z: o.wz(0, 0.3), w: 3.4 * o.scale, color: C.rune, amp: 0 });
   const light = fire.addLight({ x: o.wx(0, 0.8), y: o.y + 1.5, z: o.wz(0, 0.8), color: C.rune, intensity: 14, dist: 9, flicker: 0.05, on: 0 });
   const read = o.channel(0, 1 / 1.4, (v) => { setGlow(glow, 0.12 + 0.88 * v); fire.setAmp(halo, 0.3 * v); light.on = v; });
-  /** German inscription */
-  o.text = typeof def.text === 'string' ? def.text : '';
+  /** German inscription (a string or class variants) */
+  const inscription = () => resolveText(def.text ?? '', G.profile?.classId, HERO_NAMES[G.profile?.classId]);
+  Object.defineProperty(o, 'text', { get: inscription });
   o._apply = (key, value, instant) => {
     if (key !== 'read') return;
     o.drive(read, value ? 1 : 0, instant);
@@ -868,9 +922,10 @@ function lorestone(ctx, def) {
   const recite = () => {
     if (!o.state.read) o.sfx('spell_rune', 0.7);
     o.setState({ read: true });
-    if (!o.text) return;
-    if (G.ui?.bark) G.ui.bark({ who: 'narrator', text: o.text, dur: Math.max(4, o.text.length * 0.07) });
-    else G.ui?.toast?.(o.text, { dur: 6 });
+    const text = inscription();
+    if (!text) return;
+    if (G.ui?.bark) G.ui.bark({ who: 'narrator', text, dur: Math.max(4, text.length * 0.07) });
+    else G.ui?.toast?.(text, { dur: 6 });
   };
   o.prompt = 'Inschrift lesen';
   o.onInteract = recite;
