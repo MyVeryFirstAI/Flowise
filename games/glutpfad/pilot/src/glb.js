@@ -1,0 +1,193 @@
+// Asset loading for the realistic look: files are fetched as bytes with honest progress, GLBs are parsed with the vendored
+// GLTFLoader, textures become ImageBitmaps straight from the buffer (no blob: URLs, so any sane CSP is fine).
+//   const [kael, meadow] = await loadAssets(['pilot/assets/kael.glb', 'pilot/assets/world/grass_diff.jpg'], (p) => …)
+//   .glb → {scene, extras, parser, bytes} · images → THREE.Texture · .json → object · everything else → ArrayBuffer
+import * as THREE from '../../src/three.js';
+import { GLTFLoader, clone } from '../vendor/GLTFLoader.js';
+import { SIZES } from './sizes.js';
+
+export { clone };
+
+/** Page root: works from a dev server and in the hosted artifact alike. */
+const ROOT = new URL('../../', import.meta.url);
+const cache = new Map();                 // url → Promise of the finished asset
+const meter = new Map();                 // url → {loaded, total}
+const listeners = new Set();
+let limit = 4096, fineLimit = 4096;      // largest texture edge that is uploaded; `fine` is for the skin of the heroes
+
+/** Largest texture edge from now on (weak devices); larger pictures are scaled down while decoding. */
+export function setTextureLimit(px, fine = px) { limit = px; fineLimit = fine; }
+
+/** Bytes of everything asked for so far: {loaded, total} (total from the size list, else from the server). */
+export function loadedBytes() {
+  let loaded = 0, total = 0;
+  for (const m of meter.values()) { loaded += m.loaded; total += Math.max(m.total, m.loaded); }
+  return { loaded, total };
+}
+
+/** Hear about progress of all downloads. @returns {() => void} off */
+export function onLoadProgress(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+const tell = () => { if (listeners.size) { const p = loadedBytes(); for (const fn of listeners) fn(p); } };
+
+/** A mobile connection drops now and then: ask up to three times before giving up. */
+async function fetchBytes(path, get = fetch) {
+  for (let i = 1; ; i++) {
+    try { return await fetchOnce(path, get); } catch (err) {
+      meter.delete(path); tell();
+      if (i >= 3 || /HTTP 40[34]/.test(err.message)) throw err;
+      await new Promise((done) => { setTimeout(done, 500 * i); });
+    }
+  }
+}
+
+async function fetchOnce(path, get) {
+  const m = { loaded: 0, total: SIZES[path] ?? 0 };
+  meter.set(path, m);
+  tell();
+  const res = await get(new URL(path, ROOT));
+  if (!res.ok) { meter.delete(path); tell(); throw new Error(`${path}: HTTP ${res.status}`); }
+  const plain = !res.headers.get('content-encoding');
+  if (!m.total && plain) m.total = Number(res.headers.get('content-length')) || 0;
+  if (!res.body?.getReader) {
+    const all = await res.arrayBuffer();
+    m.loaded = m.total = all.byteLength; tell();
+    return all;
+  }
+  const parts = [], reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); m.loaded += value.byteLength; tell();
+  }
+  m.total = m.loaded;
+  const out = new Uint8Array(m.loaded);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  tell();
+  return out.buffer;
+}
+
+const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+const BITMAP = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+
+/** Let plain fetch() calls of other modules for files below `folder` count towards the loading bar, too. */
+export function countFetches(folder) {
+  const base = new URL(folder, ROOT).href, plain = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? new URL(input, document.baseURI).href : input?.href ?? input?.url ?? '';
+    if (!url.startsWith(base)) return plain(input, init);
+    const path = folder + url.slice(base.length);
+    return new Response(await fetchBytes(path, plain), { headers: { 'Content-Type': TYPES[path.split('.').pop()] ?? 'application/octet-stream' } });
+  };
+}
+
+function viaDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('image could not be decoded'));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Decode picture bytes: ImageBitmap where possible, else an <img> from a data: URL. */
+export async function decodeImage(bytes, type, limit_ = limit) {
+  const blob = new Blob([bytes], { type });
+  if (typeof createImageBitmap !== 'function') return viaDataUrl(blob);
+  let map;
+  try { map = await createImageBitmap(blob, BITMAP); } catch { return viaDataUrl(blob); }
+  const most = Math.max(map.width, map.height);
+  if (most <= limit_) return map;
+  try {
+    const k = limit_ / most;
+    const small = await createImageBitmap(map, { ...BITMAP, resizeWidth: Math.max(1, Math.round(map.width * k)), resizeHeight: Math.max(1, Math.round(map.height * k)), resizeQuality: 'high' });
+    map.close();
+    return small;
+  } catch { return map; }
+}
+
+/** Once a picture is on the graphics card its copy in main memory goes away (tens of MB on a phone). */
+function freeAfterUpload(texture) {
+  texture.onUpdate = () => {
+    texture.onUpdate = null;
+    const img = texture.source.data;
+    if (texture.userData.shared || typeof img?.close !== 'function') return;
+    texture.source.data = { width: img.width, height: img.height };
+    img.close();
+  };
+}
+
+/** GLTFLoader plugin: pictures of a GLB without blob: URLs. */
+const plainImages = (parser) => {
+  const seen = new Map(), size = new Map(), hero = /(kael|milo)/.test(parser.options.path + (parser.options.pilotFile ?? ''));
+  const image = (t) => (t ? parser.json.textures[t.index]?.source ?? parser.json.textures[t.index]?.extensions?.EXT_texture_webp?.source : undefined);
+  for (const m of parser.json.materials ?? []) {
+    const pbr = m.pbrMetallicRoughness ?? {};
+    if (hero && /^skin/i.test(m.name ?? '')) size.set(image(pbr.baseColorTexture), fineLimit);
+    size.set(image(pbr.metallicRoughnessTexture), limit < 2048 ? limit / 2 : limit);
+  }
+  parser.loadImageSource = (index) => {
+    if (seen.has(index)) return seen.get(index).then((t) => { t.userData.shared = true; const c = t.clone(); c.userData = { shared: true }; return c; });
+    const def = parser.json.images[index];
+    const made = (async () => {
+      const bytes = def.bufferView !== undefined ? await parser.getDependency('bufferView', def.bufferView)
+        : def.uri.startsWith('data:') ? Uint8Array.from(atob(def.uri.split(',')[1]), (c) => c.charCodeAt(0)).buffer
+          : await fetchBytes((parser.options.path ?? '') + def.uri);
+      const texture = new THREE.Texture(await decodeImage(bytes, def.mimeType ?? TYPES[def.uri?.split('.').pop()], size.get(index) ?? limit));
+      texture.name = def.name ?? '';
+      texture.flipY = false;
+      texture.needsUpdate = true;
+      freeAfterUpload(texture);
+      return texture;
+    })();
+    seen.set(index, made);
+    return made;
+  };
+  return { name: 'plainImages' };
+};
+
+async function parseGlb(path, bytes) {
+  const loader = new GLTFLoader();
+  loader.register((parser) => { parser.options.pilotFile = path; return plainImages(parser); });
+  const gltf = await loader.parseAsync(bytes, path.slice(0, path.lastIndexOf('/') + 1));
+  return { scene: gltf.scene, extras: { ...gltf.userData, ...gltf.scene.userData }, parser: gltf.parser, bytes: bytes.byteLength };
+}
+
+async function make(path) {
+  const ext = path.split('.').pop().toLowerCase(), bytes = await fetchBytes(path);
+  if (ext === 'glb') return parseGlb(path, bytes);
+  if (ext === 'json') return JSON.parse(new TextDecoder().decode(bytes));
+  if (!TYPES[ext]) return bytes;
+  const texture = new THREE.Texture(await decodeImage(bytes, TYPES[ext]));
+  texture.name = path;
+  texture.flipY = false;                 // as in glTF: v runs downwards
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  freeAfterUpload(texture);
+  return texture;
+}
+
+/** One file (relative to the page root); the same path always gives the same object. A failed file may be asked for again. */
+export function loadAsset(path) {
+  if (!cache.has(path)) {
+    const job = make(path);
+    cache.set(path, job);
+    job.catch(() => cache.delete(path));
+  }
+  return cache.get(path);
+}
+
+/**
+ * Load files (paths relative to the page root).
+ * @param {string[]} list @param {(p:{loaded:number,total:number}) => void} [onProgress] bytes of all downloads so far
+ * @returns {Promise<Array>} the assets in the order of `list`; rejects when one is missing
+ */
+export async function loadAssets(list, onProgress) {
+  const off = onProgress ? onLoadProgress(onProgress) : null;
+  try { return await Promise.all(list.map(loadAsset)); } finally { off?.(); }
+}

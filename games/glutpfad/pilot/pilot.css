@@ -1,0 +1,84 @@
+/* Controls of the comparison page over the game picture. Lies in #stage (which may be turned): container units only. */
+#pilot { position: absolute; inset: 0; z-index: 20; pointer-events: none; font: 15px/1.3 var(--gp-sans); color: var(--gp-parch); -webkit-tap-highlight-color: transparent;
+  --u: clamp(0.86px, min(0.11848cqw, 0.2564cqh), 1.3px); }
+#pilot *, #pilot *::before { box-sizing: border-box; }
+#pilot [hidden] { display: none !important; }
+#pilot button { pointer-events: auto; margin: 0; font: inherit; color: var(--gp-parch); cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
+#pilot button:focus-visible { outline: 2px solid var(--gp-gold-bright); outline-offset: 2px; }
+#ui.has-menu ~ #pilot { visibility: hidden; }
+
+/* look switch and numbers: top centre, between the health bars (left) and the system buttons (right) of the game */
+.pl-top { position: absolute; top: calc(var(--st) + 5px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; z-index: 2; }
+#ui.is-touch ~ #pilot .pl-top { left: calc(var(--sl) + var(--party) + 72px); transform: none; }
+.pl-switch { display: flex; max-width: 100%; padding: 3px; border: 1px solid var(--gp-gold-dim); border-radius: 30px; background: rgba(10, 8, 6, 0.74); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+#pilot .pl-look { min-height: 50px; padding: 0 15px; border: 0; border-radius: 26px; background: none; font-size: 15px; white-space: nowrap; }
+#pilot .pl-look.is-on { background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
+.pl-wait { position: absolute; top: 60px; left: 0; white-space: nowrap; z-index: 4; padding: 7px 14px 11px; border-radius: 8px; background: #14100a; font-size: 13px; font-variant-numeric: tabular-nums; overflow: hidden; }
+.pl-wait i { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--gp-gold); transform-origin: 0 50%; transform: scaleX(0); }
+@container stage (max-width: 780px) { #pilot .pl-look { padding: 0 10px; font-size: 14px; } }
+
+/* what to do: under the health bars, above the stick */
+.pl-side { position: absolute; left: calc(var(--sl) + 12px); top: calc(var(--st) + 108px); display: flex; gap: 7px; }
+#pilot .pl-act, #pilot .pl-info { min-height: 40px; padding: 0 11px; border: 1px solid var(--gp-gold-dim); border-radius: 22px; background: rgba(10, 8, 6, 0.5); font-size: 13px; white-space: nowrap; }
+#pilot .pl-act:active, #pilot .pl-info.is-on { background: rgba(120, 88, 38, 0.8); }
+#pilot .pl-act.is-main { background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
+#pilot .pl-info { min-width: 128px; font-variant-numeric: tabular-nums; color: var(--gp-gold-bright); }
+@container stage (max-width: 780px) { .pl-top { gap: 5px; } #pilot .pl-act, #pilot .pl-info { padding: 0 8px; font-size: 13px; } #pilot .pl-info { min-width: 0; } }
+
+.pl-card { position: absolute; top: calc(var(--st) + 66px); z-index: 3; left: 50%; transform: translateX(-50%); width: min(344px, 96cqw); padding: 12px 14px 14px; pointer-events: auto; border: 1px solid var(--gp-gold-dim); border-radius: 12px; background: rgba(12, 10, 8, 0.92); }
+.pl-list { display: grid; grid-template-columns: 1fr auto; gap: 3px 14px; margin: 0; font-size: 14px; }
+.pl-list dt { color: var(--gp-parch-dim); }
+.pl-list dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.pl-cap { margin: 10px 0 5px; font-size: 13px; color: var(--gp-parch-dim); }
+.pl-tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+#pilot .pl-tier { min-height: 46px; padding: 0; border: 1px solid var(--gp-gold-dim); border-radius: 8px; background: rgba(40, 32, 22, 0.6); font-size: 14px; }
+#pilot .pl-tier.is-now { border-color: var(--gp-gold); color: var(--gp-gold-bright); }
+#pilot .pl-tier.is-on { background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
+
+/* close-up */
+.pl-shot { position: absolute; inset: 0; }
+.pl-pad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; cursor: grab; }
+.pl-shotbar { position: absolute; bottom: calc(var(--sb) + 10px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.pl-who { min-width: 5.6em; text-align: center; font: 600 20px/1 var(--gp-serif); color: var(--gp-gold-bright); text-shadow: var(--gp-text-shadow); }
+#pilot.is-shot .pl-side, #pilot.is-split .pl-side, #pilot.is-split .pl-info, #pilot.is-split .pl-shot { display: none; }
+#pilot.is-shot .pl-top, #pilot.is-split .pl-top { left: 50% !important; transform: translateX(-50%) !important; }
+body.is-closeup #ui, body.is-splitpic #ui { opacity: 0; }
+body.is-closeup #ui *, body.is-splitpic #ui * { pointer-events: none !important; }
+
+/* split picture */
+.pl-split { position: absolute; inset: 0; pointer-events: auto; touch-action: none; cursor: ew-resize; }
+.pl-old { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pl-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--gp-gold-bright); box-shadow: 0 0 6px rgba(0, 0, 0, 0.8); }
+.pl-line b { position: absolute; top: 50%; left: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; display: grid; place-items: center; border-radius: 50%; background: #c9a45c; color: #14100a; font-size: 18px; }
+.pl-split em { position: absolute; top: calc(var(--st) + 14px); padding: 4px 12px; border-radius: 14px; background: rgba(10, 8, 6, 0.7); font-style: normal; font-size: 14px; }
+.pl-split em.is-left { left: calc(var(--sl) + 14px); }
+.pl-split em.is-right { right: calc(var(--sr) + 14px); }
+
+.pl-note { position: absolute; left: 50%; top: calc(var(--st) + 66px); transform: translate(-50%, -8px); max-width: 80%; padding: 9px 16px; border-radius: 10px; background: rgba(12, 10, 8, 0.9); border: 1px solid var(--gp-gold-dim); font-size: 14px; opacity: 0; transition: opacity 0.25s, transform 0.25s; }
+.pl-note.is-on { opacity: 1; transform: translate(-50%, 0); }
+.pl-curtain { position: absolute; inset: 0; background: #050404; opacity: 0; transition: opacity 0.22s; }
+.pl-curtain.is-on { opacity: 1; pointer-events: auto; }
+
+/* the game's own HUD makes room: no story here, so compass and objective stay away */
+#ui .gp-compass, #ui .gp-obj, #ui .gp-objective { display: none; }
+#ui .gp-hud__tc { top: calc(var(--st) + 62px); }
+#ui .gp-toasts { left: 50% !important; right: auto !important; top: calc(var(--st) + 64px); transform: translateX(-50%); align-items: center !important; max-width: min(46cqw, 380px) !important; }
+#ui.is-touch .gp-toasts { left: calc(var(--sl) + var(--party) + 72px) !important; transform: none; align-items: flex-start !important; }
+#ui.is-touch ~ #pilot .pl-card { left: calc(var(--sl) + var(--party) + 72px); transform: none; }
+#ui .gp-banner { display: none !important; }
+
+/* the picture alone */
+.pl-veil { position: absolute; inset: 0; z-index: 9; pointer-events: auto; }
+body.is-bare #ui, body.is-bare #pilot > :not(.pl-veil) { opacity: 0; pointer-events: none !important; }
+body.is-bare #ui *, body.is-bare #pilot > :not(.pl-veil) * { pointer-events: none !important; }
+
+#pilot .pl-more { margin-top: 10px; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--gp-gold-bright); font-size: 14px; text-decoration: underline; }
+.pl-sources { max-height: 62cqh; overflow: auto; font-size: 13px; color: var(--gp-parch-dim); touch-action: pan-y; }
+.pl-sources p { margin: 0 0 7px; }
+#pilot .pl-again { margin: 8px 0 2px; min-height: 44px; padding: 0 16px; display: block; border: 0; border-radius: 22px; background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
+.pl-note.is-on { pointer-events: auto; z-index: 5; }
+
+/* Milo as he looks in the realistic scene */
+.gp-milo__portrait canvas { display: none; width: 100%; height: 100%; }
+body[data-look="real"] .gp-milo__portrait.has-photo canvas { display: block; }
+body[data-look="real"] .gp-milo__portrait.has-photo svg { display: none; }

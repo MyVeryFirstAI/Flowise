@@ -1,0 +1,463 @@
+{
+ "id": "halfling",
+ "height": 1.05,
+ "radius": 0.24,
+ "groupScale": 1,
+ "bones": [
+  {
+   "name": "root",
+   "parent": null,
+   "pos": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "hips",
+   "parent": "root",
+   "pos": [
+    0,
+    0.46114,
+    0
+   ]
+  },
+  {
+   "name": "spine",
+   "parent": "hips",
+   "pos": [
+    0,
+    0.52582,
+    0
+   ]
+  },
+  {
+   "name": "chest",
+   "parent": "spine",
+   "pos": [
+    0,
+    0.62502,
+    0
+   ]
+  },
+  {
+   "name": "neck",
+   "parent": "chest",
+   "pos": [
+    0,
+    0.75068,
+    0
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "neck",
+   "pos": [
+    0,
+    0.78276,
+    0
+   ]
+  },
+  {
+   "name": "shoulderL",
+   "parent": "chest",
+   "pos": [
+    0.072,
+    0.7168,
+    0
+   ]
+  },
+  {
+   "name": "upperArmL",
+   "parent": "shoulderL",
+   "pos": [
+    0.16,
+    0.7068,
+    0
+   ]
+  },
+  {
+   "name": "foreArmL",
+   "parent": "upperArmL",
+   "pos": [
+    0.16,
+    0.5367,
+    0
+   ]
+  },
+  {
+   "name": "handL",
+   "parent": "foreArmL",
+   "pos": [
+    0.16,
+    0.3834,
+    0
+   ]
+  },
+  {
+   "name": "thighL",
+   "parent": "hips",
+   "pos": [
+    0.0736,
+    0.42,
+    0
+   ]
+  },
+  {
+   "name": "shinL",
+   "parent": "thighL",
+   "pos": [
+    0.0736,
+    0.23348,
+    0
+   ]
+  },
+  {
+   "name": "footL",
+   "parent": "shinL",
+   "pos": [
+    0.0736,
+    0.05428,
+    0
+   ]
+  },
+  {
+   "name": "shoulderR",
+   "parent": "chest",
+   "pos": [
+    -0.072,
+    0.7168,
+    0
+   ]
+  },
+  {
+   "name": "upperArmR",
+   "parent": "shoulderR",
+   "pos": [
+    -0.16,
+    0.7068,
+    0
+   ]
+  },
+  {
+   "name": "foreArmR",
+   "parent": "upperArmR",
+   "pos": [
+    -0.16,
+    0.5367,
+    0
+   ]
+  },
+  {
+   "name": "handR",
+   "parent": "foreArmR",
+   "pos": [
+    -0.16,
+    0.3834,
+    0
+   ]
+  },
+  {
+   "name": "thighR",
+   "parent": "hips",
+   "pos": [
+    -0.0736,
+    0.42,
+    0
+   ]
+  },
+  {
+   "name": "shinR",
+   "parent": "thighR",
+   "pos": [
+    -0.0736,
+    0.23348,
+    0
+   ]
+  },
+  {
+   "name": "footR",
+   "parent": "shinR",
+   "pos": [
+    -0.0736,
+    0.05428,
+    0
+   ]
+  },
+  {
+   "name": "cape1",
+   "parent": "chest",
+   "pos": [
+    0,
+    0.68502,
+    -0.11273
+   ]
+  },
+  {
+   "name": "cape2",
+   "parent": "cape1",
+   "pos": [
+    0,
+    0.55679,
+    -0.12473
+   ]
+  },
+  {
+   "name": "cape3",
+   "parent": "cape2",
+   "pos": [
+    0,
+    0.42855,
+    -0.13673
+   ]
+  },
+  {
+   "name": "lanternPivot",
+   "parent": "handL",
+   "pos": [
+    0.16,
+    0.30642,
+    0.014
+   ]
+  },
+  {
+   "name": "w_lantern",
+   "parent": "lanternPivot",
+   "pos": [
+    0.16,
+    0.30642,
+    0.014
+   ]
+  }
+ ],
+ "sockets": [
+  {
+   "name": "tip_lantern",
+   "bone": "w_lantern",
+   "pos": [
+    0.16,
+    0.17642,
+    0.014
+   ]
+  },
+  {
+   "name": "lantern",
+   "bone": "w_lantern",
+   "pos": [
+    0.16,
+    0.18142,
+    0.014
+   ]
+  },
+  {
+   "name": "handR",
+   "bone": "handR",
+   "pos": [
+    -0.16,
+    0.33152,
+    0.004
+   ],
+   "rot": [
+    1.5708,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "handL",
+   "bone": "handL",
+   "pos": [
+    0.16,
+    0.33152,
+    0.004
+   ],
+   "rot": [
+    1.5708,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "back",
+   "bone": "chest",
+   "pos": [
+    0,
+    0.63823,
+    -0.12302
+   ],
+   "rot": [
+    0,
+    3.14159,
+    0
+   ]
+  },
+  {
+   "name": "head",
+   "bone": "head",
+   "pos": [
+    0,
+    1.07,
+    0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "chest",
+   "bone": "chest",
+   "pos": [
+    0,
+    0.65931,
+    0.09216
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "armL",
+   "bone": "foreArmL",
+   "pos": [
+    0.20526,
+    0.45238,
+    0
+   ],
+   "rot": [
+    0,
+    1.5708,
+    0
+   ]
+  },
+  {
+   "name": "armR",
+   "bone": "foreArmR",
+   "pos": [
+    -0.20526,
+    0.45238,
+    0
+   ],
+   "rot": [
+    0,
+    -1.5708,
+    0
+   ]
+  },
+  {
+   "name": "hipL",
+   "bone": "hips",
+   "pos": [
+    0.14275,
+    0.48171,
+    0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "hipR",
+   "bone": "hips",
+   "pos": [
+    -0.14275,
+    0.48171,
+    0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "chains": [
+  {
+   "bones": [
+    "cape1",
+    "cape2",
+    "cape3"
+   ],
+   "stiff": 46,
+   "damp": 6.5,
+   "drag": 0.115,
+   "sway": 0.035,
+   "restX": 0.035,
+   "minX": -0.02,
+   "maxX": 1.5,
+   "maxZ": 0.5,
+   "back": 0.14641
+  },
+  {
+   "bones": [
+    "lanternPivot"
+   ],
+   "stiff": 55,
+   "damp": 5,
+   "drag": 0.07,
+   "sway": 0.02,
+   "upright": false,
+   "minX": -3.1,
+   "maxX": 3.1,
+   "maxZ": 1.5
+  }
+ ],
+ "joints": [
+  "hips",
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "shoulderL",
+  "upperArmL",
+  "foreArmL",
+  "handL",
+  "shoulderR",
+  "upperArmR",
+  "foreArmR",
+  "handR",
+  "thighL",
+  "shinL",
+  "footL",
+  "thighR",
+  "shinR",
+  "footR"
+ ],
+ "dims": {
+  "height": 1.05,
+  "legLen": 0.36572,
+  "thighLen": 0.18652,
+  "shinLen": 0.1792,
+  "ankleY": 0.05428,
+  "hipW": 0.0736,
+  "hipsY": 0.46114,
+  "hipDrop": 0.04114,
+  "shoulderY": 0.7068,
+  "shoulderW": 0.16,
+  "armLen": 0.3234,
+  "headH": 0.26724,
+  "u": 0.68571,
+  "chestZ": 0.09216,
+  "footLen": 0.22741
+ },
+ "weapons": {
+  "lantern": {
+   "bone": "w_lantern",
+   "slot": "lantern",
+   "quat": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "subBones": {
+    "main": "w_lantern"
+   }
+  }
+ }
+}

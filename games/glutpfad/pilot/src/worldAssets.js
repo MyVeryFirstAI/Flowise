@@ -1,0 +1,105 @@
+// Files of the realistic world: loads them once, unpacks world.glb and packs the picture layers into array textures.
+import * as THREE from '../../src/three.js';
+
+const DIR = new URL('../assets/world/', import.meta.url).href;
+export const GROUND_LAYERS = 5, SOLID_LAYERS = 9;
+const names = (p, n) => Array.from({ length: n }, (_, i) => [`${p}${i}_d.webp`, `${p}${i}_n.jpg`]).flat();
+/** Every file of the world, relative to assets/world/ (for a loading bar). */
+export const WORLD_FILES = ['world.glb', 'sky.webp', 'plants.webp', 'forest.webp', 'forest_n.jpg', ...names('g', GROUND_LAYERS), ...names('s', SOLID_LAYERS)];
+
+// main.js sends these fetches through glb.js (progress and repeated tries).
+const files = new Map();                 // name → Promise<Blob>
+const grab = (name) => {
+  if (!files.has(name)) files.set(name, fetch(DIR + name).then((r) => { if (!r.ok) throw new Error(`${name}: ${r.status}`); return r.blob(); })
+    .catch((err) => { files.delete(name); throw err; }));
+  return files.get(name);
+};
+/** Bring all files into memory. onProgress(done, total) counts files. */
+export async function fetchWorld(onProgress) {
+  let done = 0;
+  await Promise.all(WORLD_FILES.map((n) => grab(n).then(() => onProgress?.(++done, WORLD_FILES.length))));
+}
+
+const RAW = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+
+async function pixels(name, size) {
+  const bmp = await createImageBitmap(await grab(name), RAW);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, 0, 0, size, size);
+  bmp.close?.();
+  return g.getImageData(0, 0, size, size).data;
+}
+
+/** Array texture of n layers; `alphaFrom` names the pictures whose blue channel goes into alpha. */
+async function layers(prefix, kind, n, size, srgb, aniso, alphaFrom) {
+  const read = async () => {
+    const data = new Uint8Array(size * size * 4 * n);
+    for (let i = 0; i < n; i++) {                        // one after the other keeps the memory peak low
+      const px = await pixels(`${prefix}${i}_${kind}`, size), at = i * size * size * 4;
+      data.set(px, at);
+      if (alphaFrom) { const h = await pixels(`${prefix}${i}_${alphaFrom}`, size); for (let k = 0; k < h.length; k += 4) data[at + k + 3] = h[k + 2]; }
+    }
+    return data;
+  };
+  const t = new THREE.DataArrayTexture(await read(), size, size, n);
+  t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true;
+  t.onUpdate = () => { t.image.data = null; };           // the graphics chip has it now: tens of MB less for the browser tab
+  t.refill = async () => { t.image.data = await read(); t.needsUpdate = true; };      // after a lost graphics context
+  return t;
+}
+
+async function picture(name, { srgb = true, repeat = false, mip = true, aniso = 1, size = 0 } = {}) {
+  let bmp = await createImageBitmap(await grab(name), RAW);
+  if (size && size < bmp.width) bmp = await createImageBitmap(bmp, { ...RAW, resizeWidth: size, resizeHeight: Math.round(bmp.height * size / bmp.width), resizeQuality: 'high' });
+  const t = new THREE.Texture(bmp);
+  t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  t.generateMipmaps = mip; t.anisotropy = aniso; t.needsUpdate = true;
+  return t;
+}
+
+/** Picture sizes per tier. */
+const SIZES = { low: { g: 512, gn: 256, s: 512, sn: 256, plants: 1024, aniso: 2 }, medium: { g: 1024, gn: 512, s: 1024, sn: 512, plants: 2048, aniso: 4 }, high: { g: 1024, gn: 512, s: 1024, sn: 512, plants: 2048, aniso: 8 },
+  touch: { g: 1024, gn: 512, s: 768, sn: 256, plants: 2048, aniso: 4 } };
+
+export async function loadTextures(tier, touch) {
+  const z = SIZES[touch && tier !== 'low' ? 'touch' : tier] ?? SIZES.medium;
+  const [sky, plants, forest, forestN] = await Promise.all([picture('sky.webp', { repeat: true }), picture('plants.webp', { size: z.plants, aniso: 2 }), picture('forest.webp'), picture('forest_n.jpg', { srgb: false })]);
+  const ground = await layers('g', 'd.webp', GROUND_LAYERS, z.g, true, z.aniso, 'n.jpg');
+  const groundN = await layers('g', 'n.jpg', GROUND_LAYERS, z.gn, false, 1);
+  const solid = await layers('s', 'd.webp', SOLID_LAYERS, z.s, true, z.aniso);
+  const solidN = await layers('s', 'n.jpg', SOLID_LAYERS, z.sn, false, 1);
+  return { sky, plants, forest, forestN, ground, groundN, solid, solidN };
+}
+
+/** world.glb → { parts: {name: {solid?, leaf?}}, forest } with plain arrays per part: pos, nor, uv, col, dat, index, tris. */
+export async function loadModels() {
+  const buf = await (await grab('world.glb')).arrayBuffer(), head = new DataView(buf), len = head.getUint32(12, true);
+  const g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, len))), bin = 28 + len;
+  const parts = {};
+  for (const node of g.nodes) {
+    const out = parts[node.name] = {};
+    for (const pr of g.meshes[node.mesh].primitives) {
+      const a = g.accessors[pr.attributes.POSITION], v = g.bufferViews[a.bufferView], n = a.count, d = new DataView(buf, bin + v.byteOffset, v.byteLength);
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Uint8Array(n * 4), dat = new Uint8Array(n * 4), q = node.scale[0], u = pr.extras.uvScale;
+      for (let i = 0; i < n; i++) {
+        const o = i * 24;
+        for (let k = 0; k < 3; k++) { pos[i * 3 + k] = d.getInt16(o + k * 2, true) * q; nor[i * 3 + k] = d.getInt8(o + 8 + k) / 127; }
+        uv[i * 2] = d.getInt16(o + 12, true) * u; uv[i * 2 + 1] = d.getInt16(o + 14, true) * u;
+        for (let k = 0; k < 4; k++) { col[i * 4 + k] = d.getUint8(o + 16 + k); dat[i * 4 + k] = d.getUint8(o + 20 + k); }
+      }
+      const ia = g.accessors[pr.indices], iv = g.bufferViews[ia.bufferView];
+      const index = new (ia.componentType === 5123 ? Uint16Array : Uint32Array)(buf.slice(bin + iv.byteOffset, bin + iv.byteOffset + iv.byteLength));
+      out[pr.extras.part] = { pos, nor, uv, col, dat, index, tris: index.length / 3 };
+    }
+  }
+  return { parts, forest: g.scenes[0].extras.forest };
+}
