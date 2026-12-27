@@ -6,12 +6,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from world_common import *
 
+FIR = NATURE2 + 'fir_tree_01/1k/fir_tree_01_1k.gltf'
 TREES = {
     # scale: scan → game metres; r: radius of a spray in scan metres
-    'fir_a': dict(file=NATURE + 'fir_sapling_medium/1k/fir_sapling_medium_1k.gltf', node='_a_', scale=1.45, r=0.62, leaf='twigs', seed=3),
-    'fir_b': dict(file=NATURE + 'fir_sapling_medium/1k/fir_sapling_medium_1k.gltf', node='_b_', scale=1.45, r=0.62, leaf='twigs', seed=5),
+    'fir_a': dict(file=FIR, node='_a_', scale=1.10, r=0.66, leaf='twig', seed=3),
+    'fir_b': dict(file=FIR, node='_b_', scale=1.12, r=0.66, leaf='twig', seed=5),
+    'fir_c': dict(file=FIR, node='_c_', scale=1.10, r=0.66, leaf='twig', seed=6),
     'broad': dict(file=NATURE5 + 'tree_small_02/1k/tree_small_02_1k.gltf', node='', scale=2.05, r=0.40, leaf='leaves', seed=7),
     'oak': dict(file=NATURE2 + 'island_tree_02/1k/island_tree_02_1k.gltf', node='', scale=2.35, r=0.42, leaf='leaves', seed=11),
+    'elder': dict(file=NATURE2 + 'island_tree_01/1k/island_tree_01_1k.gltf', node='', scale=2.55, r=0.44, leaf='leaves', seed=13),
 }
 
 
@@ -110,7 +113,7 @@ def sprays(name, count, px=512):
         for p in wood:
             cen = p['pos'][p['tri']].mean(1) - c
             thin = (cen ** 2).sum(1) < (r * 0.95) ** 2
-            if conifer or 'branch' in p['mat']:
+            if 'branch' in p['mat'] or 'bark' in p['mat']:
                 if thin.any():
                     ws.append(subset(p, thin))
         prims = [dict(lp)] + ws
@@ -153,6 +156,6 @@ if __name__ == '__main__':
     os.makedirs(WORK, exist_ok=True)
     for n in names:
         if what == 'sprays':
-            sprays(n, dict(fir_a=3, fir_b=0, broad=3, oak=2)[n])
+            sprays(n, dict(fir_a=3, fir_b=1, fir_c=0, broad=3, oak=2, elder=2)[n])
         elif what == 'impostors':
-            impostors(n, *dict(fir_a=(3, 320, 512), fir_b=(3, 320, 512), broad=(3, 320, 512), oak=(2, 512, 512))[n])
+            impostors(n, *dict(fir_a=(3, 192, 512), fir_b=(3, 208, 512), fir_c=(2, 240, 512), broad=(2, 304, 512), oak=(2, 432, 512), elder=(2, 432, 512))[n])

@@ -231,6 +231,33 @@ def thatch(M, w, d, y, rise, over=.55, thick=.40, sag=.17, seed=0):
                 T = T[:, ::-1]
             uv = np.stack([np.concatenate([np.zeros(9), np.full(9, .16)]), np.tile(np.linspace(0, ln, 9), 2) / 1.3], 1)
             M.add(Q, T, uv, THATCH, col=np.ones((18, 3)) * np.array([.62, .58, .52]))
+    if not M.cheap:                                     # single straws stick out of the eaves and the gable edges
+        rng2 = np.random.default_rng(700 + seed)
+        P, T, uv, C, N = [], [], [], [], []
+        def straw(p, d, ln, wd, side, shade):
+            i = len(P)
+            P.extend([p - side * wd, p + side * wd, p + d * ln])
+            T.extend([[i, i + 1, i + 2], [i, i + 2, i + 1]])
+            u0 = rng2.random()
+            uv.extend([(u0, 0), (u0 + .05, 0), (u0 + .025, .2)])
+            C.extend([np.ones(3) * shade * k for k in (.55, .55, 1.15)])
+            N.extend([unit(np.array([0, .35, 0]) + d)] * 3)
+        for side in (1, -1):
+            for x in np.arange(-L / 2 + .02, L / 2, .028 if L > 4 else .05):
+                x = x + rng2.uniform(-.02, .02)
+                t = rng2.uniform(.93, .995)
+                s_ = -sag * (1 - (2 * x / L) ** 2) * (1 - .55 * t)
+                o = rng2.uniform(.08, .62) * thick
+                p = np.array([x, ry + sl[1] * t * ln + out[1] * o + s_, side * (sl[0] * t * ln + out[0] * o)])
+                d = unit(np.array([rng2.uniform(-.25, .25), sl[1] - rng2.uniform(.0, .55), side * sl[0]]))
+                straw(p, d, rng2.uniform(.07, .24), rng2.uniform(.006, .016), np.array([1., 0, 0]), rng2.uniform(.7, 1.25))
+            for e in (-1, 1):
+                for t in np.arange(.04, .98, .012 if L > 4 else .03):
+                    o = rng2.uniform(.15, .95) * thick
+                    p = np.array([e * (L / 2 - .03), ry + sl[1] * t * ln + out[1] * o, side * (sl[0] * t * ln + out[0] * o)])
+                    d = unit(np.array([e * rng2.uniform(.25, .8), sl[1] * .9, side * sl[0]]))
+                    straw(p, d, rng2.uniform(.05, .17), rng2.uniform(.005, .013), np.array([0., sl[1], side * sl[0]]), rng2.uniform(.6, 1.1))
+        M.add(P, T, uv, THATCH, col=np.array(C), N=N)
     # ridge: a second, tighter layer with a scalloped edge held down by hazel rods
     rw = .62
 
@@ -343,10 +370,12 @@ def house(variant, cheap=False):
     cx, cz = ww * .24, -dd * .18                                       # chimney
     M.push(cx, 0, cz)
     shell(M, .86, .82, top + .2, top + rise + 1.05, STONE, 1.7, .3 * f, .035, r=.07, seed=31, tint=(.86, .84, .82))
+    q = M.parts[-1]
+    q['c'] = q['c'] * (1 - .62 * np.clip((q['p'][:, 1] - (top + rise + .15)) / .9 + noise(q['p'], 2.2, 3) * .35, 0, 1))[:, None]
     for k in range(4):
         a = k * np.pi / 2
         M.push(np.sin(a) * .36, top + rise + 1.0, np.cos(a) * .36, a)
-        M.box(.98, .17, .24, 0, 0, 0, STONE, wob=.015, tint=(.6, .58, .56), seg=.5)
+        M.box(.98, .17, .24, 0, 0, 0, STONE, wob=.015, tint=(.34, .32, .31), seg=.5)
         M.pop()
     M.quad([-.36, top + rise + 1.08, .36], [.36, top + rise + 1.08, .36], [.36, top + rise + 1.08, -.36], [-.36, top + rise + 1.08, -.36], WOOD, tint=(.05, .05, .05))
     M.pop()
@@ -366,7 +395,88 @@ def house(variant, cheap=False):
         M.beam([x, -.3, 0], [x, .43, 0], .24, .09, WOOD, tint=WARM, seg=2)
     M.pop()
     if not cheap:
+        M.push(w / 2 + .32, .02, -.35 if variant else .9, np.pi / 2 + .06, pitch=-.16)                   # a cart wheel
+        wheel(M, .56)
+        M.pop()
+        for k, (z, ln) in enumerate(((1.35, 1.75), (1.62, 1.6))):                                        # rake and hay fork
+            z = z if variant else z - 2.6
+            foot, top_ = [w / 2 + .62, .0, z], [w / 2 + .10, ln, z + .1]
+            M.beam(foot, top_, .035, .035, WOOD, tint=(1.3, 1.15, .95), wob=.01, seg=.8)
+            if k == 0:
+                M.beam([w / 2 + .10, ln, z - .22], [w / 2 + .10, ln, z + .42], .045, .04, WOOD, tint=(1.2, 1.05, .9), seg=2)
+                for q in np.arange(-.18, .42, .1):
+                    M.beam([w / 2 + .10, ln, z + q], [w / 2 + .20, ln - .02, z + q], .014, .014, WOOD, tint=(1.1, 1, .85), seg=2, caps=False)
+            else:
+                for q in (-.07, 0, .07):
+                    M.beam([w / 2 + .10, ln, z + .1], [w / 2 + .05, ln + .28, z + .1 + q], .014, .014, WOOD, tint=(.3, .29, .29), seg=2, caps=False)
+        # chopping block with the axe in it and a few split logs, close to the wood stack
+        bx, bz = -w / 2 - .62, (1.05 if variant else 2.35) - .4
+        log(M, [bx, -.1, bz], [bx + .02, .44, bz], .21, 12, seg=.3)
+        M.beam([bx + .04, .47, bz], [bx + .42, .80, bz + .30], .035, .028, WOOD, tint=(1.35, 1.15, .9), seg=2)
+        M.beam([bx - .03, .40, bz - .04], [bx + .09, .52, bz + .06], .045, .15, WOOD, tint=(.42, .43, .46), seg=2)
+        for k in range(5):
+            a = k * 1.3 + .5
+            q = np.array([bx + np.cos(a) * .42, .05, bz + np.sin(a) * .42])
+            t = np.array([np.cos(a * 2.3), 0, np.sin(a * 2.3)]) * .19
+            log(M, q - t, q + t, .062, 5, seg=3)
+        # washing on a line along the back wall
+        z0, y0 = -d / 2 - .34, base + 1.86
+        for x in (-w * .36, w * .36):
+            M.beam([x, y0, -d / 2 + .05], [x, y0 + .03, z0 - .03], .05, .05, WOOD, tint=WARM, seg=2)
+        sagx = lambda x: y0 - .13 * (1 - (x / (w * .36)) ** 2)
+        xs = np.linspace(-w * .36, w * .36, 9)
+        for a, b in zip(xs[:-1], xs[1:]):
+            M.beam([a, sagx(a), z0], [b, sagx(b), z0], .012, .012, WOOD, tint=(1.2, 1.1, .95), seg=3, caps=False)
+        for cx_, cw, ch, tint in ((-w * .20, .95, 1.05, (1.05, 1.0, .92)), (w * .05, .62, .74, (.62, .30, .20)), (w * .24, .8, .95, (.92, .90, .86))):
+            def cloth(u, v, side):
+                xx = cx_ + (u - .5) * cw * (1 - .05 * v)
+                fold = .035 * np.sin(u * 13 + cx_ * 5) * (.3 + v) + .05 * v * np.sin(u * 4 + cx_)
+                return np.stack([xx, sagx(xx) + .01 - v * ch + .03 * v * np.sin(u * 7), z0 + fold + side * .006], 1)
+            for side in (1, -1):
+                M.grid(lambda u, v: cloth(u, v, side), 12, 5, PLASTER, lambda u, v: (u * .8, v * .8), tint=tint, flip=side > 0)
         lantern(M, 1.22, base + 1.72, d / 2 + .34, bracket=d / 2 + .02)
+    return M
+
+
+def wheel(M, R):
+    """Cart wheel in the x-y plane, standing on its rim."""
+    n = 14
+    for k in range(n):
+        a, b = k / n * TAU, (k + 1.02) / n * TAU
+        M.beam([np.sin(a) * R, R + np.cos(a) * R, 0], [np.sin(b) * R, R + np.cos(b) * R, 0], .07, .06, WOOD, up=(0, 0, 1), tint=(.95, .88, .8), seg=2, wob=.002, caps=False)
+    for k in range(9):
+        a = k / 9 * TAU
+        M.beam([np.sin(a) * .06, R + np.cos(a) * .06, 0], [np.sin(a) * R * .96, R + np.cos(a) * R * .96, 0], .04, .035, WOOD, up=(0, 0, 1), tint=(1.05, .96, .86), seg=2, wob=.003, caps=False)
+    M.beam([0, R, -.10], [0, R, .12], .15, .15, WOOD, tint=(.8, .74, .66), seg=2, cham=.3)
+
+
+def ivy(variant, rect):
+    """Climbing plants on two walls of a house, a little off the plaster, as cards of three heights."""
+    M = Mesh(500 + variant)
+    rng = M.rng
+    w, d = ((7.0, 5.4) if variant else (6.2, 5.0))
+    spots = [(w / 2 + .10, -d * .30, np.pi / 2, 2.6, 2.9), (w / 2 + .12, -d * .12, np.pi / 2, 1.7, 1.9), (-w / 2 + .75, d / 2 + .10, 0, 1.5, 2.7), (w * .5 - .30, d / 2 + .09, 0, 1.2, 2.3 if not variant else 1.0), (-w / 2 - .10, -.6, -np.pi / 2, 2.4, 2.4), (0, -d / 2 - .1, np.pi, 3.0, 2.8)]
+    for x, z, yaw, cw, h in spots:
+        for layer in range(2):
+            c, s_ = np.cos(yaw), np.sin(yaw)
+            r, f = np.array([c, 0, -s_]), np.array([s_, 0, c])
+            P, uv, N, C, W, T = [], [], [], [], [], []
+            sw = 1 if rng.random() < .5 else -1
+            ox, k = rng.uniform(-.25, .25) * layer, 1 - .18 * layer
+            for j in range(4):
+                t = j / 3
+                for i in range(4):
+                    u = i / 3
+                    P.append(np.array([x, -.25, z]) + r * ((u - .5) * cw * k + ox) + np.array([0, t * h * k, 0]) + f * (.05 + .06 * layer + rng.uniform(-.03, .05) + .10 * (1 - t) ** 2))
+                    uv.append((rect[0] + (.5 + (u - .5) * sw) * rect[2], rect[1] + (1 - t) * rect[3]))
+                    N.append(unit(f + np.array([0, .45, 0]) + r * (u - .5) * .7 + rng.uniform(-.25, .25, 3)))
+                    C.append(np.ones(3) * (.62 + .38 * layer) * rng.uniform(.85, 1.1))
+                    W.append(.05 + .10 * layer)
+            for j in range(3):
+                for i in range(3):
+                    a = j * 4 + i
+                    T += [[a, a + 1, a + 5], [a, a + 5, a + 4]]
+            M.add(P, T, uv, 0, N=N, col=np.array(C), wind=np.array(W))
     return M
 
 
@@ -625,10 +735,12 @@ def tree(name, atlas):
     Rxz = np.quantile(np.hypot(cc[:, 0] - mid[0], cc[:, 2] - mid[2]), .97)
     Ry = (np.quantile(cc[:, 1], .98) - np.quantile(cc[:, 1], .02)) / 2
     out = {}
-    for lod, K, seg, trunk, br in ((0, dict(fir_a=430, fir_b=300, broad=260, oak=270)[name], 2, 1500, 2300), (1, dict(fir_a=150, fir_b=110, broad=95, oak=95)[name], 1, 420, 330)):
+    # u: near trees of the highest tier, 0: near, 1: middle distance and shadows
+    for lod, K, seg, trunk, br in (('u', dict(fir_a=1150, fir_b=800, fir_c=420, broad=820, oak=780, elder=900)[name], 2, 5200, 4200),
+                                   (0, dict(fir_a=430, fir_b=330, fir_c=210, broad=260, oak=270, elder=290)[name], 2, 1700, 2100), (1, dict(fir_a=165, fir_b=135, fir_c=90, broad=165, oak=170, elder=185)[name], 1, 420, 330)):
         lab, C = kmeans(cc, cw, K, rng)
         M = Mesh(1)
-        grow = 1.0 if lod == 0 else 1.18
+        grow = {'u': .84, 0: 1.0, 1: 1.18 if fir else 1.0}[lod]
         for k in range(K):
             m = lab == k
             if m.sum() < 2:
@@ -644,7 +756,7 @@ def tree(name, atlas):
                 n = unit(n + np.array([0, .8, 0]))
             u = unit(o - n * o.dot(n))
             r = np.cross(u, n)
-            h = np.clip(2.25 * np.sqrt(ev[2]) * grow, .55 * T['r'], (1.25 if lod == 0 else 1.9) * T['r'])
+            h = np.clip(2.25 * np.sqrt(ev[2]) * grow, .42 * T['r'], {'u': .95, 0: 1.25, 1: 1.9 if fir else 1.5}[lod] * T['r'])
             depth = np.sqrt(((mu[0] - mid[0]) / Rxz) ** 2 + ((mu[1] - mid[1]) / Ry) ** 2 + ((mu[2] - mid[2]) / Rxz) ** 2)
             if fir:
                 rr = np.hypot(mu[0] - ax[0], mu[2] - ax[2]) / (Rxz * 1.05 * (1.02 - mu[1] / H) + .15)
@@ -679,27 +791,26 @@ def tree(name, atlas):
                 M.add(P2, tr, uv, 0, N=nn, col=np.ones((len(P), 3)) * ao * hue, wind=wind)
         W = Mesh(1)
         for p in wood:
-            thin = 'branches' in p['mat']
-            if thin and not fir:                                # hundreds of twigs: only the stout ones stay, the cards hide the rest
+            thin = 'branches' in p['mat'] or p['mat'].endswith('_bark')
+            if thin:                                            # hundreds of twigs: only the stout ones stay, the cards hide the rest
                 lab = components(p['tri'], len(p['pos']))
                 tl = lab[p['tri'][:, 0]]
                 X = p['pos'][p['tri']]
                 area = np.bincount(tl, np.linalg.norm(np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]), axis=1))
                 keep = np.zeros(len(area), bool)
-                keep[np.argsort(-area)[:90 if lod == 0 else 16]] = True
+                keep[np.argsort(-area)[:{'u': 200, 0: 90, 1: 16}[lod]]] = True
                 p = subset(p, keep[tl])
-            d = decimate(p, (br if thin else trunk) if not fir else (trunk + br) * .55, BARK)
-            if fir:                                             # twigs that were collapsed into each other leave sheets of bark hanging in the air
-                X = d['pos'][d['tri']]
-                alt = np.linalg.norm(np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]), axis=1) / (np.max([np.linalg.norm(X[:, i] - X[:, i - 1], axis=1) for i in range(3)], axis=0) + 1e-9)
-                c = X.mean(1)
-                off = np.array([np.hypot(*(q - wt.axis_of(wood, q[1]))[[0, 2]]) for q in c])
-                d = subset(d, (alt < .07) | (off < .05))
+            d = decimate(p, br if thin else trunk, BARK)
             d['pos'] = (d['pos'] - foot) * S
-            d = box_uv(d, 1.5, BARK, 0)
+            d = box_uv(d, 1.5, FIRBARK if fir else BARK, 0)
             y = d['pos'][:, 1]
-            t = np.array([.55, .50, .47]) if fir else np.array([1, .97, .92])
-            W.add(d['pos'], d['tri'], d['uv'], BARK, N=d['nor'], col=(t * np.clip(1.05 - .55 * y / (H * S), .4, 1.1)[:, None]))
+            t = np.array([.95, .90, .86]) if fir else np.array([1, .97, .92])
+            c = t * np.clip(1.05 - .55 * y / (H * S), .4, 1.1)[:, None]
+            side = np.clip(d['nor'] @ unit(np.array([.4, .5, -.8])) * 1.4 + .25, 0, 1) * np.clip(1.25 - y / 2.6, 0, 1)      # moss at the foot, on the damp side
+            mos = np.clip(side + noise(d['pos'], 1.6, 9) * .55 - .10, 0, 1)[:, None]
+            c = c * (1 - mos) + np.array([.62, .86, .30]) * mos
+            c = c * np.clip(.45 + y / .5, .45, 1)[:, None]                                                        # the ground takes light away
+            W.add(d['pos'], d['tri'], d['uv'], FIRBARK if fir else BARK, N=d['nor'], col=c)
         out[lod] = dict(leaf=M.done(), solid=W.done())
     return out
 
@@ -725,19 +836,84 @@ def card(M, rect, w, h, x=0, z=0, yaw=0, tilt=0, y=0, wind=1.0, ns=1, tint=(1, 1
     M.add(P, T, uv, 0, N=N, col=np.array(C), wind=np.array(W))
 
 
+def tuft(seed, n, tall, strips, stalks=0, R=.22):
+    """Real blades: each a bent strip of five triangles that narrows to a point; some stalks carry seed heads."""
+    M = Mesh(seed)
+    rng = M.rng
+    rect = BLADES[0]
+    for k in range(n + stalks):
+        st = k >= n
+        a, r = rng.uniform(0, TAU), R * rng.random() ** .6
+        x, z = np.cos(a) * r, np.sin(a) * r
+        h = tall * (rng.uniform(1.15, 1.6) if st else rng.uniform(.45, 1.05)) * (1 - .25 * r / R)
+        w = (.0045 if st else rng.uniform(.007, .013))
+        yaw = rng.uniform(0, TAU)
+        out = np.array([np.cos(a), 0, np.sin(a)]) * .6 + np.array([np.cos(yaw), 0, np.sin(yaw)]) * .6
+        lean = (.10 if st else rng.uniform(.18, .62)) * h
+        side = np.array([-np.sin(yaw), 0, np.cos(yaw)])
+        s = (5 + rng.integers(2)) if st else strips[rng.integers(len(strips))]
+        u0, du = rect[0] + (s + .12) / 8 * rect[2], .76 / 8 * rect[2]
+        P, uv, N, C, W = [], [], [], [], []
+        shade = rng.uniform(.8, 1.2)
+        for j, t in enumerate((0, .36, .72, 1)):
+            c = np.array([x, -.02, z]) + np.array([0, h * (t - .16 * t * t * (not st)), 0]) + out * lean * t * t
+            for e in ((-1, 1) if j < 3 else (0,)):
+                P.append(c + side * e * w * (1, .92, .62, 0)[j])
+                uv.append((u0 + (e * .5 + .5) * du, rect[1] + (1 - t) * rect[3]))
+                N.append(unit(np.array([0, .72, 0]) + out * .45 + side * e * .3))
+                C.append(np.ones(3) * shade * (.42 + .62 * t))
+                W.append(t * t)
+        T = [[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4], [4, 5, 6]]
+        M.add(P, T, uv, 0, N=N, col=np.array(C), wind=np.array(W))
+        if st:                                                                      # the seed head: small husks left and right of the stalk
+            tip, dr = P[-1], unit(np.asarray(P[-1]) - np.asarray(P[-3]))
+            L = h * .20
+            H, HT, HU, HN = [], [], [], []
+            for q in range(8):
+                e = side if q % 2 else -side
+                if q % 4 > 1:
+                    e = np.cross(dr, e)
+                p0 = tip - dr * L * (q / 8)
+                H += [p0, p0 - dr * .014 + e * .0045, p0 + dr * .016 + e * .0065]
+                HT.append([q * 3, q * 3 + 1, q * 3 + 2])
+                HU += [(u0, rect[1] + rect[3] * .3), (u0 + du, rect[1] + rect[3] * .3), (u0 + du / 2, rect[1] + rect[3] * .1)]
+                HN += [unit(np.array([0, .6, 0]) + e * .6)] * 3
+            M.add(H, HT, HU, 0, N=np.array(HN), col=np.ones((24, 3)) * shade * .8, wind=np.ones(24))
+    return M
+
+
+BLADES = [None]
+STARS = (('grass0', 'grass0', .74, 3, .62), ('grass1', 'grass1', .88, 3, .58), ('grass2', 'grass2', .80, 3, .60), ('grass3', 'grass3', .64, 3, .66), ('clover', 'clover', .56, 3, .60),
+         ('flower', 'flower', .66, 3, .62), ('nettle', 'nettle', .86, 4, .55))
+
+
 def plants(A):
     out = {}
-    g = [A[f'grass{k}'] for k in range(4)]
-    half = lambda r, t=.70: [r[0], r[1] + r[3] * (1 - t), r[2], r[3] * t]          # grass fills the lower part of its tile
-    for v in range(3):
-        M = Mesh(200 + v)
-        for k in range(3):
-            card(M, half(g[(v + k) % 4]), .95, .95 * .70, *(M.rng.uniform(-.12, .12, 2)), k * np.pi / 3 + M.rng.uniform(-.2, .2), M.rng.uniform(-.12, .12), -.01, .8, 1, base=.62)
-        out[f'grass{v}'] = dict(leaf=M.done())
-    M = Mesh(210)                                                                   # far grass: a wide pair
+    BLADES[0] = A['blades']
+    top = lambda r, t=.94: [r[0], r[1] + r[3] * (1 - t), r[2], r[3] * t]
+    for i, (name, key, w, n, base) in enumerate(STARS):
+        for lod in ('',):
+            M = Mesh(200 + i)
+            m = n + 1 if lod else n
+            for k in range(m):
+                card(M, top(A[key], .72), w * M.rng.uniform(.92, 1.08) * (1 if k % 2 else -1), w * .72 * M.rng.uniform(.92, 1.10), *(M.rng.uniform(-.13, .13, 2)), k * np.pi / m + M.rng.uniform(-.2, .2), M.rng.uniform(-.14, .14), -.012, .9, 2 if lod else 1, base=base,
+                     lean=.05 if lod else 0)
+            out[name + lod] = dict(leaf=M.done())
+    for k, (n, tall, strips, stalks) in enumerate(((22, .46, (0, 1, 4, 7), 1), (18, .62, (0, 2, 3, 7), 4), (18, .40, (2, 3, 5, 6), 3))):
+        out[f'tuft{k}_u'] = dict(leaf=tuft(300 + k, n, tall, strips, stalks).done())
+    M = Mesh(210)                                                                   # far meadow: a wide pair
     for k in range(2):
-        card(M, half(g[k * 2]), 1.5, 1.0 * .70, 0, 0, k * np.pi / 2 + .3, 0, -.01, .6, 1, base=.5)
+        card(M, top(A['meadow'], .40), 1.7, .72, 0, 0, k * np.pi / 2 + .3, 0, -.02, .7, 1, base=.5)
     out['grassFar'] = dict(leaf=M.done())
+    for k, (key, w) in enumerate((('litter0', .95), ('litter1', 1.05))):            # fallen leaves and twigs: a sheet just above the ground, its middle a little higher
+        M = Mesh(215 + k)
+        r = A[key]
+        gx, gy = np.meshgrid([-1, 0, 1], [-1, 0, 1], indexing='ij')
+        gx, gy = gx.ravel(), gy.ravel()
+        P = np.stack([gx * w / 2, .034 - .020 * np.hypot(gx, gy), gy * w / 2], 1)
+        T = [t for i in range(2) for j in range(2) for t in ([i * 3 + j, i * 3 + j + 1, i * 3 + j + 4], [i * 3 + j, i * 3 + j + 4, i * 3 + j + 3])]
+        M.add(P, T, np.stack([r[0] + (gx * .5 + .5) * r[2], r[1] + (gy * .5 + .5) * r[3]], 1), 0, N=np.tile([0, 1, 0], (9, 1)), wind=0)
+        out[key] = dict(leaf=M.done())
     M = Mesh(220)                                                                   # fern: arching fronds
     r = A['fern']
     for k in range(9):
@@ -827,7 +1003,7 @@ def build():
     q = lambda f, i: read_gltf(f)[0]
     half = {1: (.5, 0, .5), 2: (0, .5, .5), 3: (.5, .5, .5)}
     for name, f, i, n in (('stump', NATURE5 + 'tree_stump_01/1k/tree_stump_01_1k.gltf', 1, 1300), ('trunk', NATURE + 'dead_tree_trunk_02/1k/dead_tree_trunk_02_1k.gltf', 2, 1500),
-                          ('boulder', NATURE + 'boulder_01/1k/boulder_01_1k.gltf', 3, 1200)):
+                          ):
         M = Mesh()
         M.mesh(decimate(q(f, i), n, MISC, half[i]))
         out[name] = dict(solid=M.done())
@@ -855,19 +1031,32 @@ def build():
     M = Mesh()
     M.mesh(peb[0])
     out['pebble'] = dict(solid=M.done())
-    for n in ('fir_a', 'fir_b', 'broad', 'oak'):
-        t = tree(n, A)
-        for lod in (0, 1):
+    import pickle
+    out.update(pickle.load(open(WORK + 'rocks.pkl', 'rb')))
+    for n in ('fir_a', 'fir_b', 'fir_c', 'broad', 'oak', 'elder'):
+        store = WORK + f'tree_{n}.pkl'                              # slow to thin out: kept until the file is deleted
+        if os.path.exists(store):
+            t = pickle.load(open(store, 'rb'))
+        else:
+            t = tree(n, A)
+            pickle.dump(t, open(store, 'wb'))
+        for lod in t:
             out[f'{n}_{lod}'] = t[lod]
         print('tree', n, flush=True)
     out.update(plants(A))
+    for v in (0, 1):
+        out[f'ivy{v}'] = dict(leaf=ivy(v, A['ivy']).done())
     return out
+
+
+FINE = lambda n: n.endswith('_u') or (n[:-2] in ('cliff0', 'cliff1', 'cliff2', 'cliff3', 'cliff4', 'face0', 'face1', 'bould0', 'bould1', 'bould2', 'bould3') and n.endswith('_0'))
 
 
 if __name__ == '__main__':
     m = build()
-    forest = json.load(open(WORK + 'forest.json')) if os.path.exists(WORK + 'forest.json') else {}
-    st = write_glb(OUT + 'world.glb', m, dict(forest=forest))
+    forest = json.load(open(WORK + 'forest.json'))
+    st = write_glb(OUT + 'world.glb', {k: v for k, v in m.items() if not FINE(k)}, dict(forest=forest, tiles=json.load(open(WORK + 'plants.json'))))
+    st.update(write_glb(os.path.join(HERE, '..', 'assets', 'ultra', 'world.glb'), {k: v for k, v in m.items() if FINE(k)}, {}))      # near details of the highest tier
     for k, v in st.items():
         print(k, v)
-    print('bytes', os.path.getsize(OUT + 'world.glb'))
+    print('bytes', os.path.getsize(OUT + 'world.glb'), os.path.getsize(os.path.join(HERE, '..', 'assets', 'ultra', 'world.glb')))

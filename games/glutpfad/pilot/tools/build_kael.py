@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Kael Rabenmark for the graphics pilot -> pilot/assets/kael.glb.      <venv>/bin/python -I build_kael.py [fast|face|geo [close]] [info] [out.glb]
+"""Kael Rabenmark for the graphics pilot -> pilot/assets/kael.glb.      <venv>/bin/python -I build_kael.py [fast|face|geo [close]|ultra] [info] [out.glb]
+  ultra = pilot/assets/ultra/kael.glb: denser head and hair for the top tier; without it the basic figure
   fast = 1024 textures into the scratch folder, face = head only, geo = clay pictures of the geometry, info = part list
 
 Stages: body + face (MakeHuman targets) -> coat, skirt, trousers (cloth simulation) -> boots, belt, gauntlet, pauldron, sword (own
@@ -9,9 +10,10 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charlib import *
 
-OUT = os.path.join(GAME, 'pilot/assets/kael.glb')
+OUT = os.path.join(GAME, 'pilot/assets/ultra/kael.glb' if 'ultra' in sys.argv else 'pilot/assets/kael.glb')
 SOLE = 0.022                                     # thickness of the boot soles: the bare foot stands this high
 rng = np.random.default_rng(7)
+ULTRA = 'ultra' in sys.argv                      # the richer figure for the top tier -> pilot/assets/ultra/kael.glb
 
 FACE = {
     'neck/neck-scale-vert-decr': .3, 'neck/neck-scale-horiz-incr': .2,
@@ -159,7 +161,7 @@ up_hi, up_hf, up_v, up_f, up_w, up_src = build_upper()
 
 # ---- coat: skirt, two halves with a vent in the back -----------------------------------------------------------------------
 def build_skirt():
-    NC, NR, vent = 23, 13, 4
+    NC, NR, vent = 25, 15, 9
     top, bot = Y_BELT + .02, Y_HEM
     zc = .004
     idx, pts, meta = {}, [], []
@@ -181,7 +183,7 @@ def build_skirt():
                 rad = np.linalg.norm(base - o) + .014
                 hip = np.linalg.norm(hull.out(V(0, J['thighL'][1] + .0, zc), d) - V(0, J['thighL'][1], zc)) + .016
                 rad = max(rad, lerp(rad, hip, min(1, t * 3)))
-                rad += .115 * t + .02 * math.sin(math.pi * min(t * 2, 1)) + (.05 * t if a > 2 else 0)
+                rad += .072 * t + .012 * math.sin(math.pi * min(t * 2, 1)) + .030 * t * smoothstep(1.6, 2.4, a)      # cut close: heavy wool hangs, it does not stand like a bell
                 idx[h, r, c] = len(pts)
                 pts.append(V(0, y, zc) + d * rad)
                 meta.append((h, a, t))
@@ -208,9 +210,9 @@ def build_skirt():
     if (sn_ * (sim * [1, 0, 1])).sum() < 0:
         sn_ = -sn_
     spec = []
-    for a_, L_, H_ in ((.75, .50, .010), (1.12, .36, .007), (1.62, .56, .012), (2.05, .40, .008), (2.45, .54, .012), (2.85, .44, .009)):
+    for a_, L_, H_ in ((.62, .46, .009), (.92, .56, .015), (1.25, .40, .010), (1.62, .60, .018), (1.95, .42, .011), (2.25, .58, .019), (2.58, .44, .012), (2.90, .56, .017)):
         for sg in (1, -1):
-            spec.append((sg * (a_ + r_.normal(0, .06)) * .20, lerp(Y_BELT - .12, Y_HEM, r_.uniform(.42, .62)), math.pi / 2 + sg * r_.normal(-.10, .07), L_ * r_.uniform(.9, 1.2), r_.uniform(.016, .030), H_, r_.normal(0, .12)))
+            spec.append((sg * (a_ + r_.normal(0, .06)) * .20, lerp(Y_BELT - .12, Y_HEM, r_.uniform(.42, .62)), math.pi / 2 + sg * r_.normal(-.10, .07), L_ * r_.uniform(.9, 1.2), r_.uniform(.015, .025), H_, r_.normal(0, .12)))
     fade_ = 1 - smoothstep(Y_BELT - .13, Y_BELT - .06, sim[:, 1])
     sim = sim + sn_ * (folds(an_ * .20, sim[:, 1], spec, wrap=2 * math.pi * .20) * fade_)[:, None]
     band = smoothstep(Y_BELT - .16, Y_BELT - .05, sim[:, 1])[:, None]      # calm the pinned rows under the belt
@@ -220,8 +222,8 @@ def build_skirt():
     near_belt = np.nonzero(y > Y_BELT - .13)[0]
     for i in near_belt:
         d = norm(sim[i] * [1, 0, 1])
-        r_t = np.linalg.norm(waist_surf.out(V(0, max(y[i], Y_BELT - .026), 0), d) * [1, 0, 1]) + .006
-        k = smoothstep(Y_BELT - .13, Y_BELT - .050, y[i])
+        r_t = np.linalg.norm(waist_surf.out(V(0, max(y[i], Y_BELT - .026), 0), d) * [1, 0, 1]) + .0005
+        k = smoothstep(Y_BELT - .13, Y_BELT - .044, y[i])
         sim[i, [0, 2]] *= lerp(rad[i], min(rad[i], r_t), k) / rad[i]
     m = np.array(meta)
     return sim, hf, sim[:len(v0)], f, m, np.array(half), idx, (NC, NR, vent)
@@ -231,28 +233,66 @@ waist_surf = Surface(up_v, up_f[np.abs(up_v[up_f][:, :, 0]).max(1) < .27])
 sk_hi, sk_hf, sk_v, sk_f, sk_meta, sk_half, sk_idx, SKN = build_skirt()
 
 
+# joints of the simulated skirt (pilot/src/cloth.js): columns from the left front edge around the back to the right front edge, a slit in the middle
+GC, GR = 16, 6
+_half = GC // 2
+
+
+def grid_coord(ang, t, right):
+    """Column (0..GC-1) and row (0..GR-1) of points of the skirt."""
+    gap = np.radians(3 + 27 * np.clip(t, 0, 1) ** 1.4)
+    u = np.clip((ang - gap) / (math.pi - gap), 0, 1) * (_half - 1)
+    return np.where(right, GC - 1 - u, u), np.clip(t, 0, 1) * (GR - 1)
+
+
+def skirt_grid():
+    """One joint per crossing, on the calm shape between the folds; without the solver they ride on the old spring panels."""
+    f = sk_f
+    flat = smooth_mesh(sk_v, f, 24, .5, fixed=boundary(f, len(sk_v)))
+    gc, gr = grid_coord(sk_meta[:, 1], sk_meta[:, 2], sk_meta[:, 0] == 1)
+    names = []
+    for r in range(GR):
+        for c in range(GC):
+            sel = np.nonzero((sk_meta[:, 0] == (c >= _half)) | (sk_meta[:, 1] > math.pi - 1e-3))[0]
+            d2 = (gc[sel] - (c if c != _half else c)) ** 2 + (gr[sel] - r) ** 2
+            if c in (_half - 1, _half):                       # the seam in the back belongs to both sides
+                d2 = np.minimum(d2, (sk_meta[sel, 1] - math.pi) ** 2 * 50 + (gr[sel] - r) ** 2 + 10 * (sk_meta[sel, 1] < math.pi - 1e-3))
+            i = sel[np.argsort(d2)[:4]]
+            k = 1 / (d2[np.argsort(d2)[:4]] + 1e-3)
+            pos = (flat[i] * k[:, None]).sum(0) / k.sum()
+            a, sd = (c if c < _half else GC - 1 - c) / (_half - 1), 'L' if c < _half else 'R'
+            par = 'hips' if r == 0 else f"coat{'F' if a < .36 else 'S' if a < .68 else 'B'}{sd}{1 if r < 4 else 2}"
+            names.append(rig.add_bone(f'coat_{r}_{c}', par, pos))
+    return names
+
+
+GRID = skirt_grid()
+
+
+def limb_radius(v, a, b, t0, t1, q=.8):
+    """How thick a leg is with its cloth: radius around the bone line."""
+    A_, B_ = J[a], J[b]
+    t = (v - A_) @ (B_ - A_) / np.dot(B_ - A_, B_ - A_)
+    m = (t > t0) & (t < t1) & (np.sign(v[:, 0]) == np.sign(A_[0]))
+    r = v[m] - A_ - t[m][:, None] * (B_ - A_)
+    return float(np.quantile(np.linalg.norm(r, axis=1), q))
+
+
 def skirt_weights(v, ang, right):
-    """Blend over the panel chains by the angle from the front (0) to the back (pi) and by height."""
-    a = ang / math.pi
-    F = 1 - smoothstep(.22, .46, a)
-    Bk = smoothstep(.56, .82, a)
-    S = 1 - F - Bk
-    y = v[:, 1]
-    hip = lerp(smoothstep(J['thighL'][1] - .10, J['thighL'][1] + .055, y), smoothstep(J['thighL'][1] - .16, J['thighL'][1] + .055, y), Bk)
-    low = 1 - smoothstep(KNEE - .13, KNEE + .10, y)
-    w = {'hips': hip}
-    for tag, k in (('F', F), ('S', S), ('B', Bk)):
-        for s, m in (('L', ~right), ('R', right)):
-            w[f'coat{tag}{s}1'] = k * m * (1 - hip) * (1 - low)
-            w[f'coat{tag}{s}2'] = k * m * (1 - hip) * low
-    out = rig.mix(len(v), **w)
-    mid = (ang > math.pi - 1e-3)                  # the closed centre seam above the vent belongs to both sides
-    seam = mid & (y > KNEE + .2)
-    for t in '12':
-        i, j = rig.names.index('coatBL' + t), rig.names.index('coatBR' + t)
-        m = (out[seam][:, i] + out[seam][:, j]) / 2
-        out[np.ix_(seam, [i, j])] = m[:, None]
-    return out
+    """Four joints around every point; eased, so that the cloth is smooth across the lines of the grid."""
+    gc, gr = grid_coord(ang, sk_meta[:, 2], right)
+    w = np.zeros((len(v), len(rig.names)), np.float32)
+    c0, r0 = np.where(right, np.clip(np.floor(gc), _half, GC - 2), np.clip(np.floor(gc), 0, _half - 2)).astype(int), np.clip(np.floor(gr), 0, GR - 2).astype(int)
+    fc, fr = smoothstep(0, 1, gc - c0), smoothstep(0, 1, gr - r0)
+    first = rig.names.index(GRID[0])
+    for dc, dr, k in ((0, 0, (1 - fc) * (1 - fr)), (1, 0, fc * (1 - fr)), (0, 1, (1 - fc) * fr), (1, 1, fc * fr)):
+        np.add.at(w, (np.arange(len(v)), first + (r0 + dr) * GC + c0 + dc), k)
+    seam = (ang > math.pi - 1e-3) & (sk_meta[:, 2] <= SKN[2] / (SKN[1] - 1) + 1e-6)      # closed above the vent: both halves pull at it
+    for r in range(GR):
+        i, j = first + r * GC + _half - 1, first + r * GC + _half
+        m = (w[seam, i] + w[seam, j]) / 2
+        w[seam, i], w[seam, j] = m, m
+    return w
 
 
 # ---- trousers ------------------------------------------------------------------------------------------------------------
@@ -272,7 +312,8 @@ def build_trousers():
         r = (sim - lerp(a, b, np.clip(t, 0, 1)[:, None])) * [1, 0, 1]
         out = np.clip(sg * r[:, 0] / (np.linalg.norm(r, axis=1) + 1e-6) + .35, 0, 1)
         k = (sg * sim[:, 0] > .02) * smoothstep(-.30, .0, t) * (1 - smoothstep(.72, .98, t)) * out
-        sim = sim - r * (.24 * k)[:, None]
+        k2 = (sg * sim[:, 0] > .012) * smoothstep(-.12, .04, t) * (1 - smoothstep(.70, .95, t)) * smoothstep(.0, .5, r[:, 2] / (np.linalg.norm(r, axis=1) + 1e-6) + .3)      # and in front, under the simulated skirt
+        sim = sim - r * np.maximum(.24 * k, .13 * k2)[:, None]
     return sim, hf, sim[:len(v)], f, w_body[used]
 
 
@@ -425,7 +466,7 @@ add('cuffR', 'cloth_coat', G, arm_weights(G, 'R'), wrap=True, kind='cuff')
 hipsw = lambda G: rig.mix(G.shape[0] * G.shape[1], hips=np.full(G.shape[0] * G.shape[1], .8), spine=np.full(G.shape[0] * G.shape[1], .2))
 a, d = ring_dirs(40)
 dip = -.010 * np.cos(a) - .004
-G = np.array([[SA.out(V(0, Y_BELT + h + dp, 0), q) + q * .004 for q, dp in zip(d, dip)] for h in (.024, 0, -.024)])
+G = np.array([[SA.out(V(0, Y_BELT + h + dp, 0), q) + q * .006 for q, dp in zip(d, dip)] for h in (.024, 0, -.024)])
 rr = np.linalg.norm(G * [1, 0, 1], axis=2).max(0)
 rr = np.convolve(np.r_[rr[-3:], rr, rr[:3]], np.ones(7) / 7, 'valid')
 G = np.array([[q * r + V(0, Y_BELT + h + dp, 0) for q, r, dp in zip(d, rr, dip)] for h in (.027, .024, -.024, -.027)])
@@ -936,15 +977,15 @@ for name, fs, hand in (('head', head_f, False), ('mouth', mouth_f, 'mouth'), ('h
         front = np.maximum(front, .75 * (np.abs(p.pos[:, 0]) > .072) * (np.abs(p.pos[:, 1] - EY) < .06))          # ears
         neck_ = np.clip(1 - smoothstep(EY - .095, EY - .075, p.pos[:, 1]), 0, 1)
         front = np.maximum(front, neck_)                                   # the open edge of the neck must not be pulled out of the neckcloth
-        p = decimate_part(p, 1 - .86 * (1 - front[p.tris].mean()), front, 1.0)
+        p = decimate_part(p, 1 - .86 * (1 - front[p.tris].mean()), front, 1.0) if not ULTRA else p
     else:
         lips_ = smoothstep(-.022, -.012, p.pos[:, 2] - p.pos[:, 2].max()) if name == 'mouth' else None
-        p = decimate_part(p, .38 if name == 'handR' else .36, lips_)
+        p = decimate_part(p, (.38 if name == 'handR' else .36) * (2 if ULTRA else 1), lips_)
     p.zone = name
     skin_parts.append(p)
 EYES = {}
 for s in 'LR':
-    G, c, r, th = eyeball(body, s.lower(), 8, 14)
+    G, c, r, th = eyeball(body, s.lower(), *((11, 24) if ULTRA else (8, 14)))
     u_ = eye_uv(th, G.shape[1])
     p = grid_part('eye' + s, 'skin', G, wrap=True, w=rig.one(G.shape[0] * G.shape[1], 'eye' + s), uv=u_)
     fl = np.dot(p.nrm.mean(0), V(0, 0, 1)) < 0
@@ -976,29 +1017,29 @@ def comb(p, n, t):
     return lerp(d, nape, back * (1 - smoothstep(.0, .085, p[1] - EY)))
 
 
-# roots: spread evenly over the scalp, denser along the front hairline
+# roots: spread evenly over the scalp
 r_ = np.random.default_rng(21)
 tri = tri_faces(scf)
 ar = np.linalg.norm(np.cross(scv[tri[:, 1]] - scv[tri[:, 0]], scv[tri[:, 2]] - scv[tri[:, 0]]), axis=1)
-cand = tri[r_.choice(len(tri), 9000, p=ar / ar.sum())]
-bcr = r_.dirichlet((1, 1, 1), 9000)
+cand = tri[r_.choice(len(tri), 14000, p=ar / ar.sum())]
+bcr = r_.dirichlet((1, 1, 1), 14000)
 cand = np.einsum('ij,ijk->ik', bcr, scv[cand])
 hh_ = hair_height(cand)
-cand, hh_ = cand[hh_ > .003], hh_[hh_ > .003]
 
 
-def poisson(points, radius, limit):
-    out = []
+def poisson(points, radius, limit=9999):
+    """Indices of points that keep their distance (radius: number or function of the index)."""
+    out, P_ = [], np.empty((0, 3))
     for i, p_ in enumerate(points):
-        rr_ = radius(i)
-        if all(np.dot(p_ - points[j], p_ - points[j]) > rr_ * rr_ for j in out):
+        rr_ = radius(i) if callable(radius) else radius
+        if not len(P_) or ((P_ - p_) ** 2).sum(1).min() > rr_ * rr_:
             out.append(i)
+            P_ = np.vstack([P_, p_])
             if len(out) >= limit:
                 break
-    return out
+    return np.array(out, int)
 
 
-cards, kinds = [], []
 ev_ = body.v[np.unique(body.f[head_f])]
 ev_ = ev_[(ev_[:, 0] > ev_[:, 0].max() - .012) & (np.abs(ev_[:, 1] - EY) < .06)]
 EAR = (ev_.min(0) + ev_.max(0)) / 2                    # middle of the outer ear
@@ -1008,58 +1049,89 @@ def at_ear(P_, ry=.030, rz=.020):
     return (np.abs(P_[..., 0]) > .055) & ((((P_[..., 1] - EAR[1] + .004) / ry) ** 2 + ((P_[..., 2] - EAR[2]) / rz) ** 2) < 1)
 
 
-burnz = (np.abs(cand[:, 0]) > .05) & (cand[:, 2] > HC[2] + .010) & (cand[:, 1] < EY + .026)
-cand, hh_ = cand[~(burnz & (hh_ < .010))], hh_[~(burnz & (hh_ < .010))]
-sideb = lambda R: (np.abs(R[:, 0]) > .05) & (R[:, 2] > HC[2] + .008) & (R[:, 1] < EY + .034)
-fz_ = cand[:, 2] - HC[2]
-lay1 = poisson(cand, lambda i: .0145, 210)                                             # dense lower layer
-R1 = cand[lay1]
-c1 = grow_hair(SCALP, R1, comb, r_.uniform(.055, .085, len(R1)) * np.where(R1[:, 1] < EY - .02, .55, 1) * np.where(sideb(R1), .42, 1), r_.uniform(.002, .005, len(R1)), r_.uniform(.024, .032, len(R1)) * np.where(sideb(R1), .45, 1), segs=3, rng_=r_, twist=.08)
-cards += c1
-kinds += [('d', i) for i in range(len(c1))]
-topz = np.nonzero(cand[:, 1] > EY + .035)[0]
-lay2 = topz[poisson(cand[topz], lambda i: .0185, 135)]                                 # long upper layer with volume
-R2 = cand[lay2]
-fr_ = smoothstep(.02, .08, R2[:, 2] - HC[2])
-c2 = grow_hair(SCALP, R2, comb, r_.uniform(.070, .125, len(R2)), .004 + r_.uniform(0, 1, len(R2)) ** 2 * .013 + .008 * fr_, r_.uniform(.016, .027, len(R2)), segs=4, rng_=r_, twist=.34)
-cards += c2
-kinds += [('l', p_) for p_ in R2]
-edge_ = np.nonzero((hair_height(cand) < .012) & (np.abs(cand[:, 0]) < .075) & (cand[:, 2] > HC[2] + .012))[0]
-lay3 = edge_[poisson(cand[edge_], lambda i: .0070, 84)]                                # short soft hairs along the hairline
-R3 = cand[lay3]
-c3 = grow_hair(SCALP, R3, comb, r_.uniform(.028, .055, len(R3)), r_.uniform(.002, .008, len(R3)), r_.uniform(.011, .017, len(R3)), segs=3, rng_=r_, twist=.38)
-cards += c3
-kinds += [('e', i) for i in range(len(c3))]
-# two thin wisps that have slipped out of the combed hair, on the brow only: never a lock on the cheek
-for x_, h_, L_, sg in ((.026, .066, .040, 1), (.019, .067, .030, 1), (-.036, .066, .034, -1)):
-    s0 = SCALP.out(V(x_, EY + h_, HC[2]), V(x_ * .6, .1, 1)) + V(0, -.001, -.006)
-    pts = catmull([s0, s0 + V(sg * .003, .004, .010), s0 + V(sg * .008, -.004, .016), s0 + V(sg * .013, -L_ * .5, .014), s0 + V(sg * .017, -L_, .008)], 6)
-    pts = SCALP.push_out(pts, .003)
-    tg = norm(np.gradient(pts, axis=0))
-    nn_ = norm(pts - HC)
-    cards.append((pts, norm(np.cross(nn_, tg)) * np.linspace(.008, .005, 6)[:, None], nn_))
-    kinds.append(('s', x_))
+def clear_of_ear(q):
+    return not any(at_ear(q['p'] + q['s'] * k).any() for k in (-.8, 0, .8))
 
-HA = 1024
-CELL = {}                                       # hair atlas: 8 lanes of cards, cap, brows, lashes (x, y, w, h in 0..1)
-for i in range(8):
-    CELL[i] = (i * .125, 0, .125, .66)
-ok_ = [k[0] in 'sw' or not (at_ear(c[0]).any() or (k[0] == 'd' and (sideb(c[0][:1])[0] or (c[0][0, 1] < EY - .030 and c[0][0, 2] > EAR[2] - .030)))) for k, c in zip(kinds, cards)]      # ears stay free, sideburns are painted
-cards, kinds = [c for c, o in zip(cards, ok_) if o], [k for k, o in zip(kinds, ok_) if o]
-rects = []
-for k, c in zip(kinds, cards):
-    root = c[0][0]
-    white = k[0] == 'l' and .014 < root[0] < .041 and root[2] - HC[2] > .012             # the white lock: strands of the same hair, not something laid on top
-    lane = (7 if r_.random() < .5 else 6) if white and r_.random() < .7 else {'d': int(r_.integers(0, 2)), 'l': int(r_.integers(2, 5)), 'e': 5, 's': 5}[k[0]]
-    x, y, w, h = CELL[lane]
-    x, w = x + .004, w - .008
-    if r_.random() < .5:
-        x, w = x + w, -w
-    rects.append((x, y + .002, w, h - .004))
+
+HA = 2048 if ULTRA else 1024
+LH = .62
+LASH, BROW = (.0, .70, .30, .30), (.32, .66, .14, .15)
+_l = dict(width=(.75, 1.25), length=(.8, 1.0))
+LANES = {       # one lane of the hair atlas per kind of lock, see charlib.hair_strands
+    'dense0': dict(width=(.75, 1.25), cell=(0, 0, .125, LH), length=(.5, 1.0), clumps=7, hairs=52, stray=14, tight=.45, spread=.9, wave=.02, drift=.2, depth=.3),
+    'dense1': dict(width=(.75, 1.25), cell=(.125, 0, .125, LH), length=(.5, 1.0), clumps=6, hairs=56, stray=14, tight=.55, spread=.9, wave=.03, drift=.3, depth=.3),
+    'lock0': dict(_l, cell=(.25, 0, .125, LH), clumps=5, hairs=40, stray=12, tight=.70, spread=.78, wave=.05, drift=.5),
+    'lock1': dict(_l, cell=(.375, 0, .125, LH), clumps=4, hairs=44, stray=12, tight=.76, spread=.75, wave=.06, drift=.6),
+    'lock2': dict(_l, cell=(.5, 0, .125, LH), clumps=3, hairs=46, stray=14, tight=.78, spread=.66, wave=.07, drift=.6),
+    'thin0': dict(cell=(.625, 0, .125, LH), clumps=5, hairs=8, stray=12, length=(.6, 1.0), tight=.6, spread=.8, wave=.06, drift=.8, width=(.6, 1.0), frizz=.02),
+    'thin1': dict(cell=(.75, 0, .125, LH), clumps=2, hairs=6, stray=10, length=(.55, 1.0), tight=.5, spread=.9, wave=.09, drift=1.0, width=(.55, .9), frizz=.035),
+    'baby': dict(cell=(.875, 0, .125, .30), clumps=0, hairs=0, stray=22, length=(.4, 1.0), wave=.08, drift=.35, width=(.55, .9), frizz=.01, root=.25),
+    'brow': dict(cell=BROW, clumps=3, hairs=4, stray=7, length=(.6, 1.0), tight=.3, spread=.9, wave=.06, drift=.4, width=(.6, 1.0), frizz=.01, root=.3, depth=.2)}
+side_ = np.abs(cand[:, 0]) > .058
+burn_z = (np.abs(cand[:, 0]) > .05) & (cand[:, 2] > HC[2] + .008) & (cand[:, 1] < EY + .034)
+nape_ = (cand[:, 1] < EY - .005) & (cand[:, 2] < HC[2])
+behind = (cand[:, 1] < EAR[1] - .004) & (cand[:, 2] > EAR[2] - .034) & ~burn_z            # bare skin below and right behind the ear
+front_ = smoothstep(.02, .085, cand[:, 2] - HC[2]) * (np.abs(cand[:, 0]) < .062)
+up_ = smoothstep(EY + .03, EY + .075, cand[:, 1])
+ragged = lambda n: r_.uniform(.75, 1.2, n)
+lock_grey = lambda R: np.exp(-((R[:, 0] - .027) / .0065) ** 4) * (R[:, 2] - HC[2] > .010) * r_.uniform(.20, .75, len(R)) + .10 * (np.abs(R[:, 0]) > .06) * r_.random(len(R))       # share of white hairs
+
+
+def layer(keep, radius, length, lift, width, lanes, depth, start=.003, short=(.5, .36), **kw):
+    """One layer of locks: which roots, how far apart, size, texture lanes. short = length at the sides / at the nape."""
+    i = np.nonzero(keep & (hh_ > start) & ~behind)[0]
+    i = i[poisson(cand[i], radius * (1 if ULTRA else 1.40))]
+    n = len(i)
+    L = length * ragged(n) * np.where(side_[i], short[0], 1) * np.where(nape_[i], short[1], 1) * np.where(burn_z[i], .42, 1)
+    H = lift * r_.uniform(.45, 1.25, n) * lerp(.34, 1, up_[i]) * (1 + .8 * front_[i])
+    W = width * r_.uniform(.8, 1.2, n) * (1 if ULTRA else 1.22) * np.where(burn_z[i], .5, 1) * lerp(.42, 1, smoothstep(.004, .034, hh_[i]))      # narrow at the edge, else the wide cards end like a comb
+    c = grow_locks(SCALP, cand[i], comb, L, H, W, layer=np.clip(depth + r_.normal(0, .06, n), 0, 1), rng_=r_, grey=lock_grey(cand[i]), **kw)
+    rc = [lane_rect(LANES[lanes[int(r_.integers(len(lanes)))]]['cell'], r_) for _ in c]
+    ok = [clear_of_ear(q) for q in c]
+    return [q for q, o in zip(c, ok) if o], [q for q, o in zip(rc, ok) if o]
+
+
+any_ = np.ones(len(cand), bool)
+top_ = cand[:, 1] > EY + .032
+sg = (lambda a, b: a) if ULTRA else (lambda a, b: b)
+LAYERS = [
+    (layer(~burn_z, .0125, .070, .0035, .028, ('dense0', 'dense1'), .10, .013, segs=3, roll=.06, stand=.2), 2),
+    (layer(~burn_z, .0145, .086, .0060, .023, ('dense1', 'lock0', 'lock1'), .42, .010, segs=sg(5, 4), roll=.14, noise=.06), sg(3, 2)),
+    (layer((top_ | ~nape_) & ~burn_z, .0155, .108, .0100, .020, ('lock0', 'lock1', 'lock2'), .72, .012, segs=sg(5, 4), roll=.22, noise=.10), sg(3, 2)),
+    (layer((top_ | ~nape_) & ~burn_z, .0165, .112, .0130, .019, ('thin0', 'lock2'), .92, .006, segs=sg(5, 4), roll=.35, noise=.16), 2)]
+if ULTRA:
+    LAYERS.append((layer(~burn_z, .0190, .092, .0180, .022, ('thin1', 'thin0'), 1.0, .004, segs=5, roll=.5, noise=.32, free=.6), 2))
+# thin short hairs along the hairline, three wisps that have slipped onto the brow
+i_ = np.nonzero((hh_ > -.003) & ((hh_ < .008) | burn_z) & ~nape_)[0]
+i_ = i_[poisson(cand[i_], sg(.0045, .0075))]
+c_ = [q for q in grow_locks(SCALP, cand[i_], comb, r_.uniform(.016, .036, len(i_)), r_.uniform(.001, .004, len(i_)), .012, layer=.8, segs=sg(4, 3), rng_=r_, roll=.2, stand=.25, noise=.30, grey=lock_grey(cand[i_])) if clear_of_ear(q)]
+for q in c_:
+    q['from'] = .35
+wisp = []
+for x_, h_, L_, sd_ in ((.026, .068, .040, 1), (.018, .069, .028, 1), (-.036, .068, .032, -1)):
+    s0 = SCALP.out(V(x_, EY + h_, HC[2]), V(x_ * .6, .1, 1)) + V(0, -.001, -.006)
+    pts = catmull([s0, s0 + V(sd_ * .003, .004, .010), s0 + V(sd_ * .008, -.004, .016), s0 + V(sd_ * .013, -L_ * .5, .014), s0 + V(sd_ * .017, -L_, .008)], 8)
+    pts = SCALP.push_out(pts, .003)
+    nn_ = norm(pts - HC)
+    wisp.append(dict(p=pts, s=norm(np.cross(nn_, norm(np.gradient(pts, axis=0)))) * .014, n=nn_, layer=.95, id=.5, grey=0.0))
+LAYERS.insert(2, ((c_ + wisp, [lane_rect(LANES['baby']['cell'], r_) for _ in c_] + [lane_rect(LANES['thin1']['cell'], r_) for _ in wisp]), 2))
 w_head = rig.one(1, 'head')
-hair_cards = cards_part('cards', 'hair', cards, rects, w_head, bow=.35)
-# front faces outside
-LASH = (.0, .70, .30, .30)
+hair_layers = [hair_cards(f'cards{k}', 'hair', c, rc, w_head, cols=n_, bow=.10) for k, ((c, rc), n_) in enumerate(LAYERS)]
+hair_cards_ = Part.join('cards', 'hair', hair_layers)
+log('hair layers', [len(p_.tris) for p_ in hair_layers])
+SKINS = Surface(body.v, body.f[head_f])
+
+
+def on_face(p):
+    """Morphs of the face for things that grow on it."""
+    i, d_ = nearest(p.pos, body.v[HV], 3)
+    k = 1 / (d_ + 1e-4)
+    k = k / k.sum(1, keepdims=True)
+    p.morphs = {n_: np.einsum('ij,ijk->ik', k, d[HV][i]) for n_, d in DELTA.items()}
+    return p
+
+
+HV = np.unique(body.f[head_f])
 brow_m, lash_m = body.fit('eyebrows_eyebrow010'), body.fit('eyelashes_eyelashes01')
 
 
@@ -1078,39 +1150,96 @@ lash_m.f, lash_m.fuv = lash_m.f[keep], lash_m.fuv[keep]
 
 
 lashes = face_proxy('lashes', lash_m, 'eyelashes_eyelashes01', LASH)
-hair_parts = [hair_cards, lashes]              # the brows are painted hair by hair into the skin
+
+
+def brow_cards():
+    """Short tufts along the arch of the brow, upwards at the root of the nose and flatter towards the temple."""
+    locks, rc = [], []
+    for sd in (1, -1):
+        b_v = brow_m.v[np.sign(brow_m.v[:, 0]) == sd]
+        lo_x, hi_x = np.abs(b_v[:, 0]).min(), np.abs(b_v[:, 0]).max()
+        xs_ = np.linspace(lo_x, hi_x, 9)
+        mid_y = np.array([np.mean(b_v[np.argsort(np.abs(np.abs(b_v[:, 0]) - x_))[:6], 1]) for x_ in xs_])
+        n = sg(17, 11)
+        for row in range(2):
+            for k in range(n):
+                u = (k + r_.uniform(-.3, .3) + .5) / n
+                if u > .90:                              # the thin end is only painted, single tufts there look like dots
+                    continue
+                x = lerp(lo_x, hi_x, u)
+                hgt = np.interp(u, [0, .3, .7, 1], [.0030, .0034, .0024, .0008])
+                y = np.interp(x, xs_, mid_y) + hgt * lerp(-1.5, .9, (row + .5) / 2) - .0008
+                p0 = SKINS.out(V(sd * x, y, HC[2]), V(sd * x * 1.5, 0, 1))
+                a = lerp(1.25, .16, smoothstep(0, .5, u)) + r_.normal(0, .12) - .30 * row / 2
+                L_ = np.interp(u, [0, .25, .8, 1], [.0085, .0105, .0095, .006]) * r_.uniform(.85, 1.15)
+                pts, nn_ = [], []
+                for t in np.linspace(0, 1, 4):
+                    q, n0 = SKINS.near(p0 + V(sd * math.cos(a), math.sin(a), 0) * L_ * t)
+                    pts.append(q + n0 * (.0002 + .0016 * math.sin(t * 2.2)))
+                    nn_.append(n0)
+                pts, nn_ = np.array(pts), np.array(nn_)
+                locks.append(dict(p=pts, s=norm(np.cross(nn_, norm(np.gradient(pts, axis=0)))) * .0075 * np.interp(u, [0, .85, 1], [1, 1, .6]), n=nn_, **{'from': .4}, layer=.75, id=float(r_.random()), grey=float(r_.random() < .08) * .4))
+                rc.append(lane_rect(BROW, r_, pad=.002))
+    return on_face(hair_cards('brows', 'hair', locks, rc, w_head, cols=2))
+
+
+def comb_paint(p, dens, k):
+    """Short hairs of the scalp painted along the combing: p = position per texel, dens 0..1 -> (tone, cover)."""
+    from PIL import Image, ImageDraw
+    size = p.shape[0]
+    im, cv = Image.new('L', (size * 2, size * 2), 0), Image.new('L', (size * 2, size * 2), 0)
+    di, dc = ImageDraw.Draw(im), ImageDraw.Draw(cv)
+    px, py = (np.roll(p, -1, 1) - np.roll(p, 1, 1)) / 2, (np.roll(p, -1, 0) - np.roll(p, 1, 0)) / 2
+    ys, xs = np.nonzero(dens > .02)
+    rr = np.random.default_rng(12)
+    for i in rr.choice(len(ys), int(42000 * k)):
+        y, x = ys[i], xs[i]
+        if rr.random() > dens[y, x]:
+            continue
+        a, b = px[y, x], py[y, x]
+        if max(np.abs(a).max(), np.abs(b).max()) > .004:
+            continue                                    # seam of the atlas
+        d = comb(p[y, x], None, 0)
+        d = d / np.linalg.norm(d) * rr.uniform(.004, .010) * (.35 + .65 * dens[y, x])
+        aa, bb, ab = a @ a, b @ b, a @ b
+        det = aa * bb - ab * ab + 1e-18
+        u, v = (bb * (a @ d) - ab * (b @ d)) / det, (aa * (b @ d) - ab * (a @ d)) / det
+        t = rr.normal(0, .16)
+        u, v = u - v * t, v + u * t
+        if math.hypot(u, v) > 60 * k:
+            continue
+        line = [2 * x, 2 * y, 2 * (x + u), 2 * (y + v)]
+        di.line(line, fill=int(rr.uniform(20, 255)), width=2)
+        dc.line(line, fill=int(rr.uniform(150, 255)), width=2)
+    half = lambda m: np.asarray(m.resize((size, size), Image.BOX), np.float32) / 255
+    return half(im), half(cv)
+
+
+def tail(ps):
+    """Running number of triangles after each layer: what a weaker tier may leave out comes last."""
+    return np.cumsum([len(p_.tris) for p_ in ps]).tolist()
+
+
+lashes.hair = np.c_[np.full((len(lashes.pos), 1), .9), np.full((len(lashes.pos), 1), .6), np.full((len(lashes.pos), 1), .5), np.zeros((len(lashes.pos), 1))]
+_first = Part.join('fix', 'hair', [lashes, brow_cards(), hair_layers[0], hair_layers[1]])
+hair_parts = [_first] + hair_layers[2:]
+HAIR_STEPS = tail(hair_parts)
+hair_cards_part = hair_cards_
 
 
 # ==== textures ==================================================================================================================================
 def paint_hair():
-    S = HA
-    out = np.zeros((S, S, 4), np.float32)
-    rr = np.random.default_rng(5)
-    DARK, MIDC = (.055, .040, .033), (.235, .170, .128)
-    WH0, WH1 = (.20, .188, .172), (.52, .495, .455)
-    W_, H_ = S // 8, int(S * .66)
-    own, aged = [(1, DARK, MIDC), (.02, WH0, WH1)], [(.56, DARK, MIDC), (.44, WH0, WH1)]
-    long_, thin_ = dict(amp=(.02, .07), freq=(.3, .9), length=(.55, 1.0), width=(1.2, 2.2)), dict(amp=(.03, .09), freq=(.3, 1.0), length=(.45, 1.0), width=(1.0, 1.7))
-    specs = [(6, 17, own, long_), (6, 17, own, long_), (5, 14, own, long_), (5, 13, own, long_), (4, 14, own, long_), (5, 6, own, thin_), (5, 13, aged, long_), (5, 11, aged, long_)]
-    for i, (n_, m_, tones, kw) in enumerate(specs):
-        out[:H_, i * W_:(i + 1) * W_] = wiry(W_, H_, n_, m_, rr, tones, root=.72, **kw)
-    T_ = PACKS + '/textures/'
-    for part, file, cell, colr in ((lashes, 'eyelashes_eyelashes01.png', LASH, (.04, .03, .026)),):
-        src_ = load_img(T_ + file, None, 'RGBA')
-        x0, y0, w, h = [int(round(q * S)) for q in cell]
-        uu, vv = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
-        lo, hi = part.src_box
-        a_ = blur(src_[..., 3], .8)
-        a_ = sample(a_[..., None], lerp(lo[0], hi[0], uu), lerp(lo[1], hi[1], vv))[..., 0]
-        out[y0:y0 + h, x0:x0 + w] = np.concatenate([np.broadcast_to(np.array(colr) * (1 + .0 * uu[..., None]), (h, w, 3)), np.clip(a_ * 1.35, 0, 1)[..., None]], -1)
-    a_ = out[..., 3]
-    rgb = push_pull(out[..., :3], a_ > .15)
-    # strand relief: brightness of the single hairs as height, mostly across the strands
-    lum = luminance(rgb)
-    rel = lum / (blur(lum, 9) + .03)
-    nor_ = height_to_normal(blur(rel, .6), 1.0, .85)
-    nor_[..., 1] = lerp(.5, nor_[..., 1], .3)
-    return np.concatenate([rgb, a_[..., None]], -1), nor_
+    """Real strands (charlib.hair_lanes) in Kael's colours; the lashes come from the lash picture."""
+    m = cached('kael_hair', [json.dumps(LANES, sort_keys=True), 'b'], lambda: hair_lanes(LANES, 2048, 32))
+    c_, s_ = hair_paint(m, [(.97, (.042, .030, .025), (.185, .130, .097)), (.03, (.26, .24, .22), (.46, .43, .39))], HA, root=.60, deep=.60)
+    x0, y0, w, h = [int(round(q * HA)) for q in LASH]
+    uu, vv = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
+    lo, hi = lashes.src_box
+    a_ = blur(load_img(PACKS + '/textures/eyelashes_eyelashes01.png', None, 'RGBA')[..., 3], .8)
+    a_ = sample(a_[..., None], lerp(lo[0], hi[0], uu), lerp(lo[1], hi[1], vv))[..., 0]
+    c_[y0:y0 + h, x0:x0 + w] = np.concatenate([np.broadcast_to(np.array([.035, .026, .022]), (h, w, 3)), np.clip(a_ * 1.35, 0, 1)[..., None]], -1)
+    s_[y0:y0 + h, x0:x0 + w] = (.5, 1, .5)
+    return c_.astype(np.float32), s_.astype(np.float32)
 
 
 SKIN = PACKS + '/textures/skin_'
@@ -1149,8 +1278,8 @@ def paint_skin(size, ao=None):
     n2 = fbm(q * 95, 3, 7).reshape(size, size)
     n3 = fbm(q * 420, 2, 9).reshape(size, size)
     col *= (1 + (n1 - .5) * .20)[..., None]
-    col *= 1 + (n2 - .5)[..., None] * np.array([.10, .16, .18])
-    col *= 1 + (n3 - .5)[..., None] * .10
+    col *= 1 + (n2 - .5)[..., None] * np.array([.07, .11, .12])
+    col *= 1 + (n3 - .5)[..., None] * .04
     # blood: nose, cheeks, ears, knuckles
     ears = smoothstep(.068, .082, np.abs(fx)) * np.exp(-(fy / .05) ** 2) * head
     warm = np.clip(.48 * g(0, -.045, nose_z, .024) + .38 * (g(.048, -.045, .062, .030) + g(-.048, -.045, .062, .030)) + .34 * ears + .15 * g(0, -.10, .08, .025), 0, 1) * head
@@ -1189,12 +1318,11 @@ def paint_skin(size, ao=None):
     hh2 = np.where(head, hair_height(p), -1)
     earm = (np.abs(fx) > .060) * (1 - smoothstep(.8, 1.1, np.hypot((p[..., 1] - EAR[1] + .003) / .038, (p[..., 2] - EAR[2] - .004) / .024)))
     sc_ = (1 - earm) * np.clip(smoothstep(-.010, .020, hh2 + (n2 - .5) * .020), 0, 1)
-    az_ = np.arctan2(fx, np.hypot(p[..., 1] - HC[1], fz) + 1e-6)
-    st_ = fbm(np.stack([az_ * 210, fz * 9, fy * 9], -1).reshape(-1, 3), 3, 17).reshape(size, size)
+    st_, cover_ = comb_paint(p, smoothstep(.12, .75, sc_) * M, fsize)
     whl = np.exp(-((fx - .031) / .007) ** 4) * smoothstep(.03, .05, fz) * (fy > .04)
-    strand = lerp(np.array([.045, .033, .027]), np.array([.20, .145, .11]), np.clip((st_ - .3) * 1.8, 0, 1)[..., None])
-    strand = lerp(strand, np.array([.44, .42, .385]) * (.3 + .9 * st_[..., None]), (whl * .45 * smoothstep(.45, .6, st_))[..., None])
-    root_ = smoothstep(-.22, .22, sc_ * 1.44 - .22 - np.clip((st_ - .3) / .4, 0, 1))          # the edge breaks up into single hairs
+    strand = lerp(np.array([.045, .033, .027]), np.array([.19, .138, .105]), st_[..., None])
+    strand = lerp(strand, np.array([.44, .42, .385]) * (.3 + .9 * st_[..., None]), (whl * .45 * smoothstep(.3, .6, st_))[..., None])
+    root_ = np.maximum(cover_, smoothstep(.55, 1.0, sc_))                  # at the edge single hairs, further in the shadow of all of them
     col = lerp(col, strand, (root_ * .93)[..., None])
     # brows: painted hairs under the cards
     im = Image.new('L', (size, size), 0)
@@ -1218,16 +1346,16 @@ def paint_skin(size, ao=None):
             # the head texture shows the face upright: +x in space = +x in the picture for the left side
             d.line([xs[i], ys[i], xs[i] + part_ * XS * math.cos(a_) * L_, ys[i] + math.sin(a_) * L_], fill=int(rr.uniform(90, 230)), width=1)
     browp = blur(np.asarray(im, np.float32) / 255, .45)
-    col = lerp(col, np.array([.075, .056, .045]), np.clip(browp * 1.15, 0, .96)[..., None])
+    col = lerp(col, np.array([.075, .056, .045]), np.clip(browp * 1.1, 0, .82)[..., None])
     # lines, pores
-    col *= (1 - np.clip(lines * 2.8 + lines2 * 2.0, -.08, .35) * np.where(sc_ > .5, 0, 1))[..., None]
+    col *= (1 - np.clip(lines * 1.9 + lines2 * .5, -.08, .35) * np.where(sc_ > .5, 0, 1))[..., None]
     pores = np.random.default_rng(8).random((size, size)).astype(np.float32)
     pores = np.clip(blur((pores > .972).astype(np.float32), 1.05 * fsize) * 9, 0, 1)
     cheek = np.clip(g(.035, -.035, .075, .035) + g(-.035, -.035, .075, .035) + 1.2 * g(0, -.04, nose_z, .03) + .5 * g(0, .04, .085, .05), .25, 1)
     col *= (1 - pores * .10 * cheek)[..., None]
     # an old burn at the left jaw and a thin scar through the right cheekbone
     d_ = np.hypot((fx - .052) / .020, (fy + .072) / .030)
-    burn = head * (1 - smoothstep(.55, 1.15, d_ + (n2 - .5) * .9)) * (fz > .0) * (fz < .08)
+    burn = head * (1 - smoothstep(.55, 1.15, d_ + (n2 - .5) * .9)) * smoothstep(-.02, .025, fz) * (1 - smoothstep(.065, .085, fz))
     col = lerp(col, np.array([.66, .475, .405]) * (1 + (n2[..., None] - .5) * .35), (burn * .42)[..., None])
     sx = (fx + .050) * .55 + (fy + .030) * .84
     sy = -(fx + .050) * .84 + (fy + .030) * .55 + .004 * np.sin(sx * 90)
@@ -1238,7 +1366,7 @@ def paint_skin(size, ao=None):
     dirt = np.where(hand, dirt * 1.3 + .18, dirt * .62 * (1 - lips))
     col = lerp(col, col * np.array([.62, .57, .52]), np.clip(dirt * .55, 0, 1)[..., None])
     # height for the normal map (metres)
-    h = -np.clip(lines, 0, .08) * .0060 - np.clip(lines2, 0, .08) * .0035 - pores * .00010 * cheek + (n3 - .5) * .00012 + (n2 - .5) * .00010
+    h = -np.clip(lines, 0, .08) * .0032 - np.clip(lines2, 0, .08) * .0013 - pores * .00008 * cheek + (n3 - .5) * .00003 + (n2 - .5) * .00003
     h += hairs * .00011 + scar * .00035 + burn * (n2 - .5) * .0009
     h = np.where(head | hand, h, 0)
     dpx = np.linalg.norm(np.roll(p, -1, 1) - np.roll(p, 1, 1), axis=-1) / 2
@@ -1484,7 +1612,8 @@ def paint_cloth(k, L):
     y = L.p[:, 1]
     dust = (1 - smoothstep(Y_HEM, Y_HEM + .42, y)) * (.45 + .9 * (n1 - .3))
     if k in ('wool', 'wool_skirt', 'rim', 'collar'):
-        L.fabric(WOOL, SLATE, .75)
+        L.fabric(WOOL, SLATE, .5)
+        L.det = lerp(np.array([.5, .5, 1], np.float32), L.det, .5)                                           # the rows of the weave would stripe the back from afar
         L.rough = np.clip(.86 + (n2 - .5) * .1, 0, 1)
         L.col *= (1 + (n1 - .5) * .34 + (n2 - .5) * .16)[:, None]
         L.col *= 1 + (L.noise(5, 3, 12) - .5)[:, None] * np.array([.10, .0, -.12])
@@ -1745,18 +1874,41 @@ def glow_parts():
         out.append(p)
     return out
 
+
+
+def uv_metres(p):
+    """Metres per unit of the UV layout, for the tiling detail of realMaterials.js."""
+    a, b, c = (p.pos[p.tris[:, i]] for i in range(3))
+    u, v, w = (p.uv[p.tris[:, i]] for i in range(3))
+    s3, s2 = np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), np.abs((v - u)[:, 0] * (w - u)[:, 1] - (v - u)[:, 1] * (w - u)[:, 0]).sum()
+    return round(float(math.sqrt(s3 / s2)), 4)
+
+
+SKIN_EXTRA = {'metres': uv_metres(skin_parts[0]), 'eyes': [list(SKIN_EYE[s]) for s in 'LR'], 'eyeAt': [[round(float(q), 5) for q in (*EYES[s][0], EYES[s][1])] for s in 'LR'], **({} if ULTRA else {'ultra': 'pilot/assets/ultra/kael.glb'})}
+HAIR_MAT = lambda c_, s_: dict(color=c_, normal=s_, roughness=.6, alphaMode='MASK', alphaCutoff=.40, doubleSided=True, quality=86, normalQuality=84, extras={'hair': 2, 'layers': HAIR_STEPS, 'brow': list(BROW), **({} if ULTRA else {'ultra': 'pilot/assets/ultra/kael.glb'})})
+
+if ULTRA and 'face' not in sys.argv:             # only what gains by it: head, hand and hair. Same atlas and skeleton as the basic file, swapped in by realMaterials.js
+    hc_, hn_ = paint_hair()
+    out = next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT)
+    write_glb(out, rig, [Part.join('m_skin', 'skin', skin_parts), Part.join('m_hair', 'hair', hair_parts)], {'skin': dict(roughness=.6), 'hair': HAIR_MAT(hc_, hn_)})
+    sys.exit()
+
 if 'face' in sys.argv:                           # quick look at the head alone
     sz = 2048
     print('decimated', [(p.name, len(p.tris)) for p in skin_parts + hair_parts])
     t0 = time.time()
-    c_, n_, o_ = paint_skin(sz)
+    sk_ = cached('kael_face_skin', [open(__file__).read().split('def paint_skin')[1].split('# ==== coat atlas')[0], skin_src[0][1]], lambda: dict(zip('cno', paint_skin(sz))))
+    c_, n_, o_ = sk_['c'], sk_['n'], sk_['o']
     log('skin', round(time.time() - t0, 1), 's')
     hc_, hn_ = paint_hair()
+    os.makedirs(SCRATCH + '/kael', exist_ok=True)
     save_img(c_, SCRATCH + '/kael/tex_skin.jpg')
     save_img(hc_, SCRATCH + '/kael/tex_hair.png')
-    MT = {'skin': dict(color=c_, normal=n_, orm=o_, metallic=0), 'hair': dict(color=hc_, normal=hn_, roughness=.52, alphaMode='MASK', alphaCutoff=.38, doubleSided=True)}
+    MT = {'skin': dict(color=c_, normal=n_, orm=o_, metallic=0, extras=SKIN_EXTRA), 'hair': HAIR_MAT(hc_, hn_)}
     SKP, HP = Part.join('m_skin', 'skin', skin_parts), Part.join('m_hair', 'hair', hair_parts)
     write_glb(SCRATCH + '/kael/head.glb', rig, [SKP, HP], MT)
+    if 'sheet' not in sys.argv:
+        sys.exit()
     y = P['head'][1] - J['head'][1] + EY
     F = lambda c, l=(0, -.025, .03), f=20: ([c[0], y + c[1], c[2]], [l[0], y + l[1], l[2]], f)
     browser_shots(SCRATCH + '/kael/head.glb', [view_shot('f1', F((.0, 0, 1.05))), view_shot('f2', F((.6, .02, .85))), view_shot('f3', F((-.62, .02, .82))), view_shot('f4', F((1.05, .05, .05))),
@@ -1824,7 +1976,7 @@ def bake_gear():
 
 
 def bake_skin():
-    c_, g_, h_ = tris_of(CP), tris_of(GP), tris_of([hair_cards])
+    c_, g_, h_ = tris_of(CP), tris_of(GP), tris_of([hair_cards_])
     return {'ao': bake(skin_parts, None, SS // 2, normal=False, ao_samples=48, ao_dist=.07, occluders=[(c_.pos, c_.tris), (g_.pos, g_.tris), (h_.pos, h_.tris)])['ao']}
 
 
@@ -1832,7 +1984,7 @@ jc, jg = tris_of(CP), tris_of(GP)
 bk = cached(f'kael_bake_cloth{CS}', [jc.pos, jc.uv, jc.nrm, up_hi, sk_hi, jg.pos, 5], bake_cloth)
 bg = cached(f'kael_bake_gear{GS}', [jg.pos, jg.uv, jg.nrm, bo_hi, jc.pos, 6], bake_gear)
 sj = tris_of(skin_parts)
-bs = cached(f'kael_bake_skin{SS}', [sj.pos, sj.uv, jc.pos, hair_cards.pos, 4], bake_skin)
+bs = cached(f'kael_bake_skin{SS}', [sj.pos, sj.uv, jc.pos, hair_cards_.pos, 4], bake_skin)
 
 
 def fill_ao(a_, M, lo=.0, k=1.0):
@@ -1873,17 +2025,23 @@ if 'info' in sys.argv:
         print(f'{p.name:12s} {p.kind if hasattr(p, "kind") else "":10s} tris {len(p.tris):5d}  volume {np.einsum("ij,ij->i", np.cross(a_, b_), d_).sum() / 6 * 1e6:10.1f} cm3')
 half = lambda a_, s_: np.asarray(to_img(a_).resize((s_, s_), Image.LANCZOS), np.float32) / 255
 MATS = {
-    'skin': dict(color=sk_tex['c'], normal=sk_tex['n'], orm=half(sk_tex['o'], SS // 2), metallic=0, quality=91, normalQuality=88),
-    'hair': dict(color=hc_, normal=half(hn_, HA // 2), roughness=.66, alphaMode='MASK', alphaCutoff=.38, doubleSided=True, quality=84, normalQuality=80),
-    'cloth_coat': dict(color=np.concatenate([cc, cal[..., None]], -1), normal=cn_, orm=half(co_, CS // 2), alphaMode='MASK', alphaCutoff=.5, quality=92, normalQuality=88),
-    'leather_metal': dict(color=gc_, normal=gn_, orm=half(go_, GS // 2), quality=90, normalQuality=87),
+    'skin': dict(color=sk_tex['c'], normal=sk_tex['n'], orm=half(sk_tex['o'], SS // 2), metallic=0, quality=91, normalQuality=88, extras=SKIN_EXTRA),
+    'hair': HAIR_MAT(hc_, hn_),
+    'cloth_coat': dict(color=np.concatenate([cc, cal[..., None]], -1), normal=cn_, orm=half(co_, CS // 2), alphaMode='MASK', alphaCutoff=.5, quality=92, normalQuality=88, extras={'metres': uv_metres(CP[0])}),
+    'leather_metal': dict(color=gc_, normal=gn_, orm=half(go_, GS // 2), quality=90, normalQuality=87, extras={'metres': uv_metres(parts['belt'])}),
     'glow_embers': dict(color=gl_, factor=[0, 0, 0, 1], emissive=gl_[..., :3], emissiveFactor=[1, 1, 1], emissiveStrength=1.25, roughness=1, alphaMode='BLEND', quality=88)}
 if FAST:
+    os.makedirs(SCRATCH + '/kael', exist_ok=True)
     out = SCRATCH + '/kael/fast.glb'
 else:
     out = next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT)
 dims = {'height': 1.8, 'hipsY': float(P['hips'][1]), 'thighY': float(P['thighL'][1]), 'shinY': float(P['shinL'][1]), 'ankleY': float(P['footL'][1]), 'shoulderY': float(P['upperArmL'][1])}
-info = write_glb(out, rig, mesh, MATS, extras={'dims': dims})
+CLOTH = {'name': 'coat', 'cols': GC, 'rows': GR, 'closed': False, 'slit': [_half, int(math.ceil(SKN[2] / (SKN[1] - 1) * (GR - 1)))], 'anchor': 'hips', 'bones': GRID, 'replaces': [b for c in rig.chains for b in c['bones'] if b.startswith('coat')],
+         'stiff': 1.0, 'bend': .35, 'damp': .7, 'drag': 1.1, 'wind': 1.0, 'inertia': .6, 'thickness': .014, 'capsules':
+         [[a + s, b + s, round(limb_radius(v_, a + s, b + s, *q), 4), round(limb_radius(v_, a + s, b + s, *q2), 4)] for s in 'LR' for a, b, v_, q, q2 in (('thigh', 'shin', tr_v, (.15, .4), (.8, 1.0)), ('shin', 'foot', np.concatenate([bo_v, bo_v * [-1, 1, 1]]), (.2, .45), (.6, .85)))]
+         + [['thighL', 'thighR', .118, .118], ['hips', 'chest', .135, .15]]}
+log('cloth capsules', CLOTH['capsules'])
+info = write_glb(out, rig, mesh, MATS, extras={'dims': dims, 'cloth': CLOTH})
 if 'geo' in sys.argv:
     its = [dict(v=up_hi, f=up_hf, color=(.35, .38, .43)), dict(v=sk_hi, f=sk_hf, color=(.35, .38, .43)), dict(v=tr_hi, f=tr_hf, color=(.5, .48, .42)),
            dict(v=body.v, f=body.f[body.faces()], color=(.7, .5, .4)), dict(v=bo_hi, f=bo_hf, color=(.25, .16, .1), rough=.45), dict(v=bo_hi * [-1, 1, 1], f=bo_hf[:, ::-1], color=(.25, .16, .1), rough=.45),

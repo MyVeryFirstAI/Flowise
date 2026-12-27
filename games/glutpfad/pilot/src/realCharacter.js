@@ -11,6 +11,8 @@ import { buildCharacter } from '../../src/entities/characters.js';
 import { CHANNELS } from '../../src/entities/anim.js';
 import { loadAsset, clone } from './glb.js';
 import { createRealMaterial, kindOf } from './realMaterials.js';
+import { loadMotion, createMotion } from './motion.js';
+import { feature } from './tier.js';
 
 /** Asset and tuning per model id. `arms` turns the upper arms outward (degrees) so that sleeves clear the coat. */
 export const BODIES = {
@@ -40,6 +42,7 @@ const _m = new THREE.Matrix4();
 const A = new THREE.Vector3(), B = new THREE.Vector3(), H = new THREE.Vector3(), K = new THREE.Vector3(), T = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 
+const NONE = [], ARM = new Set([7, 8, 11, 12]);
 const templates = new Map();              // id → Template
 const failed = new Set();
 
@@ -48,7 +51,9 @@ export async function prepareCharacter(id, file = BODIES[id]?.file) {
   if (templates.has(id)) return templates.get(id);
   if (!file) return null;
   try {
-    const tpl = new Template(id, await loadAsset(file));
+    const [asset] = await Promise.all([loadAsset(file), loadMotion()]);
+    const tpl = new Template(id, asset);
+    if (tpl.cloth.length) tpl.solver = await loadCloth();
     templates.set(id, tpl);
     failed.delete(id);
     return tpl;
@@ -60,6 +65,12 @@ export async function prepareCharacter(id, file = BODIES[id]?.file) {
 }
 
 export const hasBody = (id) => templates.has(id);
+
+let clothModule = null;
+/** The cloth solver is optional: without it the spring chains of stage 1 go on working. */
+function loadCloth() {
+  return clothModule ??= import('./cloth.js').catch((err) => { console.warn(`[pilot] no cloth solver: ${err?.message ?? err}`); return null; });
+}
 
 /** Everything about a body that all its instances share. */
 class Template {
@@ -77,6 +88,8 @@ class Template {
     });
     for (const n of JOINTS) if (!this.joints[n]) throw new Error(`joint "${n}" is missing`);
     this.chains = (asset.extras.chains ?? []).filter((c) => c.bones?.every((b) => this.joints[b]));
+    /** Cloth sheets (ULTRA.md): one spec or a list; only those whose joints are all there. */
+    this.cloth = [asset.extras.cloth ?? []].flat().filter((c) => c.bones?.length && c.bones.every((b) => this.joints[b]));
     /** Rest positions in model space (joint nodes have no rotation at rest). */
     this.rest = JOINTS.map((n) => new THREE.Vector3().setFromMatrixPosition(this.joints[n].matrixWorld));
     this.local = JOINTS.map((n, i) => (PARENT[i] < 0 ? this.rest[i].clone() : this.rest[i].clone().sub(this.rest[PARENT[i]])));
@@ -183,6 +196,16 @@ export class RealBody {
     }).filter((w) => w.to);
     this.copied = Object.keys(rig.bones).filter((n) => !(n in IX) && n !== 'root' && !n.startsWith('w_') && this.bones[n]).map((n) => [rig.bones[n], this.bones[n]]);
     this.chains = tpl.chains.filter((c) => !c.bones.some((b) => rig.bones[b])).map((c) => this.makeChain(c));
+    this.cloths = tpl.cloth.map((spec) => {
+      let solver = null;
+      try { solver = tpl.solver?.createCloth?.(this, spec) ?? null; } catch (err) { console.warn(`[pilot] cloth "${spec.name}": ${err.message}`); }
+      return solver && { solver, bones: new Set(spec.bones.map((b) => this.bones[b])), replaces: new Set(spec.replaces ?? []) };
+    }).filter(Boolean);
+    /** Chains that stay when a sheet does the same cloth: none of its joints, and not named in `replaces`. */
+    const taken = (o) => this.cloths.some((c) => c.bones.has(o) || c.replaces.has(o.name));
+    this.loose = this.chains.filter((c) => !c.objs.some(taken));
+    this.copiedLoose = this.copied.filter(([, to]) => !taken(to));
+    this.motion = createMotion(this);
     this.sockets = Object.entries(rig.sockets).map(([name, node]) => {
       const mine = this.bones[`sock_${name}`] ?? (name.startsWith('tip_') ? this.bones.sock_weaponTip : null);
       const bone = this.bones[node.parent.name];
@@ -215,6 +238,8 @@ export class RealBody {
       this.group.visible = true;
       for (const s of this.sockets) { s.parent.add(s.node); s.node.position.copy(s.pos); }
       for (const c of this.chains) c.init = false;
+      for (const c of this.cloths) c.solver.reset?.();
+      this.motion?.reset();
       this.ik = 1; this.pending = 0.001;
       this.update();
     } else {
@@ -234,11 +259,17 @@ export class RealBody {
     this.group.scale.copy(this.rig.group.scale);
     const cam = G.camera, at = this.character.group.position;
     const dist = cam ? Math.hypot(cam.position.x - at.x, cam.position.y - at.y, cam.position.z - at.z) : 0, near = dist < FAR;
-    for (let i = 0; i < q.length; i++) q[i].copy(driver[i].quaternion);
-
-    this.hip.copy(driver[0].position).sub(this.dRest).multiplyScalar(this.hipScale).add(tpl.rest[0]);
-    if (near) this.liven(dt);
-    this.ground(dt, near);
+    const motion = feature('motion') ? this.motion : null, cloth = feature('cloth') && near ? this.cloths : NONE;
+    if (motion !== this.moved) { this.moved = motion; motion?.reset(); }
+    if (motion) {
+      motion.update(dt, near);
+      this.stand(dt, near, motion);
+    } else {
+      for (let i = 0; i < q.length; i++) q[i].copy(driver[i].quaternion);
+      this.hip.copy(driver[0].position).sub(this.dRest).multiplyScalar(this.hipScale).add(tpl.rest[0]);
+      if (near) this.liven(dt);
+      this.ground(dt, near);
+    }
     for (let i = 0; i < q.length; i++) joints[i].quaternion.copy(q[i]);
     joints[0].position.copy(this.hip);
 
@@ -253,11 +284,18 @@ export class RealBody {
       w.to.quaternion.copy(w.from.quaternion);
       w.to.scale.copy(w.from.scale);
     }
-    for (const [from, to] of this.copied) to.quaternion.copy(from.quaternion);
+    for (const [from, to] of cloth.length ? this.copiedLoose : this.copied) to.quaternion.copy(from.quaternion);
+    if (motion && near) motion.late(dt);
     if (near) {
       this.twist();
-      if (dt > 0) { this.swing(dt); this.face(dt); }
+      if (dt > 0) { this.swing(dt, cloth.length ? this.loose : this.chains); this.face(dt); }
     }
+    if (dt > 0 && cloth.length) {
+      if (!this.clothed) for (const c of cloth) c.solver.reset?.();
+      for (const c of cloth) c.solver.update(dt);
+    }
+    if (this.clothed && !cloth.length) for (const c of this.cloths) c.solver.release?.();
+    this.clothed = cloth.length > 0;
     // The low tier draws shadows every second frame: a running body would swim in its own old shadow.
     const shade = G.renderer?.quality !== 'low';
     if (shade !== this.shaded) { this.shaded = shade; for (const m of this.meshes) m.receiveShadow = shade; }
@@ -298,9 +336,118 @@ export class RealBody {
     mp[i].copy(this.tpl.local[i]).applyQuaternion(mq[p]).add(mp[p]);
   }
 
+  /** The driver's ankle in its model space → A, its rotation → _q. */
+  driverAnkle(s) {
+    const { driver, dLocal } = this, [a, b, c] = LEGS[s];
+    A.copy(dLocal[a]).applyQuaternion(driver[0].quaternion).add(driver[0].position);
+    _q.multiplyQuaternions(driver[0].quaternion, driver[a].quaternion);
+    A.add(_v.copy(dLocal[b]).applyQuaternion(_q));
+    _q.multiply(driver[b].quaternion);
+    A.add(_v.copy(dLocal[c]).applyQuaternion(_q));
+    _q.multiply(driver[c].quaternion);
+  }
+  /** The driver's ankle put to this body's size: x, height over a standing ankle, z. */
+  driverFoot(s, out) {
+    const [a, b, c] = LEGS[s];
+    this.driverAnkle(s);
+    return out.set(A.x + this.tpl.rest[c].x - (this.dLocal[a].x + this.dLocal[b].x + this.dLocal[c].x), (A.y - this.dAnkle) * Math.max(1, this.hipScale), A.z);
+  }
+
+  /** Put the pose of motion.js on the real ground: feet on the slope, the pelvis follows them down, nothing sinks. */
+  stand(dt, near, motion) {
+    const { q, mq, mp, tpl } = this, level = G.level, group = this.character.group, scale = this.group.scale.y || 1;
+    const yaw = group.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw), floor = level && near ? level.heightAt(group.position.x, group.position.z) : 0;
+    this.ik = motion.ik;
+    let lowest = 0, reach = 0;
+    for (let s = 0; s < 2; s++) {
+      const foot = this.feet[s], from = motion.feet[s];
+      foot.q = (foot.q ?? new THREE.Quaternion()).copy(from.q); foot.up = from.p.y;
+      foot.t = (foot.t ?? new THREE.Vector3()).set(from.p.x, from.p.y + this.rAnkle, from.p.z);
+      let g = 0;
+      if (level && near && this.ik > 0.05) {
+        const wx = group.position.x + (foot.t.x * cos + foot.t.z * sin) * scale, wz = group.position.z + (foot.t.z * cos - foot.t.x * sin) * scale;
+        g = clamp((level.heightAt(wx, wz) - floor) / scale, -0.4, 0.4);
+        level.normalAt(wx, wz, _n);
+        _v.set(_n.x * cos - _n.z * sin, _n.y, _n.x * sin + _n.z * cos);
+        _q2.setFromUnitVectors(UP, _v).slerp(_qi.identity(), smooth(0.02, 0.12, foot.up));
+        foot.tilt.slerp(_q2, 1 - Math.exp(-18 * dt));
+      }
+      // a standing foot is exactly on the ground, one in the air may take its time
+      foot.g = from.con > 0.5 ? damp(foot.g, g, 45, dt) : Math.max(damp(foot.g, g, 16, dt), g - 0.01);
+      lowest = Math.min(lowest, foot.g);
+    }
+    this.drop = damp(this.drop, lowest * this.ik, 11, dt);
+    this.hip.y += this.drop;
+    for (let s = 0; s < 2; s++) {
+      const foot = this.feet[s], [a, b, c] = LEGS[s], most = (tpl.local[b].length() + tpl.local[c].length()) * 0.997;
+      if (motion.feet[s].con < 0.5) continue;
+      _v.copy(tpl.local[a]).applyQuaternion(q[0]).add(this.hip);
+      const flat = Math.hypot(foot.t.x - _v.x, foot.t.z - _v.z), high = Math.sqrt(Math.max(0, most * most - flat * flat));
+      reach = Math.max(reach, _v.y - (foot.t.y + foot.g + high));
+    }
+    this.short = damp(this.short ?? 0, clamp(reach, 0, 0.14 * tpl.rest[0].y) * this.ik, 16, dt);
+    this.hip.y -= this.short;
+    this.forward(0);
+    if (this.ik > 0.01) for (let s = 0; s < 2; s++) this.leg(LEGS[s], this.feet[s]);
+    if (motion.lying || this.ik < 0.99 || this.hip.y < tpl.rest[0].y * 0.72) this.keepAbove(dt, motion.lying, motion);
+    else { this.lift = damp(this.lift, 0, 12, dt); this.hip.y += this.lift; }
+    if (near) this.slope(dt);
+    if (near) motion.spare((x, z) => (level ? clamp((level.heightAt(group.position.x + (x * cos + z * sin) * scale, group.position.z + (z * cos - x * sin) * scale) - floor) / scale, -0.5, 0.5) : 0));
+  }
+
+  /** Lying, rolling, kneeling: nothing sinks into the ground, and who rolls or lies does not hover above it. */
+  keepAbove(dt, flat, motion) {
+    const { mq, mp, tpl } = this, free = 1 - this.ik;
+    let low = flat ? 9 : 0;
+    const lowest = (i) => { let y = 9; for (const p of tpl.points[i]) y = Math.min(y, _v.copy(p).applyQuaternion(mq[i]).y + mp[i].y - this.drop); return y; };
+    // arms give way: they neither carry the body nor go into the ground
+    for (let i = 0; i < JOINTS.length; i++) { this.forward(i); if (!ARM.has(i) || free < 0.5) low = Math.min(low, lowest(i)); }
+    const push = clamp(-low, -0.6, 0.6) * (flat ? 1 : 1 - smooth(0.7, 1, this.ik));
+    this.lift = push > this.lift ? damp(this.lift, push, 60, dt) : damp(this.lift, push, flat ? 26 : 12, dt);
+    this.hip.y += this.lift;
+    if (this.anim.current === 'death') this.rest(motion, smooth(0.45, 0.85, this.anim.time01 ?? 1), lowest);
+    if (free < 0.5) return;
+    for (const arm of [6, 10]) {
+      for (const i of [2, arm - 1, arm, arm + 1, arm + 2]) this.forward(i);
+      const deep = Math.min(lowest(arm + 2), lowest(arm + 1));
+      if (deep < 0) motion.reachFor(arm, _v2.copy(mp[arm + 2]).setY(mp[arm + 2].y - deep), 1);
+    }
+  }
+  /** The dead let go: legs that still stand up in the air sink to the ground. */
+  rest(motion, k, lowest) {
+    if (k < 0.01) return;
+    const { q, mq, mp, tpl } = this;
+    LEGS.forEach(([a, b, c], s) => {
+      this.forward(0); this.forward(a); this.forward(b); this.forward(c);
+      const floor = this.drop + this.rAnkle, w = k * smooth(0.06, 0.24, mp[c].y - floor);
+      if (w < 0.01) return;
+      const long = (tpl.local[b].length() + tpl.local[c].length()) * (s ? 0.93 : 0.97), local = q[c].clone(), down = clamp(mp[a].y - floor, -long * 0.8, long * 0.8);
+      const x = mp[c].x - mp[a].x, z = mp[c].z - mp[a].z, r = Math.sqrt(long * long - down * down) / Math.max(1e-4, Math.hypot(x, z));
+      motion.reachFor(a, _v2.set(mp[a].x + x * r, floor, mp[a].z + z * r), w);
+      q[c].copy(local);
+      this.forward(a); this.forward(b); this.forward(c);
+      const deep = Math.min(lowest(b), lowest(c));
+      if (deep < 0) { motion.reachFor(a, _v2.copy(mp[c]).setY(mp[c].y - deep), 1); q[c].copy(local); }
+    });
+  }
+
+  /** Who lies on a slope lies along it. */
+  slope(dt) {
+    const level = G.level, group = this.character.group, free = 1 - this.ik, tilt = this.tilt ??= new THREE.Quaternion();
+    if (level && free > 0.01) {
+      const yaw = group.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
+      level.normalAt(group.position.x, group.position.z, _n);
+      _q2.setFromUnitVectors(UP, _v.set(_n.x * cos - _n.z * sin, _n.y, _n.x * sin + _n.z * cos));
+    } else _q2.identity();
+    tilt.slerp(_q2, 1 - Math.exp(-14 * dt));
+    if (free < 0.01) return;
+    _q2.identity().slerp(tilt, free);
+    this.q[0].premultiply(_q2); this.hip.applyQuaternion(_q2);
+  }
+
   /** Feet go where the driver's feet are (same stride, so nothing slides), on the real ground; the pelvis follows them down. */
   ground(dt, near) {
-    const { q, mq, mp, tpl, driver, anim, dLocal } = this;
+    const { q, mq, mp, tpl, anim } = this;
     const want = anim.humanoid ? clamp(anim.ch[CHANNELS.IK], 0, 1) : 0;
     this.ik = damp(this.ik, want, 14, dt);
     const level = G.level, group = this.character.group, scale = this.group.scale.y || 1;
@@ -312,13 +459,7 @@ export class RealBody {
     if (dt > 0) this.was.copy(group.position);
     for (let s = 0; s < 2; s++) {
       const [a, b, c] = LEGS[s], foot = this.feet[s];
-      // the driver's ankle in model space
-      A.copy(dLocal[a]).applyQuaternion(driver[0].quaternion).add(driver[0].position);
-      _q.multiplyQuaternions(driver[0].quaternion, driver[a].quaternion);
-      A.add(_v.copy(dLocal[b]).applyQuaternion(_q));
-      _q.multiply(driver[b].quaternion);
-      A.add(_v.copy(dLocal[c]).applyQuaternion(_q));
-      _q.multiply(driver[c].quaternion);
+      this.driverAnkle(s);
       foot.q = (foot.q ?? new THREE.Quaternion()).copy(_q);
       const up = (A.y - this.dAnkle) * Math.max(1, this.hipScale), side = tpl.rest[c].x - (this.dLocal[a].x + this.dLocal[b].x + this.dLocal[c].x);
       if (walks && up < 0.03 && foot.up < 0.03) { back += Math.hypot(A.x - foot.x, A.z - foot.z) / dt; standing++; }
@@ -383,20 +524,17 @@ export class RealBody {
     _q2.copy(mq[c]).slerp(_q, w);                                  // final model rotation of the foot
     H.copy(mp[a]); K.copy(mp[b]); A.copy(mp[c]);
     const most = (l1 + l2) * 0.9985, d = clamp(_v.copy(T).sub(H).length(), Math.abs(l1 - l2) + 0.02, most);
-    // bend the knee until the distance fits
-    const now = Math.acos(clamp((l1 * l1 + l2 * l2 - H.distanceToSquared(A)) / (2 * l1 * l2), -1, 1));
-    const bend = Math.acos(clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
-    _axis.copy(X).applyQuaternion(mq[a]);
-    _v2.copy(A).sub(K); _v3.copy(H).sub(K);
-    _n.crossVectors(_v2, _v3);
-    if (_n.length() > l1 * l2 * 0.25) { _n.normalize(); if (_n.dot(_axis) < 0) _n.negate(); _axis.lerp(_n, 0.7).normalize(); }
-    _qi.setFromAxisAngle(_axis, now - bend);
-    mq[b].premultiply(_qi);
-    A.sub(K).applyQuaternion(_qi).add(K);
-    // swing the whole leg so that the ankle meets the target
-    _v.copy(A).sub(H).normalize(); _v2.copy(T).sub(H).normalize();
-    _qi.setFromUnitVectors(_v, _v2);
-    mq[a].premultiply(_qi); mq[b].premultiply(_qi);
+    // the knee stays on its side of the line from hip to ankle (nearly straight: in front of the thigh)
+    const to = _v.copy(T).sub(H).normalize(), line = _v2.copy(A).sub(H), knee = _v3.copy(K).sub(H);
+    knee.addScaledVector(line, -knee.dot(line) / Math.max(1e-6, line.lengthSq()));
+    _n.set(0, 0, 1).applyQuaternion(mq[a]);
+    knee.addScaledVector(_n, Math.max(0, 0.16 * l1 - knee.dot(_n)));
+    knee.addScaledVector(to, -knee.dot(to)).normalize();
+    const cos = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+    const thigh = _n.copy(to).multiplyScalar(cos * l1).addScaledVector(knee, Math.sqrt(1 - cos * cos) * l1), shin = _axis.copy(to).multiplyScalar(d).sub(thigh).normalize();
+    A.sub(K).normalize(); K.sub(H).normalize();
+    mq[a].premultiply(_qi.setFromUnitVectors(K, thigh.normalize()));
+    mq[b].premultiply(_qi.setFromUnitVectors(A, shin));
     mq[c].copy(_q2);
     q[a].copy(_qi.copy(mq[0]).invert()).multiply(mq[a]);
     q[b].copy(_qi.copy(mq[a]).invert()).multiply(mq[b]);
@@ -414,9 +552,9 @@ export class RealBody {
   }
 
   /** Spring chains the driver knows nothing about (coat tails, cape, hair). */
-  swing(dt) {
+  swing(dt, chains) {
     const steps = Math.min(5, Math.ceil(dt / 0.02)), h = dt / steps, t = this.time;
-    for (const c of this.chains) {
+    for (const c of chains) {
       const d = c.def, root = c.objs[0], parent = root.parent, e = root.matrixWorld.elements;
       _m.extractRotation(parent.matrixWorld);
       _q.setFromRotationMatrix(_m); _qi.copy(_q).invert();
@@ -497,7 +635,8 @@ export class RealBody {
       } else if ((this.blinkT -= dt) <= 0) this.blinkP = 0;
       if (out && anim.time01 > 0.5) shut = 1;
       const strike = /^(attack|heavy|special|taunt)/.test(name), hurt = /^(hit|stagger|death|blockhit)/.test(name);
-      this.set('blink', shut, 1, dt);
+      this.shut = shut;
+      this.set('blink', Math.max(shut, -0.55 * smooth(0.04, 0.3, gaze.y)), 1, dt);           // who looks up opens the lids
       this.set('mouthOpen', strike ? 0.45 : hurt ? 0.6 : 0, 12, dt);
       this.set('browDown', strike || name === 'block' ? 0.8 : hurt ? 0.5 : 0, 9, dt);
       this.set('browUp', name === 'down' ? 0.7 : 0, 6, dt);
@@ -511,13 +650,14 @@ export class RealBody {
       gaze.t = 0.5 + Math.random() * Math.random() * 3;
     }
     let x = gaze.tx, y = gaze.ty;
-    if (this.lookAt && bones.head) {
+    const at = this.lookAt ?? (feature('motion') ? this.motion?.eyes : null);
+    if (at && bones.head) {
       _m.copy(bones.head.matrixWorld).invert();
-      _v.copy(this.lookAt).applyMatrix4(_m).sub(bones.eyeL?.position ?? _v2.set(0, 0, 0));
+      _v.copy(at).applyMatrix4(_m).sub(bones.eyeL?.position ?? _v2.set(0, 0, 0));
       x += clamp(Math.atan2(_v.x, _v.z), -0.5, 0.5); y += clamp(Math.atan2(_v.y, Math.hypot(_v.x, _v.z)), -0.3, this.tpl.id === 'halfling' ? 0.2 : 0.3);
     }
     gaze.x = damp(gaze.x, x, 34, dt); gaze.y = damp(gaze.y, y, 34, dt);
-    for (const e of [bones.eyeL, bones.eyeR]) e?.rotation.set(-gaze.y, gaze.x, 0, 'YXZ');
+    for (const e of [bones.eyeL, bones.eyeR]) if (e) { e.rotation.set(-gaze.y, gaze.x, 0, 'YXZ'); e.position.z = (e.userData.z ??= e.position.z) - 0.0022 * (this.shut ?? 0) * this.tpl.rest[4].y / 1.6; }     // the closing lid must not be pierced
   }
 
   set(morph, value, rate, dt) {
@@ -532,6 +672,7 @@ export class RealBody {
   dispose() {
     if (this.active) this.setActive(false);
     bodies.delete(this);
+    for (const c of this.cloths) c.solver.dispose?.();
     for (const m of this.materials) m.dispose();
     for (const s of this.skeletons) s.dispose();
   }

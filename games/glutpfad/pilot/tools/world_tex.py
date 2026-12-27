@@ -88,10 +88,11 @@ def solid():
          's2': (W3 + 'rough_wood/1k/', .075, .6, (1.06, .98, .9), 1.05, .4),               # old beams
          's3': (W3 + 'weathered_brown_planks/1k/', .085, .75, (1.03, .98, .92), 1.05, .4),
          's4': (ORG + 'riet_01/1k/', .105, .9, (1.08, 1.0, .84), 1.15, .35),               # weathered thatch
-         's8': (NATURE2 + 'island_tree_02/1k/textures/', .07, .7, (1.02, 1, .95), 1.1, .4)}
+         's8': (NATURE2 + 'island_tree_02/1k/textures/', .07, .7, (1.02, 1, .95), 1.1, .4),
+         's9': (NATURE2 + 'fir_tree_01/1k/textures/', .060, .6, (1.02, 1, .95), 1.1, .4)}
     for name, (src, mean, sat, tint, con, fl) in T.items():
-        if name == 's8':
-            b = CC0 + src + 'island_tree_02_branches_'
+        if name in ('s8', 's9'):
+            b = CC0 + src + dict(s8='island_tree_02_branches_', s9='fir_tree_01_bark_')[name]
             f = lambda k: np.asarray(Image.open(b + k + '_1k.jpg').convert('RGB')).astype('f4') / 255
             di, arm, n = f('diff'), f('arm'), f('nor_gl')
         else:
@@ -137,6 +138,15 @@ def solid():
 def tile(name, aof=.6, mean=.07, sat=.8, tint=(1, 1, 1), px=512, alpha=1.0, con=1.0):
     d = np.load(WORK + name + '.npz')
     a, ao = d['rgba'].copy(), d['ao']
+    if name.startswith(('spray_broad', 'spray_oak', 'spray_elder')):      # they were cut out as a ball: a ragged outline, otherwise crowns look like stacked discs
+        n = a.shape[0]
+        g = np.asarray(Image.fromarray(np.random.default_rng(len(name) * 7 + ord(name[-1])).random((15, 15)).astype('f4')).resize((n, n), Image.BICUBIC))
+        x = np.linspace(-1, 1, n)
+        r = np.hypot(*np.meshgrid(x, x))
+        a[..., 3] *= g > np.clip((r - .42) / .56, 0, 1) * .95
+    if name.startswith('litter'):                               # the scan's leaves have a black rim outside their outline
+        rim = np.clip((a[..., :3].max(2) - .10) / .08, 0, 1)
+        a[..., 3] *= rim
     if ao.shape[0] != a.shape[0]:
         ao = np.asarray(Image.fromarray(ao).resize((a.shape[1], a.shape[0]), Image.BICUBIC))
     a = dilate(np.concatenate([lin(np.clip(a[..., :3], 0, 1)) * np.clip(ao, .02, 1)[..., None] ** aof, a[..., 3:]], 2))
@@ -158,92 +168,90 @@ def tile(name, aof=.6, mean=.07, sat=.8, tint=(1, 1, 1), px=512, alpha=1.0, con=
 PLANTS = {}
 
 
+def blades():
+    """Eight stalks and blades, full height, each a strip of 64 pixels: fresh, pale and withered. No cut-out needed."""
+    rng = np.random.default_rng(12)
+    o = np.zeros((512, 512, 4), 'f4')
+    tip = np.linspace(1, 0, 512)[:, None]                           # 1 at the top of the picture
+    x = np.abs(np.linspace(-1, 1, 64))[None]
+    pal = [((.050, .078, .018), (.120, .135, .040)), ((.042, .070, .018), (.095, .130, .034)), ((.060, .082, .022), (.190, .165, .070)), ((.055, .070, .020), (.225, .180, .085)),
+           ((.038, .062, .016), (.080, .110, .030)), ((.110, .094, .042), (.265, .205, .105)), ((.140, .110, .055), (.290, .225, .120)), ((.048, .076, .020), (.150, .150, .052))]
+    for k, (lo, hi) in enumerate(pal):
+        g = np.clip(tip * 1.1 + rng.uniform(-.08, .08), 0, 1) ** 1.3
+        c = np.array(lo) * (1 - g[..., None]) + np.array(hi) * g[..., None]
+        vein = 1 - .20 * np.exp(-(x / .10) ** 2) + .10 * np.cos(x * 38) * (1 - x)
+        fleck = np.asarray(Image.fromarray(rng.random((40, 5)).astype('f4')).resize((64, 512), Image.BICUBIC))
+        c = c * (vein * (.80 + .42 * fleck) * (1 - .25 * x ** 3))[..., None]
+        o[:, k * 64:(k + 1) * 64, :3] = srgb(np.clip(c, 0, 1))
+        o[:, k * 64:(k + 1) * 64, 3] = 1
+    return o
+
+
+def barks():
+    """Left the bark of the broad trees, right that of the firs: for trunks in the middle distance, which share the mesh of their leaves."""
+    o = np.ones((512, 512, 4), 'f4')
+    for k, f in enumerate(('s8', 's9')):
+        im = Image.open(OUT + f + '_d.webp').convert('RGB').resize((512, 512), Image.LANCZOS)
+        o[:, k * 256:(k + 1) * 256, :3] = (np.asarray(im).astype('f4') / 255)[:, 128:384]
+    return o
+
+
+AW, AH, TILE = 4096, 2048, 512
+
+
 def plants():
-    A = np.zeros((2048, 2048, 4), 'f4')
+    """The atlas: eight tiles across, four down."""
+    A = np.zeros((AH, AW, 4), 'f4')
     man = {}
 
     def put(key, t, x, y):
         h, w = t.shape[:2]
         A[y:y + h, x:x + w] = t
-        man[key] = [x / 2048, y / 2048, w / 2048, h / 2048]
-    fir = dict(mean=.030, sat=.75, tint=(.98, 1, .92), aof=.8, alpha=1.15)
-    for k in range(3):
-        put(f'fir{k}', tile(f'spray_fir_a_{k}', **fir), 512 * k, 0)
-        put(f'broad{k}', tile(f'spray_broad_{k}', mean=.052, sat=.62, tint=(1.08, 1, .78), aof=.8, alpha=1.1), *((1536, 0), (0, 512), (512, 512))[k])
-    for k in range(2):
-        put(f'oak{k}', tile(f'spray_oak_{k}', mean=.055, sat=.62, tint=(1.05, 1, .9), aof=.8, alpha=1.1), 1024 + 512 * k, 512)
-    put('shrubA', tile('shrub4', mean=.055, sat=.7, aof=.85, tint=(1, 1, .85)), 0, 1024)
-    put('shrubB', tile('shrub2', mean=.06, sat=.8, aof=.7), 512, 1024)
-    put('fern', tile('fern', mean=.05, sat=.8, aof=.8, tint=(1.05, 1, .9)), 1024, 1024)
+        man[key] = [x / AW, y / AH, w / AW, h / AH]
+    fir = dict(mean=.030, sat=.62, tint=(.94, 1, .90), aof=.85, alpha=1.15)
+    row = [[(f'fir{k}', tile(n, **fir)) for k, n in enumerate(('spray_fir_a_0', 'spray_fir_a_1', 'spray_fir_a_2', 'spray_fir_b_0'))]
+           + [(f'broad{k}', tile(f'spray_broad_{k}', mean=.052, sat=.62, tint=(1.06, 1, .78), aof=.8, alpha=1.1)) for k in range(3)] + [('oak0', tile('spray_oak_0', mean=.050, sat=.60, tint=(1.05, 1, .88), aof=.8, alpha=1.1))],
+           [('oak1', tile('spray_oak_1', mean=.050, sat=.60, tint=(1.05, 1, .88), aof=.8, alpha=1.1))] + [(f'elder{k}', tile(f'spray_elder_{k}', mean=.055, sat=.58, tint=(1.10, 1, .80), aof=.8, alpha=1.1)) for k in range(2)]
+           + [('shrubA', tile('shrub4', mean=.055, sat=.7, aof=.85, tint=(1, 1, .85))), ('shrubB', tile('shrub2', mean=.06, sat=.8, aof=.7)), ('fern', tile('fern', mean=.05, sat=.8, aof=.8, tint=(1.05, 1, .9))),
+              ('ivy', tile('ivy', mean=.036, sat=.72, aof=.9, tint=(.95, 1, .85)))],
+           [('grass0', tile('grass0', mean=.072, sat=.78, aof=.55, tint=(1.0, 1, .82), alpha=1.5)), ('grass1', tile('grass1', mean=.082, sat=.62, aof=.5, tint=(1.08, 1, .80), alpha=1.6)),
+            ('grass2', tile('grass2', mean=.112, sat=.58, aof=.5, tint=(1.12, 1, .78), alpha=1.6)), ('grass3', tile('grass3', mean=.066, sat=.74, aof=.6, tint=(1.0, 1, .82), alpha=1.5)),
+            ('clover', tile('clover', mean=.062, sat=.72, aof=.7, tint=(.98, 1, .84), alpha=1.3)), ('flower', tile('flower', mean=.090, sat=.62, aof=.5, alpha=1.5)),
+            ('nettle', tile('nettle', mean=.050, sat=.66, aof=.7, tint=(.96, 1, .86), alpha=1.3)), ('meadow', tile('meadow', mean=.080, sat=.66, aof=.5, tint=(1.05, 1, .80), alpha=1.7))],
+           [('litter0', tile('litter0', mean=.070, sat=.7, aof=.8, tint=(1.28, .98, .66), alpha=1.2)), ('litter1', tile('litter1', mean=.065, sat=.6, aof=.8, tint=(1.05, 1, .92), alpha=1.4)), ('blades', blades()), ('barks', barks())]]
+    for y, r in enumerate(row):
+        for x, (k, t) in enumerate(r):
+            put(k, t, x * TILE, y * TILE)
     for k, n in enumerate(('weed0', 'weed1', 'dand0', 'dand1')):
-        put(n, tile('ros_' + n, mean=.062, sat=.75, aof=.7, px=256), 1536 + 256 * (k % 2), 1024 + 256 * (k // 2))
-    for k in range(4):
-        put(f'grass{k}', tile(f'grass_{k}', mean=.085, sat=.62, aof=.45, tint=(1.10, 1, .80), alpha=1.6), 512 * k, 1536)
-    u8(A).save(OUT + 'plants.webp', quality=80, method=6, exact=True, alpha_quality=80)
+        put(n, tile('ros_' + n, mean=.062, sat=.75, aof=.7, px=256), 7 * TILE + 256 * (k % 2), TILE + 256 * (k // 2))
+    man['blades'][1] += 4 / AH
+    man['blades'][3] -= 8 / AH
+    u8(A).save(OUT + 'plants.webp', quality=76, method=6, exact=False, alpha_quality=70)
     json.dump(man, open(WORK + 'plants.json', 'w'))
-
-
-def close_crown(t, seed):
-    """Turn the open crown of a young fir into the closed cone of a grown spruce: tiers of drooping boughs are filled with
-    dark needles, what sticks out of the cone near the top goes. Only this shape survives the small mip levels."""
-    h, w = t.shape[:2]
-    own = np.clip(t[..., 3], 0, 1)
-    rng = np.random.default_rng(seed)
-    rows = np.where(own.max(1) > .5)[0]
-    top, foot = rows[0], int(.93 * h)
-    ys, xs = np.mgrid[0:h, 0:w]
-    m = own > .5
-    c = np.array([np.median(np.where(r)[0]) if r.any() else w / 2 for r in m])
-    k = np.polyfit(np.arange(top, foot), c[top:foot], 1)                       # the stem is nearly straight
-    mid = np.polyval(k, np.arange(h))
-    dx = xs - mid[:, None]
-    reach = np.quantile(np.abs(dx)[m], .985)
-    cone = np.clip((np.arange(h) - top) / (foot - top), 0, 1) ** .86 * reach * 1.04 + 1.5
-    edge = []
-    for s in range(2):                                                         # boughs: out and down, then back to the stem
-        y, saw = float(top), np.zeros(h)
-        while y < h:
-            n = (13 + 26 * (y - top) / h) * rng.uniform(.75, 1.3)
-            i = np.arange(max(0, int(y)), min(h, int(y + n)))
-            saw[i] = (.70 + .34 * np.clip((i - y) / n, 0, 1) ** .8) * rng.uniform(.88, 1.1)
-            y += n
-        edge.append(saw * cone)
-    e = np.where(dx < 0, edge[0][:, None], edge[1][:, None])
-    fine = np.asarray(u8(rng.random((h // 5 + 1, w // 5 + 1))).resize((w, h), Image.BICUBIC)) / 255.
-    fill = np.clip((e * (.80 + .22 * fine) - np.abs(dx)) / 2.5 + .5, 0, 1) * (ys < foot - 6 * fine)
-    keep = np.clip((e * 1.16 + 5 - np.abs(dx)) / 3 + .5, 0, 1)
-    keep = np.where(ys > top + .45 * (foot - top), 1, keep)
-    base = dilate(t, 48)[..., :3]
-    shade = .50 + .30 * np.roll(own, 5, 0) + .25 * fine
-    out = t.copy()
-    a = own * keep
-    out[..., :3] = t[..., :3] * a[..., None] + base * shade[..., None] * (1 - a[..., None])
-    out[..., 3] = np.maximum(t[..., 3] * keep, fill)
-    return out
+    print('plants', os.path.getsize(OUT + 'plants.webp') // 1024, 'kB')
 
 
 def forest():
     """Pictures of whole trees: colour + coverage, and their relief (view space normal xy, brightness of the depths)."""
     A, N = np.zeros((1024, 2048, 4), 'f4'), np.full((1024, 2048, 3), .5, 'f4')
     man = {}
-    look = dict(fir_a=dict(mean=.027, sat=.7, tint=(.98, 1, .92)), fir_b=dict(mean=.027, sat=.7, tint=(.98, 1, .92)),
-                broad=dict(mean=.045, sat=.58, tint=(1.08, 1, .8)), oak=dict(mean=.047, sat=.6, tint=(1.05, 1, .9)))
+    fir = dict(mean=.027, sat=.6, tint=(.95, 1, .90))
+    look = dict(fir_a=fir, fir_b=fir, fir_c=fir, broad=dict(mean=.043, sat=.58, tint=(1.06, 1, .8)), oak=dict(mean=.041, sat=.58, tint=(1.05, 1, .88)), elder=dict(mean=.045, sat=.56, tint=(1.10, 1, .80)))
     x, y = 0, 0
-    for name, views in (('fir_a', 3), ('fir_b', 3), ('broad', 3), ('oak', 2)):
-        if name == 'broad':
-            x, y = 0, 512
+    for name, views in (('fir_a', 3), ('fir_b', 3), ('fir_c', 2), ('broad', 2), ('oak', 2), ('elder', 2)):
         for v in range(views):
             d = np.load(WORK + f'imp_{name}_{v}.npz')
-            t = tile(f'imp_{name}_{v}', px=d['rgba'].shape[0], aof=.75, alpha=1.7 if 'fir' in name else 1.35, **look[name])
+            t = tile(f'imp_{name}_{v}', px=d['rgba'].shape[0], aof=.75, alpha=1.6 if 'fir' in name else 1.35, **look[name])
             h, w = t.shape[:2]
-            if 'fir' in name:
-                t = close_crown(t, 10 * v + len(name) + ord(name[-1]))
+            if x + w > 2048:
+                x, y = 0, y + 512
             A[y:y + h, x:x + w] = t
             n = dilate(np.concatenate([d['nor'] * .5 + .5, d['rgba'][..., 3:]], 2), 24)[..., :3]
             N[y:y + h, x:x + w] = n
             man.setdefault(name, []).append(dict(size=d['size'].tolist(), off=float(d['off']), rect=[x / 2048, y / 1024, w / 2048, h / 1024]))
             x += w
-    u8(A).save(OUT + 'forest.webp', quality=78, method=6, exact=True, alpha_quality=75)
+        print(name, 'ends at', x, y)
+    u8(A).save(OUT + 'forest.webp', quality=78, method=6, exact=False, alpha_quality=75)
     u8(N).resize((1024, 512), Image.LANCZOS).save(OUT + 'forest_n.jpg', quality=78, subsampling=0, optimize=True)
     json.dump(man, open(WORK + 'forest.json', 'w'))
 

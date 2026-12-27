@@ -56,7 +56,7 @@ def read_gltf(rel):
                     tex[k] = os.path.join(base, g['images'][g['textures'][t['index']]['source']]['uri'])
             a = p['attributes']
             out.append(dict(node=nd['name'], mat=m['name'], T=T, pos=(acc(a['POSITION']) * S) @ R.T, nor=acc(a['NORMAL']) @ R.T,
-                            uv=acc(a['TEXCOORD_0']).astype('f4'), tri=acc(p['indices']).reshape(-1, 3).astype('i8'), tex=tex))
+                            uv=(acc(a['TEXCOORD_0']) if 'TEXCOORD_0' in a else np.zeros((g['accessors'][a['POSITION']]['count'], 2))).astype('f4'), tri=acc(p['indices']).reshape(-1, 3).astype('i8'), tex=tex))
     return out
 
 

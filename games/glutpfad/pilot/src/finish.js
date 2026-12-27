@@ -1,7 +1,12 @@
-// The last touch of the realistic look: contact shadows under each foot, a fire that burns in thin tongues, and the camera's
-// own settings (sharpness, grain, bloom). setActive(false) hands everything back to the game untouched.
+// The last touch of the realistic look: the effects of effects.js and the camera's own settings (sharpness, grain, bloom).
+// Until their pictures have arrived (or if one is missing) simpler ones stand in: a dark patch under each foot, the game's fire
+// torn into tongues, its sparks made calm. setActive(false) hands everything back to the game untouched.
+//   createFinish({ post })   post: what installPost returned; with its distances clouds end softly at things (optional)
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
+import { createEffects, loadPictures } from './effects.js';
+
+if (new URLSearchParams(location.search).get('look') !== 'old') loadPictures().catch(() => {});      // together with the rest of the look
 
 const MAX = 48, RANGE = 34, LIFT = 0.02, NONE = 0;
 /** Settings of the post chain; the game's own are kept and restored. */
@@ -115,23 +120,19 @@ function calmEffect(old) {
   return m;
 }
 
-export function createFinish() {
-  const feet = createFootShadows(), kept = [], calm = new Map(), swapped = [];
-  let active = false, sprites = null, fire = null, oldFire = null, params = null;
-  const off = (o) => { if (o && o.layers.mask !== NONE) { kept.push([o, o.layers.mask]); o.layers.mask = NONE; } };
+/** The effects of the first stage, drawn by the game's own systems with other shaders. */
+function createSimple(feet) {
+  const calm = new Map(), swapped = [];
+  let sprites = null, fire = null, oldFire = null, on = false;
   return {
-    feet: feet.mesh,
-    setActive(on) {
-      if (on === active) return;
-      active = on;
-      const p = G.renderer.postfx.params;
+    set(want) {
+      if (want === on) return;
+      on = want;
       if (on) {
-        params = Object.fromEntries(Object.keys(POST).map((k) => [k, p[k]]));
-        Object.assign(p, POST);
         G.scene.add(feet.mesh);
         sprites = G.level?.root.getObjectByName('sprites') ?? null;
         if (sprites) { oldFire = sprites.material; fire ??= flameMaterial(oldFire); if (fire) sprites.material = fire; }
-        G.scene.getObjectByName('fx')?.traverse((o) => {
+        G.fx?.root?.traverse((o) => {
           if (!o.material?.isShaderMaterial) return;
           if (!calm.has(o.material)) calm.set(o.material, calmEffect(o.material));
           const m = calm.get(o.material);
@@ -140,20 +141,47 @@ export function createFinish() {
       } else {
         for (const [o, m] of swapped) o.material = m;
         swapped.length = 0;
-        Object.assign(p, params);
         feet.mesh.removeFromParent();
         if (sprites && oldFire) sprites.material = oldFire;
+      }
+    },
+  };
+}
+
+export function createFinish({ post = null } = {}) {
+  const feet = createFootShadows(), simple = createSimple(feet), kept = [];
+  let active = false, params = null, effects = null, blobs = null;
+  const off = (o) => { if (o && o.layers.mask !== NONE) { kept.push([o, o.layers.mask]); o.layers.mask = NONE; } };
+  try { effects = createEffects(); } catch (err) { console.warn(`[pilot] effects: ${err?.message ?? err}`); }
+  function choose() {
+    const full = !!effects?.loaded;                         // its pictures are here
+    simple.set(active && !full);
+    effects?.setActive(active && full);
+  }
+  effects?.ready.then(() => { if (active) choose(); });
+  return {
+    feet: feet.mesh, effects, post,
+    /** Resolves when the effects are complete; for tools and for a curtain that waits. */
+    ready: effects?.ready ?? Promise.resolve(false),
+    setActive(on) {
+      if (on === active) return;
+      active = on;
+      const p = G.renderer.postfx.params;
+      if (on) { params = Object.fromEntries(Object.keys(POST).map((k) => [k, p[k]])); Object.assign(p, POST); }
+      else {
+        Object.assign(p, params);
         for (const [o, mask] of kept) o.layers.mask = mask;
         kept.length = 0;
       }
+      choose();
     },
     /** After every change of tier: a phone screen shows more of the scanned surfaces with a little sharpening. */
-    tier() { if (active) G.renderer.postfx.setOptions({ ...G.renderer.tier, sharpen: true }); },
+    tier() { if (active) G.renderer.postfx.setOptions({ ...G.renderer.tier, sharpen: true }); effects?.setTier(); },
     update(camera) {
       if (!active) return;
-      const blobs = G.scene.getObjectByName('contactShadows');
-      if (blobs && blobs.layers.mask !== NONE) off(blobs);
-      feet.update(camera);
+      blobs ??= G.scene.getObjectByName('contactShadows');
+      off(blobs);
+      if (effects?.active) { effects.post = this.post; effects.update(camera); } else feet.update(camera);
     },
   };
 }

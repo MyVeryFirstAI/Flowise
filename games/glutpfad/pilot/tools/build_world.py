@@ -1,14 +1,16 @@
 # Builds everything in pilot/assets/world/ from the CC0 scans of the local mirror (paths and list of sources: world_common.py,
 # ../credits/world.md). Runs in the Blender Python module; no network.
-#   python -I build_world.py [scans] [textures] [models]        without words: everything (the renders of the scans take most of the time)
+#   python -I build_world.py [scans] [rocks] [textures] [models]        without words: everything (the renders of the scans take most of the time)
 #   scans     sprays, tufts and tree pictures are rendered from the scans into the working folder (slow, needed once)
+#   rocks     cliffs and boulders cut from scans, their pictures (the large ones go to ../assets/ultra/)
 #   textures  layers of ground and buildings, plant atlas, tree pictures, sky
-#   models    world.glb: houses, yard things, decimated scans, trees, plants (needs the working folder of the other two)
+#   models    world.glb and ../assets/ultra/world.glb (near details of the highest tier): houses, yard things, decimated scans, trees, plants (needs the working folder of the other two)
 import os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEPS = {
     'scans': [('world_trees.py', 'sprays'), ('world_trees.py', 'impostors'), ('world_plants.py',)],
+    'rocks': [('world_rocks.py', 'textures'), ('world_rocks.py', 'models')],
     'textures': [('world_tex.py',)],
     'models': [('world_models.py',)],
 }

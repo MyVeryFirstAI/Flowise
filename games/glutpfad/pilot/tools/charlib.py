@@ -29,6 +29,7 @@ Geometry -> Part (always bind pose; to_bind / to_rest convert points)
   cloth_sim(v, f, colliders, pins=, grow=)  subdivide()  folds()  smooth_mesh()  cached(name, key, fn)
   grow_hair(...) -> cards_part(...), strand_card(...)    # hair cards along a flow field, painted strands
   eyeball(body, side), eye_uv(), paint_eye()             # own eyes; joints eyeL / eyeR come from GameRig
+  hair_lanes(lanes) -> maps, hair_paint(maps, tones), grow_locks(...), hair_cards(...)      # better hair, see "real strands" at the end
   decimate_part(part, ratio, protect)                    # fewer triangles, keeps UVs, islands, weights, morphs
 Textures (numpy, one atlas per material)
   unwrap_pieces(v, f, labels, down) -> metric UVs; pack_parts(parts, density={name: factor}) -> atlas; part.texels = scale
@@ -782,8 +783,11 @@ class Part:
         m = {k: np.concatenate([p.morphs.get(k, np.zeros_like(p.pos)) for p in parts]) for k in dict.fromkeys(names)}
         nb = max(p.w.shape[1] for p in parts)
         w = np.concatenate([np.pad(p.w, ((0, 0), (0, nb - p.w.shape[1]))) for p in parts])
-        return Part(name, material, np.concatenate([p.pos for p in parts]), np.concatenate([p.nrm for p in parts]), np.concatenate([p.uv for p in parts]),
-                    np.concatenate([p.tris + o for p, o in zip(parts, off)]), w, m)
+        q = Part(name, material, np.concatenate([p.pos for p in parts]), np.concatenate([p.nrm for p in parts]), np.concatenate([p.uv for p in parts]),
+                 np.concatenate([p.tris + o for p, o in zip(parts, off)]), w, m)
+        if any(hasattr(p, 'hair') for p in parts):          # see hair_cards()
+            q.hair = np.concatenate([getattr(p, 'hair', np.tile([.5, 1, .5, 0], (len(p.pos), 1))) for p in parts])
+        return q
 
     def remap_uv(self, x, y, w, h):
         """Squeeze the 0..1 UVs into an atlas rectangle (origin top left, like glTF)."""
@@ -1210,7 +1214,7 @@ def encode(img, fmt='webp', quality=82):
 def write_glb(path, rig, parts, materials, extras=None, morph_eps=2e-5):
     """Skinned GLB: one mesh node per part, joint nodes = pure translations in the game's rest pose.
     materials: {name: {color: img, normal: img, orm: img, emissive: img, factor: [r,g,b,a], roughness, metallic, emissiveFactor: [r,g,b],
-      emissiveStrength, alphaMode, alphaCutoff, doubleSided, normalScale, format, quality, normalQuality}}; images = arrays/PIL/paths."""
+      emissiveStrength, alphaMode, alphaCutoff, doubleSided, normalScale, format, quality, normalQuality, extras: {…} (userData in three.js)}}; images = arrays/PIL/paths."""
     blob, views, acc, js = bytearray(), [], [], {}
 
     def view(data, target=None, stride=None):
@@ -1294,7 +1298,7 @@ def write_glb(path, rig, parts, materials, extras=None, morph_eps=2e-5):
         if m.get('emissiveStrength', 1) != 1:
             g['extensions'] = {'KHR_materials_emissive_strength': {'emissiveStrength': m['emissiveStrength']}}
             ext.add('KHR_materials_emissive_strength')
-        for k in ('alphaMode', 'alphaCutoff', 'doubleSided'):
+        for k in ('alphaMode', 'alphaCutoff', 'doubleSided', 'extras'):
             if k in m:
                 g[k] = m[k]
         mat_ix[name] = len(mats)
@@ -1320,6 +1324,8 @@ def write_glb(path, rig, parts, materials, extras=None, morph_eps=2e-5):
             at['TEXCOORD_0'] = accessor(np.round(p.uv * 65535).astype(np.uint16), 5123, 'VEC2', 34962, True)
         else:
             at['TEXCOORD_0'] = accessor(p.uv.astype(np.float32), 5126, 'VEC2', 34962)
+        if hasattr(p, 'hair'):                               # custom attribute, read by realMaterials.js: root..tip, depth in the volume, id, grey
+            at['_HAIR'] = accessor(np.round(np.clip(p.hair, 0, 1) * 255).astype(np.uint8), 5121, 'VEC4', 34962, True)
         ix = p.tris.ravel()
         prim = {'attributes': at, 'indices': accessor(ix.astype(np.uint16 if len(p.pos) < 65536 else np.uint32), 5123 if len(p.pos) < 65536 else 5125, 'SCALAR', 34963),
                 'material': mat_ix[p.material]}
@@ -2103,3 +2109,216 @@ def scratches(size=1024, count=900, seed=3, length=(.02, .16)):
                 d.line([x + ox, y, x + ox + math.cos(a) * L, y + math.sin(a) * L], fill=int(r.uniform(40, 255)), width=1)
         acc = np.maximum(acc, np.asarray(im, np.float32) / 255 * r.uniform(.4, 1))
     return acc[..., None]
+
+
+# ---- real strands: hair and beard, second generation ------------------------------------------------------------------------
+# Use:  LANES = {'dense': dict(cell=(0, 0, .125, .66), clumps=6, hairs=26, ...), ...}
+#       maps = cached('x_hair', [json bytes / key], lambda: hair_lanes(LANES, 2048))                 real curves, rendered once (about a minute)
+#       colour, strand = hair_paint(maps, [(share, dark, light), ...], size=1024)                    RGBA and data picture
+#       cards = grow_locks(surface, roots, flow, length, lift, width, layer=.3, ...)                 one call per layer, inside first
+#       part = hair_cards('cards', 'hair', cards, rects, weights)                                    rects = lane_rect(LANES['dense']['cell'], rng)
+#       material: dict(color=colour, normal=strand, alphaMode='MASK', alphaCutoff=.38, doubleSided=True, extras={'hair': 2, 'layers': [...]})
+# With extras.hair = 2 realMaterials.js reads the `normal` picture as strand data (R direction, G light that reaches the hair, B id), takes
+# the vertex attribute _HAIR (root..tip, depth in the volume, id, grey share), and draws a soft edge in a second pass.
+# extras.layers = running number of triangles after each layer (inside first): weaker tiers draw only the first ones.
+def hair_strands(rng_, clumps=6, hairs=24, stray=4, length=(.7, 1.0), tight=.75, spread=.55, curl=0.0, turns=1.5, frizz=.02, drift=.25, width=(.9, 1.6), wave=.03, depth=.35, edge=.08, root=.03, n=40):
+    """Strands of one lane as (n, 4) points: x 0..1 across, y 0..1 from root to tip, z depth, r radius (in 1/1000 of a lane width; see hair_lanes)."""
+    t = np.linspace(0, 1, n)
+    out = []
+    for c in range(clumps + stray):
+        lone = c >= clumps
+        x0 = rng_.uniform(edge, 1 - edge) if lone else (c + .5) / clumps + rng_.normal(0, .22 / clumps)
+        L, z0, dr = rng_.uniform(*length) * (1.0 if not lone else rng_.uniform(.7, 1.0)), rng_.uniform(-1, 1) * depth * (1 if not lone else 1.3), rng_.normal(0, drift) / max(clumps, 3) * 1.6
+        ph, tu, cu = rng_.uniform(0, 6.283), turns * rng_.uniform(.8, 1.2), curl * rng_.uniform(.7, 1.25)
+        grow = smoothstep(.0, .35, t)
+        wv, wp = wave * rng_.uniform(.4, 1.2), rng_.uniform(0, 6.283)
+        cx = x0 + dr * t ** 1.5 + cu * np.sin(2 * math.pi * tu * t + ph) * grow + wv * np.sin(2.2 * math.pi * t * rng_.uniform(.5, 1.1) + wp) * t
+        cz = z0 + cu * np.cos(2 * math.pi * tu * t + ph) * grow
+        for h in range(1 if lone else max(3, int(hairs * rng_.uniform(.7, 1.3)))):
+            a, r_ = rng_.uniform(0, 6.283), math.sqrt(rng_.uniform(0, 1)) * spread / max(clumps, 1)
+            hold = 1 - tight * smoothstep(.0, .85, t) * rng_.uniform(.75, 1.05)
+            f1, f2 = rng_.uniform(1.5, 5), rng_.uniform(5, 13)
+            fz = frizz * (np.sin(f1 * 2 * math.pi * t + rng_.uniform(0, 6.3)) + .35 * np.sin(f2 * 2 * math.pi * t + rng_.uniform(0, 6.3))) * smoothstep(0, .5, t) / max(clumps, 2) * 2.5
+            Lh = L * (1 - rng_.beta(1.3, 3.2) * .55)
+            x = cx + (0 if lone else math.cos(a) * r_ * hold) + fz
+            z = cz + (0 if lone else math.sin(a) * r_ * hold * 1.4)
+            y0 = rng_.uniform(0, root)
+            wd = rng_.uniform(*width) * np.interp(t, [0, .06, .6, 1], [.7, 1, .85, .18])
+            for sg in (1, -1):                               # hairs that would leave the lane bend back instead of being cut
+                over = (sg * (x - .5)).max() - .475
+                if over > 0:
+                    x = x - sg * over * np.minimum(t / max(t[int(np.argmax(sg * x))], .15), 1) ** .8
+            out.append(np.stack([np.clip(x, .015, .985), y0 + t * (Lh - y0), z, wd], 1))
+    return out
+
+
+def hair_lanes(lanes, size=2048, samples=48, seed=5, pad=.004):
+    """Render the strands of every lane as real curves. lanes = {name: dict(cell=(x, y, w, h) in 0..1 of the atlas, arguments of hair_strands)}.
+    Returns maps (size, size): a coverage, t root..tip, tone id per hair, z depth, dx dy direction (dy > 0 towards the tip), ao open sky."""
+    b = bl_reset()
+    sc = b.context.scene
+    r_ = np.random.default_rng(seed)
+    P_, N_, ID, TT, DR = [], [], [], [], []
+    for name, spec in lanes.items():
+        spec = dict(spec)
+        x, y, w, h = spec.pop('cell')
+        x, w, y, h = x + pad, w - 2 * pad, y + pad * .5, h - pad
+        for q in hair_strands(r_, **spec):
+            p = np.stack([x + q[:, 0] * w, 1 - (y + q[:, 1] * h), q[:, 2] * w], 1)
+            P_.append(np.c_[p, q[:, 3] * w / 160])
+            d = norm(np.gradient(p, axis=0))
+            DR.append(d)
+            N_.append(len(p))
+            ID.append(r_.uniform())
+            TT.append(np.linspace(0, 1, len(p)) * np.clip(q[-1, 1], 0, 1))
+    hc = b.data.hair_curves.new('h')
+    hc.add_curves(N_)
+    P_, DR = np.concatenate(P_), np.concatenate(DR)
+    hc.attributes['position'].data.foreach_set('vector', P_[:, :3].astype(np.float32).ravel())
+    zz = P_[:, 2]
+    zn = (zz - zz.min()) / max(np.ptp(zz), 1e-9)
+    for nm, dom, dat in (('radius', 'POINT', P_[:, 3]), ('hid', 'CURVE', ID), ('ht', 'POINT', np.concatenate(TT)), ('hz', 'POINT', zn), ('hdx', 'POINT', DR[:, 0] * .5 + .5), ('hdy', 'POINT', -DR[:, 1] * .5 + .5)):
+        at = hc.attributes.get(nm) or hc.attributes.new(nm, 'FLOAT', dom)
+        at.data.foreach_set('value', np.asarray(dat, np.float32))
+    ob = b.data.objects.new('h', hc)
+    sc.collection.objects.link(ob)
+    cam = b.data.cameras.new('c')
+    cam.type, cam.ortho_scale = 'ORTHO', 1.0
+    co = b.data.objects.new('c', cam)
+    co.location = (.5, .5, 3)
+    sc.collection.objects.link(co)
+    sc.camera = co
+    sc.render.engine = 'CYCLES'
+    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.max_bounces, sc.cycles.pixel_filter_type, sc.cycles.filter_width = samples, False, 0, 'BLACKMAN_HARRIS', 1.3
+    sc.cycles_curves.shape = 'RIBBONS'
+    sc.render.film_transparent = True
+    sc.render.resolution_x = sc.render.resolution_y = size
+    sc.view_settings.view_transform = 'Raw'
+    sc.render.image_settings.file_format, sc.render.image_settings.color_mode, sc.render.image_settings.color_depth = 'OPEN_EXR', 'RGBA', '32'
+    mt = b.data.materials.new('m')
+    mt.use_nodes = True
+    nt = mt.node_tree
+    nt.nodes.clear()
+    em, ou, cb = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new('ShaderNodeOutputMaterial'), nt.nodes.new('ShaderNodeCombineXYZ')
+    nt.links.new(cb.outputs[0], em.inputs[0])
+    nt.links.new(em.outputs[0], ou.inputs[0])
+    hc.materials.append(mt)
+    at = {}
+    for nm in ('ht', 'hid', 'hz', 'hdx', 'hdy'):
+        at[nm] = nt.nodes.new('ShaderNodeAttribute')
+        at[nm].attribute_name = nm
+    ao = nt.nodes.new('ShaderNodeAmbientOcclusion')
+    ao.inputs['Distance'].default_value, ao.samples = .05, 2
+    res = []
+    for k, src in enumerate(((at['ht'].outputs['Fac'], at['hid'].outputs['Fac'], at['hz'].outputs['Fac']), (at['hdx'].outputs['Fac'], at['hdy'].outputs['Fac'], ao.outputs['AO']))):
+        for i, o in enumerate(src):
+            nt.links.new(o, cb.inputs[i])
+        f = os.path.join(tempfile.mkdtemp(), f'hair{k}.exr')
+        sc.render.filepath = f
+        b.ops.render.render(write_still=True)
+        im = b.data.images.load(f)
+        im.colorspace_settings.name = 'Non-Color'
+        px = np.empty(size * size * 4, np.float32)
+        im.pixels.foreach_get(px)
+        res.append(px.reshape(size, size, 4)[::-1].copy())
+        os.remove(f)
+    a = np.clip(res[0][..., 3], 0, 1)
+    un = lambda r, i: np.where(a > .004, r[..., i] / np.maximum(a, .004), 0).astype(np.float32)
+    return {'a': a, 't': un(res[0], 0), 'tone': un(res[0], 1), 'z': un(res[0], 2), 'dx': un(res[1], 0) * 2 - 1, 'dy': un(res[1], 1) * 2 - 1, 'ao': un(res[1], 2)}
+
+
+def hair_paint(maps, tones, size=1024, root=.55, deep=.65, gain=1.25, vary=.5):
+    """Maps of hair_lanes -> (colour RGBA, strand picture RGB). tones = [(share, dark, light), ...]; root = brightness at the roots,
+    deep = how dark the covered hairs get, gain = coverage boost against thinning in small mip levels."""
+    a = maps['a']
+    share = np.cumsum([q[0] for q in tones])
+    share = share / share[-1]
+    k = maps['tone']
+    pick = np.searchsorted(share, np.clip(k, 0, .9999)).clip(0, len(tones) - 1)
+    inner = np.modf(k * 37.77)[0]                                 # a second random number from the same id
+    col = np.zeros((*a.shape, 3), np.float32)
+    for i, (_, c0, c1) in enumerate(tones):
+        col += (pick == i)[..., None] * lerp(np.array(c0), np.array(c1), np.clip(.5 + (inner[..., None] - .5) * 2 * vary, 0, 1))
+    open_ = np.clip(maps['ao'], 0, 1) ** .8
+    col = col * (lerp(root, 1.0, smoothstep(.0, .35, maps['t'])) * lerp(1 - deep, 1.0, open_))[..., None]
+    ok = a > .30
+    q = max(1, a.shape[0] // size)
+    dn = lambda m: m.reshape(size, q, size, q, *m.shape[2:]).mean((1, 3)) if q > 1 else m
+    rgb = push_pull(col.astype(np.float32), ok)                   # colour bleeds into the empty texels
+    ang = maps['dx'] / np.maximum(np.hypot(maps['dx'], maps['dy']), 1e-4)
+    strand = push_pull(np.stack([ang * .5 + .5, open_, k], -1).astype(np.float32), ok)
+    al = np.clip(dn(a) * gain, 0, 1)
+    return np.concatenate([dn(rgb), al[..., None]], -1), dn(strand)
+
+
+def lane_rect(cell, rng_=None, pad=.004, part=(0, 1)):
+    """Rectangle of a lane for hair_cards, mirrored at random; part = share of the length to use (short cards take the tips)."""
+    x, y, w, h = cell
+    x, w = x + pad, w - 2 * pad
+    if rng_ is not None and rng_.random() < .5:
+        x, w = x + w, -w
+    return x, y + pad * .5 + (h - pad) * part[0], w, (h - pad) * (part[1] - part[0])
+
+
+def grow_locks(surface, roots, flow, length, lift, width, layer=.5, segs=6, rng_=None, roll=.12, stand=.35, sag=0.0, gap=.0015, free=.72, taper=.3, noise=.0, grey=0.0, lift_at=.45):
+    """Locks of hair along a flow field, for hair_cards(). length, lift, width: per lock. They leave the skin at the root (`stand` = how steeply),
+    reach their height at `lift_at`, and lie down again or stay up. layer = 0 scalp .. 1 outermost (how much light gets there).
+    free = share of the length that is held off the surface; behind it the lock follows its own momentum, sag pulls it down."""
+    out = []
+    arr = lambda x: np.broadcast_to(np.asarray(x, float), (len(roots),))
+    length, lift, width, layer, grey = arr(length), arr(lift), arr(width), arr(layer), arr(grey)
+    for i, p in enumerate(roots):
+        cur, n = surface.near(p)
+        cur = cur + n * gap * .3
+        st, prev, ro, hd = length[i] / segs, None, rng_.normal(0, roll) if rng_ is not None else 0, rng_.normal(0, noise) if rng_ is not None else 0
+        P_, S_, N_ = [], [], []
+        for k in range(segs + 1):
+            t = k / segs
+            s, n = surface.near(cur)
+            h = np.dot(cur - s, n)
+            want = gap + lift[i] * (smoothstep(-.25, lift_at, t) - smoothstep(-.25, lift_at, 0)) / (1 - smoothstep(-.25, lift_at, 0))
+            if t <= free or h < gap:
+                cur = s + n * (want if t <= free else max(gap, h))
+            f = norm(np.asarray(flow(cur, n, t), float) + V(0, -sag * t * t, 0))
+            f = f - n * np.dot(f, n) * (1 if t <= free else .5)
+            f = norm(f + np.cross(n, f) * hd * t)
+            f = norm(f + n * stand * (1 - t) ** 3)
+            if prev is not None:
+                f = norm(prev * .5 + f * .5)
+            sd = norm(np.cross(n, f))
+            a = ro * (1 + t)
+            sd = sd * math.cos(a) + n * math.sin(a)
+            P_.append(cur.copy())
+            S_.append(sd * width[i] * (1 - taper * t ** 2))
+            N_.append(n.copy())
+            prev = f
+            cur = cur + f * st
+        out.append(dict(p=np.array(P_), s=np.array(S_), n=np.array(N_), layer=float(layer[i]), id=float(rng_.random()) if rng_ is not None else .5, grey=float(grey[i])))
+    return out
+
+
+def hair_cards(name, material, locks, rects, weights, cols=3, bow=.16, round_=.8, crown=None):
+    """Locks -> Part with the _HAIR attribute. Cards are `cols` points wide and arched (bow = height of the arch / width); the normals fan out
+    by round_ so that light runs around a lock. A lock with 'from': .4 counts as cut out of longer hair: no thinned, dark roots (brows, wisps). crown = Surface or None: normals lean on the head below, so all cards shade as one volume."""
+    pos, nrm, uv, tris, hair, off = [], [], [], [], [], 0
+    for L, (x, y, w, h) in zip(locks, rects):
+        p, s, n = L['p'], L['s'], L['n']
+        m = len(p)
+        t = np.linspace(0, 1, m)
+        wd = np.linalg.norm(s, axis=1)
+        up = norm(np.cross(norm(np.gradient(p, axis=0)), norm(s)))
+        up = np.where((up * n).sum(1, keepdims=True) < 0, -up, up)
+        for c in np.linspace(-.5, .5, cols):
+            pos.append(p + s * c + up * (bow * wd * (1 - 4 * c * c) if cols > 2 else 0 * wd)[:, None])
+            nrm.append(norm(n + norm(s) * c * 2 * round_))
+            uv.append(np.stack([np.full(m, x + w * (c + .5)), y + h * t], 1))
+            hair.append(np.stack([lerp(L.get('from', 0), 1, t), np.full(m, L['layer']), np.full(m, L['id']), np.full(m, L['grey'])], 1))
+        for c in range(cols - 1):
+            for k in range(m - 1):
+                a, b = off + c * m + k, off + (c + 1) * m + k
+                tris += [[a, a + 1, b + 1], [a, b + 1, b]]
+        off += cols * m
+    pos = np.concatenate(pos)
+    q = Part(name, material, pos, np.concatenate(nrm), np.concatenate(uv), tris, np.repeat(np.asarray(weights)[:1], len(pos), 0))
+    q.hair = np.concatenate(hair)
+    return q

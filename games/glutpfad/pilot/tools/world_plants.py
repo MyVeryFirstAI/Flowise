@@ -11,42 +11,110 @@ def placed(pr, x=0, y=0, z=0, yaw=0, s=1.0, sy=1.0):
     return dict(pr, pos=np.stack([P[:, 0] * c + P[:, 2] * n + x, P[:, 1] + y, -P[:, 0] * n + P[:, 2] * c + z], 1))
 
 
-def bunch(k, w, h, n, tall, rng):
-    """A tangle of scanned tufts along a line, seen from the side."""
-    A = read_gltf(NATURE2 + 'grass_medium_01/1k/grass_medium_01_1k.gltf')
-    B = read_gltf(NATURE2 + 'grass_medium_02/1k/grass_medium_02_1k.gltf')
-    low = [p for p in A if any(t in p['node'] for t in ('large', 'mid', 'small'))]
-    high = [p for p in A if 'tall' in p['node']]
-    out = []
-    for i in range(n):
-        u = rng.uniform(-1, 1)
-        x, z = u * w * 0.36, rng.uniform(-.16, .16) * w
-        edge = 1 - 0.55 * abs(u) ** 1.5
-        r = rng.random()
-        if r < 0.45:
-            p, s = low[rng.integers(len(low))], rng.uniform(1.0, 1.5) * h / 0.36
-        elif r < 0.45 + 0.22 * tall:
-            p, s = high[rng.integers(len(high))], rng.uniform(0.8, 1.15) * h / 0.33
-        else:
-            p, s = B[rng.integers(1, len(B))], rng.uniform(0.7, 1.1) * h / 0.36
-        out.append(placed(p, x, -0.01, z, rng.uniform(0, 6.28), s * edge * 0.95, rng.uniform(.9, 1.15)))
-    return out
+KIT = {}
+
+
+def kit(name):
+    """Tufts of the grass scans by name: short, lush, tall, dry, seed, clover, flower."""
+    if not KIT:
+        A = read_gltf(NATURE2 + 'grass_medium_01/2k/grass_medium_01_2k.gltf')
+        B = read_gltf(NATURE2 + 'grass_medium_02/2k/grass_medium_02_2k.gltf')
+        C = read_gltf(NATURE2 + 'grass_bermuda_01/2k/grass_bermuda_01_2k.gltf')
+        D = read_gltf(NATURE + 'celandine_01/1k/celandine_01_1k.gltf')
+        E = read_gltf(NATURE2 + 'flower_heliophila/1k/flower_heliophila_1k.gltf')
+        F = read_gltf(NATURE5 + 'shrub_03/1k/shrub_03_1k.gltf')
+        has = lambda L, *w: [p for p in L if any(t in p['node'] for t in w)]
+        KIT.update(short=has(A, 'small', 'mid'), lush=has(A, 'large', 'mid'), tall=has(A, 'tall'), dry=B[1:], seed=has(C, 'seedling'), clover=D, flower=E[1:], nettle=F)
+    return KIT[name]
+
+
+SPECIES = [                      # name, width of the tile (m), what grows in it: (kind, number, height in metres, spread)
+    ('grass0', .70, [('lush', 22, .34, .8), ('short', 14, .24, 1), ('tall', 5, .46, .8)]),                      # fresh and thick
+    ('grass1', .80, [('lush', 12, .30, .9), ('tall', 20, .60, .8), ('seed', 9, .62, .7)]),                      # high, with seed heads
+    ('grass2', .75, [('dry', 16, .42, .8), ('tall', 7, .52, .8), ('seed', 7, .58, .7)]),                        # last year's
+    ('grass3', .60, [('short', 30, .20, 1), ('dry', 4, .24, 1), ('lush', 6, .20, 1)]),                          # short turf
+    ('clover', .55, [('clover', 15, .24, 1), ('short', 9, .20, 1)]),
+    ('flower', .70, [('flower', 6, .42, .7), ('lush', 9, .26, .9), ('tall', 4, .44, .8)]),
+    ('nettle', .80, [('nettle', 12, .58, .8), ('lush', 8, .22, .9)]),
+    ('meadow', 1.6, [('lush', 60, .34, 1), ('tall', 44, .52, 1), ('dry', 20, .42, 1), ('seed', 10, .60, 1)]),    # a wide piece for the distance
+]
 
 
 def grass():
-    specs = [(0.62, 0.42, 26, .5), (0.62, 0.42, 22, 1.4), (0.62, 0.42, 30, .15), (0.62, 0.42, 15, .8)]
-    for k, (w, h, n, tall) in enumerate(specs):
+    for k, (name, W, parts) in enumerate(SPECIES):
         rng = np.random.default_rng(40 + k)
-        prims = bunch(k, w, h, n, tall, rng)
-        c = np.array([0, h / 2 - 0.004, 0])
+        prims = []
+        for kind, n, tall, spread in parts:
+            L = kit(kind)
+            for i in range(n):
+                p = L[rng.integers(len(L))]
+                own = p['pos'][:, 1].max()
+                u = rng.uniform(-1, 1)
+                x, z = u * W * .40 * spread, rng.uniform(-.17, .17) * min(W, .9)
+                edge = 1 - .45 * abs(u) ** 1.6
+                s = tall * rng.uniform(.72, 1.1) * edge / own
+                q = placed(p, 0, 0, 0, rng.uniform(0, 6.28), s, 1.0)
+                a = rng.uniform(-.18, .18) + .16 * u                                   # tufts lean outwards
+                X = q['pos']
+                q['pos'] = np.stack([X[:, 0] + X[:, 1] * np.sin(a) + x, X[:, 1] * np.cos(a) - .012, X[:, 2] + z], 1)
+                prims.append(q)
+        c = np.array([0, W / 2 - .004, 0])
         r, u = np.array([1., 0, 0]), np.array([0, 1., 0])
-        W = w * 1.0
-        H = W * 0.5 if False else h
-        px = 512
-        a = down(shoot(prims, 'albedo', c, r, u, W, W, px * 3, 6, key=0.012), 3)
-        o = down(shoot(prims, 'ao', c, r, u, W, W, px * 2, 8, key=0.012, ao_dist=0.10), 2)[..., 0]
-        np.savez_compressed(WORK + f'grass_{k}.npz', rgba=a.astype('f4'), ao=o.astype('f4'), size=[W, W])
-        print('grass', k, 'cover', round(float((a[..., 3] > .5).mean()), 2), flush=True)
+        a = down(shoot(prims, 'albedo', c, r, u, W, W, 512 * 3, 6, key=0.012), 3)
+        o = down(shoot(prims, 'ao', c, r, u, W, W, 512 * 2, 8, key=0.012, ao_dist=0.10), 2)[..., 0]
+        np.savez_compressed(WORK + f'{name}.npz', rgba=a.astype('f4'), ao=o.astype('f4'), size=[W, W])
+        print(name, 'cover', round(float((a[..., 3] > .5).mean()), 2), flush=True)
+
+
+def litter():
+    """Seen from above: fallen leaves, and twigs with bark and needles."""
+    import world_trees as wt
+    rng = np.random.default_rng(77)
+    r, u = np.array([1., 0, 0]), np.array([0, 0, -1.])
+    leaves = []
+    for name, count, size in (('oak', 26, .055), ('elder', 26, .06), ('broad', 34, .045)):
+        T, leaf, wood = wt.load(name)
+        big = np.argsort(-leaf['cw'])[:4000]
+        for i in rng.choice(big, count, replace=False):
+            q = subset(leaf, leaf['tl'] == i)
+            P = q['pos'] - q['pos'].mean(0)
+            ev, vec = np.linalg.eigh(P.T @ P)
+            P = P @ vec[:, [2, 0, 1]]                                                 # lies on its flat side
+            P = P / np.abs(P).max() * size * rng.uniform(.7, 1.15)
+            leaves.append((dict(q, pos=P), 1))
+    twigs = [(p, 0) for p in read_gltf(NATURE + 'dry_branches_medium_01/1k/dry_branches_medium_01_1k.gltf')]
+    for name, L, W, n in (('litter0', leaves, .8, 95), ('litter1', twigs * 6 + leaves[:20], .9, 30)):
+        prims = []
+        for k in range(n):
+            p, flat = L[k % len(L)] if name == 'litter1' else L[rng.integers(len(L))]
+            R = rng.uniform(0, 1) ** .6 * W * .40
+            a = rng.uniform(0, 6.28)
+            s = 1.0 if flat else rng.uniform(.18, .42)
+            q = placed(p, R * np.cos(a), .004 + .002 * k, R * np.sin(a), rng.uniform(0, 6.28), s)
+            prims.append(q)
+        a = down(shoot(prims, 'albedo', np.array([0, .1, 0]), r, u, W, W, 512 * 3, 6, key=0.0), 3)
+        o = down(shoot(prims, 'ao', np.array([0, .1, 0]), r, u, W, W, 512 * 2, 8, ao_dist=.04), 2)[..., 0]
+        np.savez_compressed(WORK + f'{name}.npz', rgba=a.astype('f4'), ao=o.astype('f4'), size=[W, W])
+        print(name, 'cover', round(float((a[..., 3] > .5).mean()), 2), flush=True)
+
+
+def ivy(px=512):
+    """A climbing mat: leaves of the celandine scan on a net of stems, seen flat."""
+    D = read_gltf(NATURE + 'celandine_01/1k/celandine_01_1k.gltf')
+    rng = np.random.default_rng(5)
+    prims = []
+    for k in range(120):
+        p = D[(0, 1, 4)[rng.integers(3)]]
+        x, y = rng.uniform(-.5, .5), rng.uniform(0, 1)
+        if abs(x) > .46 * (1 - .75 * y ** 1.5):
+            continue
+        q = placed(p, 0, 0, 0, rng.uniform(0, 6.28), rng.uniform(.45, .75))
+        X = q['pos'] - [0, .06, 0]
+        prims.append(dict(q, pos=np.stack([X[:, 0] + x, -X[:, 2] + y + .02, X[:, 1] + rng.uniform(0, .04)], 1)))
+    c, r, u = np.array([0, .54, 0]), np.array([1., 0, 0]), np.array([0, 1., 0])
+    a = down(shoot(prims, 'albedo', c, r, u, 1.12, 1.12, px * 3, 6, key=0.012), 3)
+    o = down(shoot(prims, 'ao', c, r, u, 1.12, 1.12, px * 2, 8, key=0.012, ao_dist=.06), 2)[..., 0]
+    np.savez_compressed(WORK + 'ivy.npz', rgba=a.astype('f4'), ao=o.astype('f4'), size=[1.12, 1.12])
 
 
 def rosettes():
@@ -138,5 +206,5 @@ def fern(px=512):
 
 
 if __name__ == '__main__':
-    for f in (sys.argv[1:] or ['grass', 'rosettes', 'shrubs', 'fern']):
+    for f in (sys.argv[1:] or ['grass', 'rosettes', 'shrubs', 'fern', 'litter', 'ivy']):
         globals()[f]()

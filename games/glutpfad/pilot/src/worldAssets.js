@@ -2,10 +2,10 @@
 import * as THREE from '../../src/three.js';
 
 const DIR = new URL('../assets/world/', import.meta.url).href;
-export const GROUND_LAYERS = 5, SOLID_LAYERS = 9;
+export const GROUND_LAYERS = 5, SOLID_LAYERS = 10, ROCK_LAYERS = 4;
 const names = (p, n) => Array.from({ length: n }, (_, i) => [`${p}${i}_d.webp`, `${p}${i}_n.jpg`]).flat();
 /** Every file of the world, relative to assets/world/ (for a loading bar). */
-export const WORLD_FILES = ['world.glb', 'sky.webp', 'plants.webp', 'forest.webp', 'forest_n.jpg', ...names('g', GROUND_LAYERS), ...names('s', SOLID_LAYERS)];
+export const WORLD_FILES = ['world.glb', 'sky.webp', 'plants.webp', 'forest.webp', 'forest_n.jpg', ...names('g', GROUND_LAYERS), ...names('s', SOLID_LAYERS), ...names('r', ROCK_LAYERS)];
 
 // main.js sends these fetches through glb.js (progress and repeated tries).
 const files = new Map();                 // name → Promise<Blob>
@@ -67,22 +67,29 @@ async function picture(name, { srgb = true, repeat = false, mip = true, aniso = 
 }
 
 /** Picture sizes per tier. */
-const SIZES = { low: { g: 512, gn: 256, s: 512, sn: 256, plants: 1024, aniso: 2 }, medium: { g: 1024, gn: 512, s: 1024, sn: 512, plants: 2048, aniso: 4 }, high: { g: 1024, gn: 512, s: 1024, sn: 512, plants: 2048, aniso: 8 },
-  touch: { g: 1024, gn: 512, s: 768, sn: 256, plants: 2048, aniso: 4 } };
+const SIZES = {
+  low: { g: 512, gn: 256, s: 512, sn: 256, r: 512, rn: 256, plants: 2048, aniso: 2 },
+  touch: { g: 1024, gn: 512, s: 768, sn: 256, r: 1024, rn: 512, plants: 2048, aniso: 4 },
+  medium: { g: 1024, gn: 512, s: 1024, sn: 512, r: 1024, rn: 512, plants: 4096, aniso: 4 },
+  high: { g: 1024, gn: 512, s: 1024, sn: 512, r: 1024, rn: 768, plants: 4096, aniso: 8 },
+  ultra: { g: 1024, gn: 1024, s: 1024, sn: 512, r: 2048, rn: 768, plants: 4096, aniso: 8 },
+};
 
 export async function loadTextures(tier, touch) {
   const z = SIZES[touch && tier !== 'low' ? 'touch' : tier] ?? SIZES.medium;
-  const [sky, plants, forest, forestN] = await Promise.all([picture('sky.webp', { repeat: true }), picture('plants.webp', { size: z.plants, aniso: 2 }), picture('forest.webp'), picture('forest_n.jpg', { srgb: false })]);
+  const [sky, plants, forest, forestN] = await Promise.all([picture('sky.webp', { repeat: true }), picture('plants.webp', { size: z.plants, aniso: 2 }), picture('forest.webp'), picture('forest_n.jpg', { srgb: false, size: touch ? 1024 : 0 })]);
   const ground = await layers('g', 'd.webp', GROUND_LAYERS, z.g, true, z.aniso, 'n.jpg');
   const groundN = await layers('g', 'n.jpg', GROUND_LAYERS, z.gn, false, 1);
   const solid = await layers('s', 'd.webp', SOLID_LAYERS, z.s, true, z.aniso);
   const solidN = await layers('s', 'n.jpg', SOLID_LAYERS, z.sn, false, 1);
-  return { sky, plants, forest, forestN, ground, groundN, solid, solidN };
+  const rock = await layers('r', 'd.webp', ROCK_LAYERS, z.r, true, z.aniso);
+  const rockN = await layers('r', 'n.jpg', ROCK_LAYERS, z.rn, false, 1);
+  return { sky, plants, forest, forestN, ground, groundN, solid, solidN, rock, rockN };
 }
 
 /** world.glb → { parts: {name: {solid?, leaf?}}, forest } with plain arrays per part: pos, nor, uv, col, dat, index, tris. */
-export async function loadModels() {
-  const buf = await (await grab('world.glb')).arrayBuffer(), head = new DataView(buf), len = head.getUint32(12, true);
+export async function loadModels(name = 'world.glb') {
+  const buf = await (await grab(name)).arrayBuffer(), head = new DataView(buf), len = head.getUint32(12, true);
   const g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, len))), bin = 28 + len;
   const parts = {};
   for (const node of g.nodes) {
@@ -101,5 +108,15 @@ export async function loadModels() {
       out[pr.extras.part] = { pos, nor, uv, col, dat, index, tris: index.length / 3 };
     }
   }
-  return { parts, forest: g.scenes[0].extras.forest };
+  return { parts, forest: g.scenes[0].extras?.forest, tiles: g.scenes[0].extras?.tiles };
+}
+
+/** Files of the highest tier, relative to assets/world/. */
+export const ULTRA_FILES = ['../ultra/world.glb', ...Array.from({ length: ROCK_LAYERS }, (_, i) => `../ultra/world_r${i}_d.webp`)];
+/** @param {boolean} rocks the finer pictures of rock, too (89 MB on the graphics card) */
+export async function loadUltra(rocks) {
+  await Promise.all((rocks ? ULTRA_FILES : ULTRA_FILES.slice(0, 1)).map(grab));
+  const { parts } = await loadModels('../ultra/world.glb'), z = SIZES.ultra;
+  const rock = rocks ? await layers('../ultra/world_r', 'd.webp', ROCK_LAYERS, z.r, true, z.aniso) : null;
+  return { parts, rock };
 }

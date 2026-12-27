@@ -1,4 +1,4 @@
-# Milo Distelkamm (`pilot/assets/milo.glb`)
+# Milo Distelkamm (`pilot/assets/milo.glb`, feinere Fassung für Ultra: `pilot/assets/ultra/milo.glb`)
 
 Gebaut mit `pilot/tools/build_milo.py` und `pilot/tools/charlib.py`. Verwendet wurden nur gemeinfreie Daten (CC0 1.0); aus MakeHuman und MPFB stammen ausschließlich Daten, kein Programmcode.
 
@@ -12,6 +12,6 @@ Gebaut mit `pilot/tools/build_milo.py` und `pilot/tools/charlib.py`. Verwendet w
 
 Nur für Prüfbilder, nicht im Spiel: Himmel `mud_road_puresky` (Poly Haven, CC0 1.0).
 
-Eigene Arbeit: Schnitt und Faltenwurf aller Kleider, Strickschal, Flicken und Nähte, Gürtel, Tasche, Bandelier mit Ölfläschchen, Distel, Wadenwickel, Zwiebellampe mit Glas, Flamme und Glut, Augen, Haare und Bart, alle Bemalung.
+Eigene Arbeit: Schnitt und Faltenwurf aller Kleider, Strickschal, Flicken und Nähte, Gürtel, Tasche, Bandelier mit Ölfläschchen, Distel, Wadenwickel, Zwiebellampe mit Glas, Flamme und Glut, Augen, Zähne und Zunge, Haare und Bart aus selbst gezeichneten und berechneten Strähnen, alle Bemalung.
 
-Bewegungsdaten Dritter (auch die Bewegungen im Paket `ara3d-data`) sind nicht enthalten.
+Die Bewegungen stehen im eigenen Abschnitt „Bewegungen“; aus dem Paket `ara3d-data` stammen keine.

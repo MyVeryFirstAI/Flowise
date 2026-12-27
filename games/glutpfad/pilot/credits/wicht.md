@@ -1,4 +1,4 @@
-# Fahlwicht (`pilot/assets/wicht.glb`)
+# Fahlwicht (`pilot/assets/wicht.glb`, feinere Fassung für Ultra: `pilot/assets/ultra/wicht.glb`)
 
 Gebaut mit `pilot/tools/build_wicht.py` und `pilot/tools/charlib.py`. Verwendet wurden nur gemeinfreie Daten (CC0 1.0); aus MakeHuman und MPFB stammen ausschließlich Daten, kein Programmcode.
 
@@ -13,4 +13,4 @@ Nur für Prüfbilder, nicht im Spiel: Himmel `mud_road_puresky` (Poly Haven, CC0
 
 Eigene Arbeit: Anatomie und Gesicht, Krallen, Zähne, Augen, Risse mit kaltem Licht, Lumpen (Stoffsimulation, Risse, Fransen), Stricke, Löschhaken, Kerzenstummel, alle Bemalung.
 
-Bewegungsdaten Dritter sind nicht enthalten.
+Die Bewegungen stehen im eigenen Abschnitt „Bewegungen“; aus dem Paket `ara3d-data` stammen keine.

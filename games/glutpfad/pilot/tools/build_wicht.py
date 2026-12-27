@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Fahlwicht for the graphics pilot -> pilot/assets/wicht.glb.      <venv>/bin/python -I -B build_wicht.py [fast] [geo [name ...]] [out.glb]
+"""The Fahlwicht for the graphics pilot -> pilot/assets/wicht.glb.      <venv>/bin/python -I -B build_wicht.py [ultra] [fast] [geo [name ...]] [out.glb]
   fast = small textures into the scratch folder, geo = clay pictures of the geometry
 
 A gaunt creature of cold ash that puts out hearths. Anatomy: MakeHuman body -> other proportions and a bent back (free-form warp along the
@@ -11,21 +11,22 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charlib import *
 
-OUT = os.path.join(GAME, 'pilot/assets/wicht.glb')
+ULTRA = 'ultra' in sys.argv                     # denser mesh and finer textures of the same figure -> pilot/assets/ultra/wicht.glb
+OUT = os.path.join(GAME, 'pilot/assets/ultra/wicht.glb' if ULTRA else 'pilot/assets/wicht.glb')
 TMP = os.path.join(SCRATCH, 'wicht') + '/'
 HEIGHT = 1.15
 FAST, GEO = 'fast' in sys.argv, 'geo' in sys.argv
 
 SHAPE = {
     **macro(old=.8, muscle=.42, weight=.0, proportions=.35),
-    'head/head-age-incr': .7, 'head/head-fat-decr': 1.0, 'head/head-scale-horiz-decr': .8, 'head/head-oval': .5, 'head/head-back-scale-depth-incr': .5,
+    'head/head-age-incr': .7, 'head/head-fat-decr': 1.0, 'head/head-scale-horiz-decr': .35, 'head/head-oval': .5, 'head/head-back-scale-depth-incr': .5,
     'chin/chin-width-decr': .55, 'chin/chin-prominent-decr': .2, 'chin/chin-height-incr': .35, 'chin/chin-bones-decr': .3, 'chin/chin-jaw-drop-incr': .15,
     'nose/nose-scale-depth-decr': 1.5, 'nose/nose-scale-horiz-decr': .8, 'nose/nose-volume-decr': 1.0, 'nose/nose-point-up': .45, 'nose/nose-width3-decr': .6, 'nose/nose-flaring-decr': .6,
     'nose/nose-hump-incr': .25,
     **both('cheek/@-cheek-bones-incr', 1.0, .85), **both('cheek/@-cheek-volume-decr', 1.2, 1.35), **both('cheek/@-cheek-inner-decr', .7),
     **both('eyes/@-eye-scale-decr', .35), **both('eyes/@-eye-push2-in', .4), **both('eyes/@-eye-height2-incr', 1.1, .9), **both('eyes/@-eye-height1-incr', .8), **both('eyes/@-eye-height3-incr', .8), **both('eyes/@-eye-eyefold-up', .8), **both('eyes/@-eye-bag-incr', .3, .5), **both('eyes/@-eye-trans-out', .25),
     'eyebrows/eyebrows-trans-forward': .35, 'eyebrows/eyebrows-trans-down': .3, 'eyebrows/eyebrows-angle-up': .3,
-    'forehead/forehead-temple-decr': 1.0, 'forehead/forehead-scale-vert-incr': .5,
+    'forehead/forehead-temple-decr': 1.0, 'forehead/forehead-scale-vert-incr': .0,
     'mouth/mouth-scale-horiz-incr': 1.0, 'mouth/mouth-upperlip-volume-decr': 1.0, 'mouth/mouth-lowerlip-volume-decr': 1.0, 'mouth/mouth-upperlip-height-decr': 1.0,
     'mouth/mouth-lowerlip-height-decr': 1.0, 'mouth/mouth-angles-down': .5, 'mouth/mouth-laugh-lines-in': .6, 'mouth/mouth-cupidsbow-decr': .8,
     **both('ears/@-ear-scale-decr', 1.4, 1.2), **both('ears/@-ear-wing-decr', 1.0), **both('ears/@-ear-lobe-decr', 1.0),
@@ -112,7 +113,7 @@ def shape():
     up = np.clip(M_HEAD + M_NECK, 0, 1)
     body.v = stretch(body.v, n0, n1, 1.75, up)
     c = j('head')
-    body.v = body.v + (body.v - c) * [.20, .13, .30] * M_HEAD[:, None]
+    body.v = body.v + (body.v - c) * [.26, .06, .20] * M_HEAD[:, None]
     body.v = reshape_head(body.v)
     # chest a little wider, waist and belly narrow
     y = body.v[:, 1]
@@ -147,24 +148,24 @@ def reshape_head(v):
     d = np.zeros_like(v)
     up_ = np.clip(q[:, 1] - .30, 0, None)
     front = smoothstep(-1.2, .3, q[:, 2])
-    d[:, 2] -= .62 * up_ * front * u                                   # forehead falls back
-    d[:, 1] -= .16 * up_ * u
+    d[:, 2] -= .36 * up_ * front * u                                   # forehead falls back
+    d[:, 1] -= .16 * up_ * u + .24 * np.clip(q[:, 1] - .55, 0, None) * u       # a low skull
     back = np.clip(-q[:, 2] - .8, 0, None)
-    d[:, 2] -= .22 * back * u * smoothstep(-1.2, .2, q[:, 1])
+    d[:, 2] -= .12 * back * u * smoothstep(-1.2, .2, q[:, 1])
     d[:, 1] += .10 * back * u
     ax = np.abs(q[:, 0])
     d[:, 0] -= np.sign(v[:, 0]) * .16 * u * np.exp(-((q[:, 1] - .35) / .5) ** 2) * smoothstep(.55, .95, ax) * smoothstep(-1.4, .1, q[:, 2])      # temples
     for s in 'lr':                                                     # sockets: lids and eyeball sink together
         r = np.linalg.norm((v - e[s]) / u * [1, 1.12, .55], axis=1)
         k = np.exp(-np.clip(r - .20, 0, None) ** 2 / .20 ** 2)
-        d[:, 2] -= .27 * u * k * smoothstep(-.9, -.1, q[:, 2])
+        d[:, 2] -= .30 * u * k * smoothstep(-.9, -.1, q[:, 2])
     # nose: only the bony bridge stays
     n = np.exp(-(q[:, 0] / .30) ** 4) * np.exp(-((q[:, 1] + .72) / .36) ** 4) * smoothstep(.1, .5, q[:, 2])
     base_ = E[2] + .36 * u
     d[:, 2] -= n * np.clip(v[:, 2] - base_, 0, None) * .80
     # broad cheekbones, long flat upper lip, wide jaw corners
-    d[:, 0] += np.sign(v[:, 0]) * u * (.11 * np.exp(-((q[:, 1] + .62) / .24) ** 2) * smoothstep(.5, .9, ax) * smoothstep(-.9, .0, q[:, 2])
-                                       + .10 * np.exp(-((q[:, 1] + 1.55) / .35) ** 2) * smoothstep(.35, .8, ax) * smoothstep(-1.4, -.2, q[:, 2]))
+    d[:, 0] += np.sign(v[:, 0]) * u * (.15 * np.exp(-((q[:, 1] + .62) / .32) ** 2) * smoothstep(.5, .9, ax) * smoothstep(-.9, .0, q[:, 2])
+                                       + .15 * np.exp(-((q[:, 1] + 1.55) / .35) ** 2) * smoothstep(.35, .8, ax) * smoothstep(-1.4, -.2, q[:, 2]))
     # a wide mouth, a short chin
     mo = np.exp(-((q[:, 1] + 1.42) / .34) ** 4) * smoothstep(-.35, .15, q[:, 2]) * (1 - smoothstep(.75, 1.15, ax))
     d[:, 0] += v[:, 0] * .30 * mo
@@ -377,18 +378,19 @@ def sculpt(P, N):
         ridge([q1, q2], .009, .0040, .15, (0, 0, -1))
         # neck tendons
         mast = on_skin(JC('head') + V(sg * .035, .018, -.012), V(sg, 0, -.1))
-        ridge([mast, on_skin((mast + k0) / 2 + V(sg * .004, 0, .01), V(sg * .6, 0, 1)), k0 + V(0, .006, 0)], .0062, .0062, .08, None, .4)
+        ridge([mast, on_skin((mast + k0) / 2 + V(sg * .004, 0, .01), V(sg * .6, 0, 1)), k0 + V(0, .006, 0)], .0060, .0098, .08, None, .5)
+        ridge([mast + V(-sg * .012, -.02, .02), on_skin((mast + k0) / 2 + V(-sg * .012, -.004, .02), V(sg * .3, 0, 1)), k0 + V(sg * .014, .010, 0)], .0040, .0050, .12, None, .3)
         # arm: point of the elbow, edge of the ulna, two tendons on the inner wrist
         hinge = norm(np.cross(e - a, w - e))
         out_ = norm(np.cross(hinge, w - a))
         out_ = out_ if np.dot(out_, e - (a + w) / 2) > 0 else -out_                         # to the outer side of the elbow
         ol = on_skin(e, out_)
         bump(ol, .012, .0060)
-        ridge([ol, on_skin(lerp(e, w, .5), norm(out_ + hinge * .3 * sg)), on_skin(lerp(e, w, .93), norm(out_ + hinge * .3 * sg))], .0052, .0034, .1)
+        ridge([ol, on_skin(lerp(e, w, .5), norm(out_ + hinge * .3 * sg)), on_skin(lerp(e, w, .93), norm(out_ + hinge * .3 * sg))], .0050, .0052, .1)
         pal = cb.palm_normal(s)
         for o in (-.35, .30):
             sd = norm(np.cross(pal, w - e))
-            ridge([on_skin(lerp(e, w, .55), norm(pal + sd * o)), on_skin(lerp(e, w, .97), norm(pal + sd * o))], .0034, .0032, .2, pal)
+            ridge([on_skin(lerp(e, w, .55), norm(pal + sd * o)), on_skin(lerp(e, w, .97), norm(pal + sd * o))], .0032, .0050, .2, pal)
         bump(on_skin(lerp(e, w, .97), norm(np.cross(pal, w - e)) * (1 if s == 'r' else -1)), .009, .0042)
         bump(on_skin(lerp(a, e, .45), pal), V(.018, .05, .03), -.0025)
         # back of the hand: tendons, knuckles, hollows between them
@@ -397,15 +399,15 @@ def sculpt(P, N):
             b_ = cb.bone(f'finger{f}-1.{S_}')[0]
             kk = on_skin(b_, -pal)
             kn.append(kk)
-            ridge([on_skin(lerp(w, b_, .10), -pal), on_skin(lerp(w, b_, .5), -pal), kk], .0036, .0042, .15, -pal)
-            bump(kk, .0072, .0044, -pal)
-            for g_, r_, H1 in ((2, .0056, .0034), (3, .0046, .0024)):
+            ridge([on_skin(lerp(w, b_, .10), -pal), on_skin(lerp(w, b_, .5), -pal), kk], .0032, .0060, .15, -pal)
+            bump(kk, .0074, .0064, -pal)
+            for g_, r_, H1 in ((2, .0058, .0050), (3, .0048, .0036)):
                 bump(on_skin(cb.bone(f'finger{f}-{g_}.{S_}')[0], -pal), r_, H1, -pal)
             f1, f2 = cb.bone(f'finger{f}-1.{S_}')[0], cb.bone(f'finger{f}-2.{S_}')[0]
             bump(on_skin((f1 + f2) / 2, pal), .006, .0010, pal)
         for m0, m1 in zip(kn[:-1], kn[1:]):
             mm = (m0 + m1) / 2
-            ridge([on_skin(lerp(w, mm, .45), -pal), on_skin(lerp(w, mm, .88), -pal)], .0045, -.0036, .25, -pal)
+            ridge([on_skin(lerp(w, mm, .45), -pal), on_skin(lerp(w, mm, .88), -pal)], .0045, -.0052, .25, -pal)
         # leg: kneecap, shin edge, ankles, tendons of the foot
         hp, kn_, an = JC(f'{s}-upper-leg'), JC(f'{s}-knee'), JC(f'{s}-ankle')
         pat = on_skin(kn_ + V(0, .004, 0), V(0, 0, 1))
@@ -426,13 +428,18 @@ def sculpt(P, N):
         bump(on_skin(hp + V(sg * .016, .052, 0), V(sg * .45, 0, 1)), V(.014, .011, .02), .0062)                 # hip bone
         # face: hollow cheeks, sharp upper rim of the socket, nostril slits
         E_ = JC(f'{s}-eye')
-        bump(on_skin(E_ + V(sg * .008, -1.35 * U_, 0), V(sg * .75, 0, 1)), V(.012, .017, .02), -.0062)
+        bump(on_skin(E_ + V(sg * .008, -1.30 * U_, 0), V(sg * .75, 0, 1)), V(.013, .018, .02), -.0105)
         ridge([on_skin(E_ + V(-sg * .55 * U_, .10 * U_, 0), V(0, 0, 1)), on_skin(E_ + V(0, .46 * U_, 0), V(0, 0, 1)), on_skin(E_ + V(sg * .46 * U_, .20 * U_, 0), V(sg * .5, 0, 1)),
-               on_skin(E_ + V(sg * .50 * U_, -.22 * U_, 0), V(sg * .6, 0, 1))], .0042, .0036, .12)
-        ridge([on_skin(E_ + V(sg * .40 * U_, -.55 * U_, 0), V(sg * .6, 0, 1)), on_skin(E_ + V(sg * .9 * U_, -.42 * U_, -.2 * U_), V(sg, 0, .5))], .0052, .0034, .15)
-        bump(on_skin(E_ + V(sg * .75 * U_, .75 * U_, 0), V(sg, 0, .5)), V(.016, .018, .02), -.0050)               # temple
-        ns = on_skin(V(sg * .085 * U_, E_[1] - 1.02 * U_, E_[2]), V(0, 0, 1))
-        ridge([ns + V(sg * .001, .0045, 0), ns - V(0, .0045, 0)], .0022, -.0062, 0, (0, 0, 1))
+               on_skin(E_ + V(sg * .50 * U_, -.22 * U_, 0), V(sg * .6, 0, 1))], .0056, .0056, .25)
+        ridge([on_skin(E_ + V(sg * .40 * U_, -.55 * U_, 0), V(sg * .6, 0, 1)), on_skin(E_ + V(sg * .9 * U_, -.42 * U_, -.2 * U_), V(sg, 0, .5))], .0074, .0056, .28)
+        bump(on_skin(E_ + V(sg * .75 * U_, .75 * U_, 0), V(sg, 0, .5)), V(.018, .020, .02), -.0085)               # temple
+        bump(on_skin(E_ + V(0, -.02 * U_, 0), V(0, 0, 1)), V(.0135, .0105, .02), -.0060)                              # the socket itself
+        ridge([on_skin(E_ + V(sg * .92 * U_, -.55 * U_, -.35 * U_), V(sg, 0, .3)), on_skin(E_ + V(sg * .80 * U_, -1.55 * U_, -.35 * U_), V(sg, 0, .4)), on_skin(E_ + V(sg * .30 * U_, -2.05 * U_, 0), V(sg * .4, -.4, 1))], .0072, .0042, .30, None, .3)      # edge of the jaw
+        for k_ in range(3):                                                                                    # dried lips drawn off the teeth: folds round the mouth
+            m0 = E_ * [0, 1, 1] + V(sg * (.50 + .13 * k_) * U_, (-1.16 - .02 * k_) * U_, 0)
+            ridge([on_skin(m0, V(sg * .4, 0, 1)), on_skin(m0 + V(sg * .06 * U_, -.28 * U_, 0), V(sg * .5, 0, 1)), on_skin(m0 + V(-sg * .02 * U_, -.56 * U_, 0), V(sg * .4, 0, 1))], .0026, .0024 * (1 if k_ % 2 == 0 else -1), .25)
+        ns = on_skin(V(sg * .085 * U_, E_[1] - .93 * U_, E_[2]), V(0, 0, 1))
+        ridge([ns + V(sg * .001, .0045, 0), ns - V(0, .0045, 0)], .0032, -.0095, 0, (0, 0, 1))
     # low lumps, so that nothing is as smooth as a doll
     h += (fbm(P * 34, 3, 3) - .5) * .0036 + (fbm(P * 90, 2, 5) - .5) * .0014
     return h
@@ -567,7 +574,7 @@ def body_part(name, which, ratio, protect):
 
 
 WRAPPED = None
-RATIO = {'skin': .0675, 'mouth': .085, 'sockets': .035}
+RATIO = {'skin': .154, 'mouth': .20, 'sockets': .06} if ULTRA else {'skin': .0755, 'mouth': .085, 'sockets': .035}
 
 # ==== claws, teeth, eyes ==========================================================================================================
 parts = {}
@@ -779,7 +786,7 @@ lfuv, luv, lpiece = unwrap_pieces(loin_v, lf, lab, {k: (0, -1, 0) for k in range
 loin = Part.from_faces('loin', 'cloth_rags', loin_v, lf, lfuv, luv, w_mid[lused])
 loin.piece = np.zeros(len(loin.pos), int)
 loin.piece[loin.tris.ravel()] = np.repeat(np.concatenate([lpiece, lpiece]), 3)
-loin = decimate_part(loin, .065)
+loin = decimate_part(loin, .10 if ULTRA else .065)
 loin.kind = 'loin'
 parts['loin'] = loin
 
@@ -987,8 +994,20 @@ log('triangles', {p.name: len(p.tris) for p in skin_parts}, 'claws', sum(len(p.t
     'gear', sum(len(p.tris) for p in GEAR), 'eyes', 2 * len(parts['eyeL'].tris),
     'ALL', sum(len(p.tris) for p in skin_parts + list(parts.values())))
 
+if ULTRA and 'full' not in sys.argv:             # same atlas and skeleton as the basic file: only the denser body, put in its place by realMaterials.js on the top tier
+    write_glb(next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT), rig, [Part.join('m_body', 'leather_ash', skin_parts + claws + teeth)], {'leather_ash': dict(roughness=.8)})
+    sys.exit()
+
+def uv_metres(p):
+    """Metres per unit of the UV layout, for the tiling detail of realMaterials.js."""
+    a, b, c = (p.pos[p.tris[:, i]] for i in range(3))
+    u, v, w = (p.uv[p.tris[:, i]] for i in range(3))
+    s3, s2 = np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), np.abs((v - u)[:, 0] * (w - u)[:, 1] - (v - u)[:, 1] * (w - u)[:, 0]).sum()
+    return round(float(math.sqrt(s3 / s2)), 4)
+
+
 # ==== bakes ==========================================================================================================================
-BS, RS, GS = (1024, 1024, 512) if FAST else (2048, 1024, 1024)
+BS, RS, GS = (1024, 1024, 512) if FAST else (2048, 2048 if ULTRA else 1024, 1024)
 joined = lambda ps: Part.join('x', '', ps)
 sj, rj, gj = joined(skin_parts), joined(RAGS), joined(GEAR)
 
@@ -1115,9 +1134,9 @@ def paint_skin(size, nbase, ao):
     sml, id2, _ = worley((q + warp * .7) / .0105, 3, n)
     sml = sml * .0105
     face = head * smoothstep(E_[2] - 1.3 * U_, E_[2] - .6 * U_, z) * (1 - smoothstep(E_[1] + .5 * U_, E_[1] + .9 * U_, y))
-    crust = np.clip(smoothstep(.40, .60, fbm(q * 10 + 40, 3, 11)) * 1.0 + .12 + .35 * crown - .55 * mth - .3 * sock - .25 * face, 0, 1)      # how strongly the ash is baked to plates here
+    crust = np.clip(smoothstep(.40, .60, fbm(q * 10 + 40, 3, 11)) * 1.0 + .12 + .42 * (1 - head) * smoothstep(.35, .50, y) + .35 * crown - .55 * mth - .3 * sock - .25 * face, 0, 1)      # how strongly the ash is baked to plates here
     open_ = smoothstep(.38, .62, fbm(q * 31 + 21, 3, 19))                                  # a crack gapes in places and is a hair line in others
-    wd = (.00020 + .00082 * open_ * crust * (.6 + .8 * n2)) * (1 - .40 * head) * whole1
+    wd = (.00026 + .00125 * open_ * crust * (.6 + .8 * n2)) * (1 - .35 * head) * whole1
     tex_ = metres_per_texel(A[..., :3], M)[sel]                                           # coarse texels get softer cracks instead of jagged ones
     k1 = (1 - smoothstep(wd * .6, wd * 1.5 + .00012 + .9 * np.minimum(tex_, .0007), big)) * smoothstep(.16, .55, crust)
     part = smoothstep(.44, .66, fbm(q * 24 + 7, 3, 13)) * crust
@@ -1126,13 +1145,13 @@ def paint_skin(size, nbase, ao):
     k3 = np.clip(-grd * 2.6 - .12, 0, 1) * (.25 + .60 * crust)
     lip = np.exp(-((big - wd * 2.2 - .0003) / .0011) ** 2) * smoothstep(.2, .6, crust) * (.4 + .6 * open_) + .4 * np.exp(-((sml - .0011) / .0005) ** 2) * part         # edges of the plates curl up
     # colour
-    ash = np.array([.425, .438, .455])
+    ash = np.array([.435, .432, .430])                                                             # the game's ash shader brightens it again
     col = ash * (1 + (n1 - .5) * .26 + (n2 - .5) * .22 + (n3 - .5) * .20)[:, None]
     col *= (1 + fine * .95)[:, None]
     col *= (1 + (id1 - .5) * .17 * crust + (id2 - .5) * .13 * part)[:, None]
     col *= 1 + (fbm(q * 21 + 3, 3, 15) - .5)[:, None] * np.array([.07, .02, -.06])                                       # warmer and colder ash
-    col = lerp(col, np.array([.34, .333, .338]), (smoothstep(.55, .75, fbm(q * 30 + 11, 3, 17)) * .45)[:, None])
-    col = lerp(col, np.array([.61, .618, .63]), np.clip(lip * .42 * (1 - soot * .6), 0, 1)[:, None])
+    col = lerp(col, np.array([.415, .400, .395]), (smoothstep(.55, .75, fbm(q * 30 + 11, 3, 17)) * .45)[:, None])
+    col = lerp(col, np.array([.68, .68, .675]), np.clip(lip * .46 * (1 - soot * .6), 0, 1)[:, None])
     sc = np.array([.088, .082, .082]) * (1 + (n2 - .5) * .9 + fine * 1.0 + (n3 - .5) * .5)[:, None]
     sk = np.clip(soot * 1.12 - .10 * (n3 - .5) - lip * .28 * soot, 0, .97)
     col = lerp(col, sc, (sk ** 1.15)[:, None])
@@ -1141,17 +1160,22 @@ def paint_skin(size, nbase, ao):
     dk = np.clip(k1 * (.52 + .42 * open_) + (1 - k1) * np.maximum(k2 * .55, k3 * .42), 0, .94)
     stainc = np.exp(-(big / .0032) ** 2) * smoothstep(.3, .7, crust) * open_                # soot rubbed into the plates along the cracks
     col *= (1 - .30 * stainc)[:, None]
-    col = lerp(col, np.array([.075, .068, .068]), dk[:, None])
-    col *= (1 - .42 * cav)[:, None]
+    col = lerp(col, np.array([.045, .042, .044]), dk[:, None])
+    lb = smoothstep(.0035, 0, big) * smoothstep(.4, .8, crust) * (.35 + .65 * open_) * (1 - k1)                # heat once burnt the borders of the plates rusty
+    col = lerp(col, col * np.array([1.05, .80, .64]), (lb * .55)[:, None])
+    col *= (1 - .74 * smoothstep(.06, .58, cav))[:, None] * lerp(np.ones(3), np.array([.92, .97, 1.04]), np.clip(cav, 0, 1)[:, None])
     # height (metres): plates, cracks, wrinkles
-    h = -k1 * (.0004 + .0010 * open_) - k2 * .00038 - k3 * .00022 + lip * .00036 + (id1 - .5) * .00030 * crust * smoothstep(0, .003, big) + (n3 - .5) * .00034 + (n2 - .5) * .0011 + fine * .0010
+    bev = (1 - np.exp(-np.maximum(big - wd, 0) / .0022)) * crust                             # plates sink towards their borders
+    h = -k1 * (.0009 + .0022 * open_) - k2 * .00055 - k3 * .00026 + lip * .00050 + bev * .0011 + (id1 - .5) * .0011 * crust * smoothstep(0, .003, big) + (id2 - .5) * .00035 * part + (n3 - .5) * .00034 + (n2 - .5) * .0011 + fine * .0010
     rough = np.clip(.90 - .16 * soot + (n2 - .5) * .10 - .10 * lip, .35, 1)
     # cold light: only the bottom of the deepest cracks, mostly at the breast, the throat, the spine and the temples
     J_ = JC('l-clavicle')
-    core = (1 - smoothstep(wd * .35, wd * 1.0, big)) * smoothstep(.45, .75, crust) * smoothstep(.45, .85, open_)
+    core = (1 - smoothstep(wd * .45, wd * 1.15, big)) * smoothstep(.45, .75, crust) * smoothstep(.45, .85, open_)
     zone_ = np.clip(1.0 * np.exp(-((np.linalg.norm((c - (J_ * [0, 1, 1] + V(0, -.085, 0))) / [.10, .12, .12], axis=1)) ** 2)) + .75 * np.exp(-(ax / .035) ** 2) * (n[:, 2] < 0) * (y > JC('spine-4')[1])
                     + .55 * crown + .28 * arm * (1 - arm) * 4 + .30 * smoothstep(.55, .7, n1), 0, 1)
-    glow = .85 * core * zone_ * smoothstep(.42, .66, fbm(q * 17 + 90, 3, 23))
+    glow = 1.0 * core * zone_ * smoothstep(.38, .58, fbm(q * 17 + 90, 3, 23))
+    seep = np.exp(-(big / .0030) ** 2) * smoothstep(.45, .75, crust) * smoothstep(.45, .85, open_) * zone_ * smoothstep(.38, .58, fbm(q * 17 + 90, 3, 23))      # what falls on the walls and lips of the crack
+    glow += .26 * seep * (.6 + .8 * n2)
     for s_ in 'lr':                                                                        # a breath of light from the eyes on the rims of the sockets
         glow += .085 * np.exp(-(np.linalg.norm(c - JC(s_ + '-eye'), axis=1) / (.36 * U_)) ** 4) * (.6 + .8 * n2)
     # the inside of the mouth: soot, and far back the same cold light
@@ -1159,8 +1183,11 @@ def paint_skin(size, nbase, ao):
     deep = np.clip((MOUTH_C[2] - p[:, 2]) / .055, 0, 1.4)
     if mo.any():
         col[mo] = (np.array([.105, .085, .085]) * (1 - .75 * deep[:, None]) * (1 + (n2[:, None] - .5) * .8) + .012)[mo]
-        rough[mo], h[mo] = .55, ((n2 - .5) * .0012)[mo]
+        rough[mo], h[mo] = (.10 + .22 * n3)[mo], ((n2 - .5) * .0020)[mo]
         glow[mo] = (smoothstep(1.0, 1.38, deep) * (.25 + 1.0 * n2) * .26)[mo]
+    wet = np.clip(np.exp(-(((ax / (.60 * U_)) ** 2 + ((y - E_[1] + 1.40 * U_) / (.12 * U_)) ** 2))) * head * smoothstep(-.3 * U_, .2 * U_, z - E_[2]) * 1.3, 0, 1) * ~mo             # black wet lips
+    rough = lerp(rough, .13 + .25 * n3, wet * smoothstep(.30, .55, n2 + .2 * wet))
+    col = lerp(col, np.array([.040, .030, .032]), (wet * .80)[:, None])
     so = zone == 3
     col[so], rough[so], h[so], glow[so] = (.018, .017, .020), .8, 0, 0
     grid = lambda a, ch=1: (lambda o: (o.__setitem__(sel, np.asarray(a, np.float32).reshape(len(p), -1)), o)[1])(np.zeros((size, size, ch), np.float32))
@@ -1195,7 +1222,7 @@ def paint_skin(size, nbase, ao):
 
 _g = luminance(Textile('dry_ground_01').diff)
 DRY = (_g / (blur(_g, 14) + .02) - 1)[..., None].astype(np.float32)            # only the cracks of the scanned dry ground
-SACK = Textile('hessian_230', .30)
+SACK = Textile('hessian_230', .19)
 WOOD = Textile('rough_wood', .55)
 
 
@@ -1229,10 +1256,10 @@ def paint_rags(size, nbase, ao):
     kd = np.array([q.kind for q in RAGS])[K[sel]]
     q = p.astype(np.float32)
     n1, n2, n3 = fbm(q * 16, 4, 61), fbm(q * 60, 3, 63), fbm(q * 240, 2, 65)
-    d, dn, r = SACK.at(mu, mv, (.36, .36, .36), 1.35)
+    d, dn, r = SACK.at(mu, mv, (.36, .36, .36), .80)
     lum = luminance(d) / .36
-    base_ = np.array([.130, .108, .090])
-    tone = {'loin': .70, 'skirt': 1.0, 'over': 1.55, 'shawl': .95, 'bandage': 1.8, 'rope': 2.6}
+    base_ = np.array([.168, .138, .112])
+    tone = {'loin': .62, 'skirt': 1.0, 'over': 1.65, 'shawl': 1.35, 'bandage': 1.8, 'rope': 2.2}
     tn = np.array([tone[k] for k in kd])[:, None]
     col = base_ * tn * lum[:, None] * (1 + (n1 - .5) * .9 + (n2 - .5) * .5)[:, None]
     col *= 1 + (n1 - .5)[:, None] * np.array([.30, .05, -.22])
@@ -1243,23 +1270,29 @@ def paint_rags(size, nbase, ao):
     big_ = np.isin(kd, ('skirt', 'over', 'shawl'))
     cr = fbm(np.stack([mu * 34 + (n1 - .5) * 1.5, mv * 7, K[sel] * 5.0], 1), 3, 93)
     cr2 = 1 - np.abs(fbm(np.stack([mu * 15 + mv * 6, mv * 13 - mu * 5, K[sel] * 3.0], 1), 3, 95) - .5) * 5
-    crease = ((cr - .5) * .011 + np.clip(cr2, 0, 1) ** 2 * .0022) * big_
+    crease = ((cr - .5) * .013 + np.clip(cr2, 0, 1) ** 2 * .0030) * big_
     h = h + crease
     col *= (1 + np.clip(crease * 95, -.45, .40))[:, None]
     # frayed hem: single warp threads of different length stay standing, long tears run up from it
-    pitch = SACK.tile / NU
-    th = np.floor(mu / pitch)
-    r1 = np.abs(np.sin(th * 127.1 + 3.7) * 43758.5453) % 1
-    ph_ = np.abs(np.mod(mu / pitch, 1) - .5) * 2
-    rag = np.where(kd == 'bandage', .25, 1.0)
+    pitch = .0030 if ULTRA else .0044                                                     # single threads, waved and tangled, every one of another length
     lengthy = fbm(np.stack([mu * 26, mu * 0, mu * 0 + 3], 1), 3, 71)
-    hole_ = .050 * smoothstep(.45, .85, lengthy) * rag                                   # the weave ends here ...
-    fr = hole_ - .024 * r1 * rag                                                         # ... and here the last threads
+    rag = np.where(kd == 'bandage', .25, 1.0)
+    hole_ = (.008 + .044 * smoothstep(.40, .85, lengthy)) * rag                          # the weave ends here ...
     ed = hd + (n3 - .5) * .004
-    alpha = np.where(cloth_ & (ed < hole_) & ((ph_ > .72) | (ed < fr) | (r1 > .80)), 0, alpha)
+    ed = np.where(ed < hole_, np.minimum(hd, hole_ - 1e-5), ed)
+    free = np.clip(hole_ - ed, 0, 1)
+    sway = mu + (.10 * free) * np.sin(ed * 130 + np.floor(mu / .009) * 2.3) + .0009 * np.sin(ed * 420 + mu * 300)
+    th = np.floor(sway / pitch)
+    r1, r2 = (np.abs(np.sin(th * 127.1 + k_) * 43758.5453) % 1 for k_ in (3.7, 9.1))
+    ph_ = np.abs(np.mod(sway / pitch, 1) - .5) * 2
+    fr = hole_ * (1 - r1 ** .6 * .95)                                                    # ... and here the last threads
+    alpha = np.where(cloth_ & (ed < hole_) & ((ph_ > .74 * np.clip((ed - fr) / .010, .55, 1)) | (ed < fr) | (r2 > .82)), 0, alpha)
+    thread_ = cloth_ & (ed < hole_) & (alpha > 0)
+    h = np.where(thread_, .0010 * np.sqrt(np.clip(1 - (ph_ / .62) ** 2, 0, 1)), h)
+    col = np.where(thread_[:, None], base_ * tn * (1.25 + .5 * r1[:, None]) * (1.1 - .5 * ph_[:, None]), col)
     rs = np.random.default_rng(77)
     tear = np.full(len(p), 9., np.float32)
-    for k, cnt, wide in (('skirt', 13, .0075), ('over', 4, .006), ('shawl', 9, .0065)):
+    for k, cnt, wide in (('skirt', 15, .0070), ('over', 5, .006), ('shawl', 8, .0060)):
         m = kd == k
         if not m.any():
             continue
@@ -1270,16 +1303,17 @@ def paint_rags(size, nbase, ao):
             dd = np.abs(mu[m] - x0 - sl * hd[m] - (n2[m] - .5) * .010) - half
             dd = np.where(hd[m] < ln, dd, 9)
             tear[m] = np.minimum(tear[m], dd)
-        for _ in range({'skirt': 9, 'over': 3, 'shawl': 7}[k]):                         # moth and spark holes
+        for _ in range({'skirt': 7, 'over': 2, 'shawl': 3}[k]):                         # moth and spark holes
             x0, y0, rr = rs.uniform(0, W_), rs.uniform(.12, .9) * L_, rs.uniform(.003, .0115)
             tear[m] = np.minimum(tear[m], np.hypot((mu[m] - x0) * rs.uniform(.7, 1.4), hd[m] - y0) - rr * (.55 + .9 * n2[m]))
     for k in ('over', 'shawl'):                                                              # the free sides are torn, too
         m = kd == k
         W_ = mu[m].max()
         tear[m] = np.minimum(tear[m], np.minimum(mu[m], W_ - mu[m]) - .016 * smoothstep(.35, .75, fbm(np.stack([mv[m] * 30, mv[m] * 0 + (mu[m] > W_ / 2) * 7, mv[m] * 0], 1), 3, 75)) + (n3[m] - .5) * .003)
-    weft = np.abs(np.mod(mv / (SACK.tile / NV), 1) - .5) * 2
-    rw = np.abs(np.sin(np.floor(mv / (SACK.tile / NV)) * 91.7 + 1.3) * 43758.5453) % 1
-    alpha = np.where(tear < 0, np.where((weft < .55) & (rw > .74) & (tear > -.005), alpha, 0), alpha)       # a few threads still span the tear
+    wv = (mv + .0012 * np.sin(mu * 260 + mv * 90)) / (pitch * 1.25)
+    weft = np.abs(np.mod(wv, 1) - .5) * 2
+    rw = np.abs(np.sin(np.floor(wv) * 91.7 + 1.3) * 43758.5453) % 1
+    alpha = np.where(tear < 0, np.where((weft < .45) & (rw > .66) & (tear > -.0065), alpha, 0), alpha)       # a few threads still span the tear
     edge = np.minimum(np.where(cloth_, tear, 9), np.where(cloth_, ed - hole_, 9))
     worn = np.exp(-np.clip(edge, 0, 1) / .0035)
     col = lerp(col, col * 1.9 + .015, (worn * .55)[:, None])
@@ -1311,7 +1345,7 @@ def paint_rags(size, nbase, ao):
     col *= (1 - .45 * np.clip(1 - occ, 0, 1))[:, None]
     g = lambda x, c=1: (lambda o: (o.__setitem__(sel, np.asarray(x, np.float32).reshape(len(p), -1)), o)[1])(np.zeros((size, size, c), np.float32))
     H, T = push_pull(g(h), M)[..., 0], push_pull(g(tx), M)[..., 0]
-    nor = blend_normals(height_to_normal(H, np.maximum(T, 1e-5)), np.where(M[..., None], g(dn, 3), np.array([.5, .5, 1], np.float32)), .8)
+    nor = blend_normals(height_to_normal(H, np.maximum(T, 1e-5)), np.where(M[..., None], g(dn, 3), np.array([.5, .5, 1], np.float32)), .55)
     nor = blend_normals(nbase, nor)
     orm = push_pull(np.stack([ao, g(np.clip(.86 + .1 * (n2 - .5) + .05 * r, .6, 1))[..., 0], np.zeros((size, size), np.float32)], -1), M)
     al = np.where(M, g(alpha)[..., 0], 1)
@@ -1446,9 +1480,9 @@ rig.socket('head', 'head', rig.to_rest('head', top_ + V(0, .02, 0)))
 half = lambda a_, s_: np.asarray(to_img(a_).resize((s_, s_), Image.LANCZOS), np.float32) / 255
 mesh = [Part.join('m_body', 'leather_ash', skin_parts + claws + teeth), Part.join('m_rags', 'cloth_rags', RAGS), Part.join('m_gear', 'metal_hook', GEAR), Part.join('m_eyes', 'glow_eyes', [parts['eyeL'], parts['eyeR']])]
 MATS = {
-    'leather_ash': dict(color=tex_s['c'], normal=tex_s['n'], orm=half(tex_s['o'], BS // 2), emissive=half(tex_s['e'], BS // 2), emissiveFactor=[1, 1, 1], emissiveStrength=1.15, metallic=0, quality=91, normalQuality=88, ormQuality=82),
-    'cloth_rags': dict(color=np.concatenate([rc_, ra_[..., None]], -1), normal=rn_, orm=half(ro_, RS // 2), metallic=0, alphaMode='MASK', alphaCutoff=.5, doubleSided=True, quality=90, normalQuality=86, ormQuality=80),
-    'metal_hook': dict(color=gc_, normal=gn_, orm=half(go_, GS // 2), quality=90, normalQuality=88),
+    'leather_ash': dict(color=tex_s['c'], normal=tex_s['n'], orm=half(tex_s['o'], BS // 2), emissive=half(tex_s['e'], BS // 2), emissiveFactor=[1, 1, 1], emissiveStrength=2.1, metallic=0, extras={'metres': uv_metres(skin_parts[0]), 'ultra': 'pilot/assets/ultra/wicht.glb'}, quality=89, normalQuality=84, ormQuality=80),
+    'cloth_rags': dict(extras={'metres': uv_metres(next(p for p in RAGS if p.name == 'shawl'))}, color=np.concatenate([rc_, ra_[..., None]], -1), normal=rn_, orm=half(ro_, RS // 2), metallic=0, alphaMode='MASK', alphaCutoff=.5, doubleSided=True, quality=88, normalQuality=80, ormQuality=78),
+    'metal_hook': dict(extras={'metres': uv_metres(joined(GEAR))}, color=gc_, normal=gn_, orm=half(go_, GS // 2), quality=90, normalQuality=88),
     'glow_eyes': dict(color=ec_, emissive=ee_, emissiveFactor=[1, 1, 1], emissiveStrength=2.2, roughness=.12, metallic=0, quality=88)}
 out = next((x for x in sys.argv[1:] if x.endswith('.glb')), TMP + 'fast.glb' if FAST else OUT)
 dims = {'height': HEIGHT, 'hipsY': float(P['hips'][1]), 'thighY': float(P['thighL'][1]), 'shinY': float(P['shinL'][1]), 'ankleY': float(P['footL'][1]), 'shoulderY': float(P['upperArmL'][1])}

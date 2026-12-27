@@ -1,12 +1,15 @@
 // Picture of the comparison page.
-//   node pilot/tools/shot.mjs --out x.png [--look real|old|split] [--quality low|medium|high] [--mobile] [--size 844x390] [--upright]
+//   node pilot/tools/shot.mjs --out x.png [--look real|old|split] [--quality low|medium|high|ultra] [--mobile] [--size 844x390] [--upright]
 //     --poi hof | --at x,z   party position      --yaw r --pitch r   camera (0 looks to +Z)
 //     --closeup kael|milo|wicht  --angle r (0 = straight at the face)  --whole 0..1 (face … whole figure)  --up r
 //     --clip name[@0..1]  freeze that clip of the close-up figure (or of Kael) at a moment     --foes n   call foes first
 //     --wait s  simulated seconds before the picture     --nohud     --assets dir  characters from another folder
 //     --walk x,y  hold the stick for the time of --wait    --frames n --every s   a contact strip: x-0.png, x-1.png …
-//     --dpr n  device pixels per CSS pixel
+//     --dpr n  device pixels per CSS pixel     --eval js  run with P = window.__pilot right before the picture (for tuning)
+//     --keep  no simulation before the picture: the same moment again (with another --eval)
+//     --settle n  extra pictures until it counts as finished (default: what the tier needs)
 //   Several pictures from one page load: --batch '[{"out":"a.png","poi":"hof"},{"out":"b.png","closeup":"milo"}]'
+import fs from 'node:fs';
 import { openPilot, parseArgs, outPath, MOBILE, DESKTOP } from './lib.mjs';
 
 const args = parseArgs();
@@ -31,7 +34,7 @@ try {
       const who = { kael: 0, milo: 1, wicht: 2 }[o.closeup];
       if (who !== undefined) { pilot.closeup.start(who); pilot.closeup.pose(num(o.angle, 0.35), num(o.whole, 0), num(o.up, 0)); }
       if (o.walk) { const [x, y] = o.walk.split(',').map(Number); G.input.simulateMove(x, y); }
-      const n = Math.max(2, Math.round(num(o.wait, 1.5) * 30));
+      const n = o.keep ? 0 : Math.max(2, Math.round(num(o.wait, 1.5) * 30));
       for (let i = 0; i < n; i++) { if (i % 10 === 0) P.pilot.bodyTick = i; G.game.manual = true; if (!o.walk) look(); G.game.frame(1 / 30, false); if (i % 3 === 0) P.follow(); if (i % 10 === 9) await new Promise((r) => setTimeout(r)); }
       if (!o.frames) G.input.simulateMove(0, 0);
       if (o.clip) {
@@ -47,9 +50,11 @@ try {
     const count = Number(o.frames ?? 1);
     for (let i = 0; i < count; i++) {
       if (i) await s.page.evaluate((t) => { const P = window.__pilot; for (let k = 0; k < Math.max(1, Math.round(t * 30)); k++) { P.G.game.frame(1 / 30, false); P.follow(); } }, Number(o.every ?? 0.1));
-      const st = await s.page.evaluate(() => window.__pilot.draw(1));
+      const said = !i && o.eval && await s.page.evaluate(`(async () => { const P = window.__pilot; ${o.eval} })()`);
+      if (said) console.log('  ', JSON.stringify(said));
+      const st = await s.page.evaluate(([settle, grab]) => { const P = window.__pilot, st = P.draw(1, settle ?? undefined); if (grab) st.png = P.G.renderer.three.domElement.toDataURL('image/png'); return st; }, [i && o.settle === undefined ? 0 : o.settle === undefined ? null : Number(o.settle), !!o.nohud]);
       const file = count > 1 ? out.replace(/(\.\w+)$/, `-${i}$1`) : out;
-      await s.page.screenshot({ path: file });
+      if (st.png) fs.writeFileSync(file, Buffer.from(st.png.split(',')[1], 'base64')); else await s.page.screenshot({ path: file, timeout: 90000 });      // without the page around it the canvas itself is quicker
       if (!i) console.log(`${file}\n  ${await s.page.evaluate(() => window.__pilot.pilot.look)} · ${st.calls} draw calls · ${Math.round(st.triangles / 1000)}k triangles · ${st.width}x${st.height}`);
     }
     await s.page.evaluate(() => window.__pilot.G.input.simulateMove(0, 0));

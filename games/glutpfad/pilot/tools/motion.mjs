@@ -1,4 +1,5 @@
-// Contact strips of real movement (the game plays, nothing is posed): node pilot/tools/motion.mjs --out dir --jobs '[…]' [--size 420x420]
+// Contact strips of real movement (the game plays, nothing is posed): node pilot/tools/motion.mjs --out dir --jobs '[…]' [--size 420x420] [--quality ultra] [--settle 5]
+//   (--settle: with ultra, extra pictures of the same moment before each one is taken; the camera of a strip jumps between them)
 //   job: { name, who: hero|milo|foe, at: poi, stick: [x, y], act: [[seconds, action, held seconds]], clip: name (played on `who`),
 //          foes: n, cam: { angle (radians from the face), dist, up, aim }, warm: s, n: pictures, every: s, look }
 import { openPilot, parseArgs, outPath } from './lib.mjs';
@@ -29,15 +30,15 @@ try {
       M.run(o.warm ?? 1); M.yaw = subject.yaw;
     }, job);
     for (let i = 0; i < n; i++) {
-      await s.page.evaluate(([i, every]) => {
+      await s.page.evaluate(([i, every, settle]) => {
         const P = window.__pilot, { G } = P, M = window.__motion, c = { angle: 2.5, dist: 3.2, up: 0.5, aim: 0.5, ...M.o.cam };
         if (i) M.run(every);
         const h = M.subject.height ?? 1.7, p = M.subject.group.position, a = M.yaw + c.angle, cam = G.camera;
         cam.position.set(p.x + Math.sin(a) * c.dist, 0, p.z + Math.cos(a) * c.dist);
         cam.position.y = Math.max(p.y + h * c.aim + c.up, G.level.heightAt(cam.position.x, cam.position.z) + 0.2);
         cam.lookAt(p.x, p.y + h * c.aim, p.z); cam.fov = c.fov ?? 40; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-        P.draw(1);
-      }, [i, job.every ?? 0.1]);
+        P.draw(1, settle ?? Math.min(5, P.pilot.post.settle));
+      }, [i, job.every ?? 0.1, args.settle === undefined ? null : Number(args.settle)]);
       await s.page.screenshot({ path: outPath(`${args.out}/${job.name}-${String(i).padStart(2, '0')}.png`) });
     }
     console.log(job.name, await s.page.evaluate(() => `${window.__motion.subject.anim.current} t=${window.__motion.t.toFixed(2)}`));

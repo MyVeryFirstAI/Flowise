@@ -1,6 +1,6 @@
 // Grafik-Pilot: one small scene with the real game systems in two looks, "Bisher" (the finished game) and "Realistisch".
 // Same place, same moment, same camera; only the look that is shown is updated and drawn. Nothing is saved.
-//   URL: ?look=old  start in the old look   ?quality=low|medium|high  fixed tier   ?touch=1  touch controls
+//   URL: ?look=old  start in the old look   ?quality=low|medium|high|ultra  fixed tier   ?touch=1  touch controls
 //        ?assets=<dir>  characters from another folder (tests)       ?hooks=1  window.__pilot for the tools
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
@@ -29,7 +29,9 @@ import { createScript } from '../../src/story/script.js';
 import { buildCharacter } from '../../src/entities/characters.js';
 import { EXTRA_CHAPTERS } from '../../src/story/chapters/index.js';
 import PILOT from './chapter.js';
-import { countFetches, loadedBytes, onLoadProgress, setTextureLimit } from './glb.js';
+import { countFetches, loadedBytes, onLoadProgress, setFineTextures, setTextureLimit } from './glb.js';
+import { feature, isUltra, prepareTier, setPilotTier, TIER_NAMES } from './tier.js';
+import { installPost } from './post.js';
 import { BODIES, prepareCharacter, dress, bodies, updateBodies, bodyStats } from './realCharacter.js';
 import { createCloseup } from './closeup.js';
 import { createPanel } from './panel.js';
@@ -37,18 +39,19 @@ import { createFinish } from './finish.js';
 import { realPortrait } from './portrait.js';
 
 const params = new URLSearchParams(location.search);
-const TIERS = ['low', 'medium', 'high'];
-const TIER_NAMES = { low: 'niedrig', medium: 'mittel', high: 'hoch' };
+const TIERS = ['low', 'medium', 'high'];                  // what "auto" moves between; ultra is only ever chosen by hand
 const WAITING = 3, MOST_FOES = 6;
 const FPS_WINDOW = 3, FPS_FLOOR = 27, FPS_BAD = 17;       // seconds per average; below this the realistic look steps down
+const FPS_FULL = 54, OFFER_AFTER = 7;                     // so many full windows in a row (~20 s) and the page mentions ultra, once
 const SCALES = [1, 0.82, 0.68];                           // share of the resolution once the lowest tier is reached
+const CALM = { low: 210e3, medium: 240e3, high: 550e3 };  // between 82 % and 100 % of the game's own goals
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const mb = (bytes) => (bytes / 1e6).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** Current state of the page. */
 const pilot = {
   look: 'old', busy: false, split: false, frozen: false, world: null, realReady: false, missing: [], warm: new Set(),
-  quality: { mode: 'auto', tier: 'medium', step: 0 }, fps: 0, closeup: null, panel: null, finish: null, ready: false,
+  quality: { mode: 'auto', tier: 'medium', step: 0 }, fps: 0, closeup: null, panel: null, finish: null, post: null, ready: false,
 };
 
 // ───────────────────────────────────────────── boot ─────────────────────────────────────────────
@@ -85,12 +88,13 @@ async function main() {
   G.ui = createUI(uiRoot); G.ui.init();
   G.touch = createTouchControls(uiRoot, { abilities: ABILITIES });
   G.game = createGame();
+  pilot.post = installPost(G.renderer);
   if (params.get('hooks')) G.renderer.three.debug.checkShaderErrors = true;
   tameGame();
 
   pilot.quality.tier = params.get('quality') ?? G.renderer.quality;
   if (params.get('quality')) pilot.quality.mode = pilot.quality.tier;
-  pilot.closeup = createCloseup({ onShow: (name) => pilot.panel.closeup(true, name), onEnd: () => pilot.panel.closeup(false), foe: () => nearestFoe() ?? (livingFoes().length < MOST_FOES ? callFoes(1, 'idle')[0] : nearestFoe(Infinity)) });
+  pilot.closeup = createCloseup({ onShow: (name) => pilot.panel.closeup(true, name), onEnd: () => pilot.panel.closeup(false), focus: (f) => { pilot.post.focus = f; }, foe: () => nearestFoe() ?? (livingFoes().length < MOST_FOES ? callFoes(1, 'idle')[0] : nearestFoe(Infinity)) });
   pilot.panel = createPanel(document.getElementById('pilot'), {
     look: (look) => run(() => (look === 'split' ? showSplit() : setLook(look))),
     foes: () => { if (!pilot.busy && !pilot.split) { callFoes(3, 'hunt'); } },
@@ -98,9 +102,8 @@ async function main() {
     next: () => pilot.closeup.next(),
     leave: () => pilot.closeup.stop(),
     zoom: () => pilot.closeup.toggleZoom(),
-    retry: () => run(() => setLook('real')),
     drag: (dx, dy) => pilot.closeup.drag(dx, dy),
-    quality: (mode) => setQualityMode(mode),
+    quality: (mode) => run(() => setQualityMode(mode)),
   });
 
   EXTRA_CHAPTERS.push({ warm: ['wicht'], recap: '', triggers: [], npcs: [], ...PILOT, script: [{ do: 'wait', t: 1e9 }] });
@@ -120,11 +123,16 @@ async function main() {
     unwatch();
     progress('Die Szene wird eingekleidet …', 1);
     await sleep(30);
+    let short = !(await readyTier(pilot.quality.tier)) && pilot.quality.tier === 'ultra';
+    if (short) { pilot.quality.tier = pilot.quality.mode = 'high'; await setFineTextures(false); }
     await setLook('real', { fade: false });
+    if (pilot.quality.tier === 'ultra' && !(await readyTier('ultra'))) { short = true; await setQualityMode('high'); }          // the world has announced its own files only now
+    if (short) setTimeout(refuseUltra, 1500);
   } else pilot.panel.look('old');
   if (pilot.look === 'old') G.renderer.setQuality(params.get('quality') ?? 'auto');
   startMeter();
   pilot.ready = true;
+  pilot.panel.ready();
   window.__glutReady?.();
   G.ui.toast(isTouchFirst() ? 'Gegner warten auf der Wiese.' : 'Gegner warten auf der Wiese (WASD, Maus).', { dur: 4.5 });
 }
@@ -164,7 +172,13 @@ function tameGame() {
     render(dt);
     countFrame();
   };
-  G.events.on('graphics:restored', () => window.__glutNote?.('Die Grafik wurde vom Gerät neu gestartet. Bitte lade die Seite neu.', true));
+  G.events.on('graphics:restored', () => {
+    if (params.get('quality') === 'ultra') {               // most likely too much for this device: the next start is a calmer one
+      params.set('quality', 'high');
+      try { history.replaceState(null, '', `?${params}`); } catch { /* an embedded page may not change its address */ }
+    }
+    window.__glutNote?.('Die Grafik wurde vom Gerät neu gestartet. Bitte lade die Seite neu.', true);
+  });
 }
 
 function prepareHero() {
@@ -229,7 +243,7 @@ async function fetchReal() {
 /** Half a new look under the old name would spoil the comparison: say what happened and offer another try. */
 function refuseReal() {
   pilot.panel.look('old');
-  pilot.panel.note('Ein Teil der realistischen Grafik konnte nicht geladen werden. Bitte noch einmal versuchen.', 'Nochmal laden');
+  pilot.panel.note('Ein Teil der realistischen Grafik konnte nicht geladen werden. Bitte noch einmal versuchen.', 'Nochmal laden', () => run(() => setLook('real')));
 }
 
 /** Everything a look may change in the scene besides its own objects, taken before and after the new world was made. */
@@ -273,8 +287,10 @@ function applyLook(look) {
   else if (!real && pilot.ownEnv) { G.scene.environment = null; G.scene.environmentIntensity = 1; pilot.ownEnv = false; }
   if (real) { for (const a of G.actors) dressActor(a); pilot.spare?.real?.setActive(true); }
   else for (const b of bodies) b.setActive(false);
-  (pilot.finish ??= createFinish()).setActive(real);
-  if (real) applyQuality(); else { G.settings.quality = params.get('quality') ?? 'auto'; G.renderer.setQuality(G.settings.quality); }
+  (pilot.finish ??= createFinish({ post: pilot.post })).setActive(real);
+  pilot.post.setActive(real);
+  if (real) applyQuality(); else { setPilotTier('medium'); G.settings.quality = params.get('quality') ?? 'auto'; G.renderer.setQuality(G.settings.quality); }
+  G.renderer.stats.triangles = CALM[G.renderer.quality] ?? CALM.medium;      // see wrapView: the last picture was the other look's
   G.renderer.three.shadowMap.needsUpdate = true;
   document.body.dataset.look = look;
 }
@@ -304,13 +320,31 @@ async function setLook(look, { fade = true } = {}) {
   applyLook(look);
   if (!pilot.warm.has(look)) {
     pilot.warm.add(look);
-    if (look === 'real') { keepShaders(); panel.portrait(realPortrait('halfling')); }
-    G.game.warming = true;
-    try { await G.renderer.warmUp(); } finally { G.game.warming = false; }
+    if (look === 'real') {
+      keepShaders(); panel.portrait(realPortrait('halfling'));
+      await Promise.race([pilot.finish.ready, sleep(8000)]);        // the effects' pictures, so that nothing has to be uploaded in the first fight
+    }
+    await warmShaders();
   }
   resetMeter();
   G.game.lastNow = performance.now();
   if (fade) { await sleep(40); await panel.curtain(false); }
+}
+
+/** All shaders of the look behind the curtain. Ultra changes geometries with its first picture, throws a shadow from the fire and has a lens for close-ups: once with all of that, and again. */
+async function warmShaders() {
+  const R = G.renderer, { cam } = G;
+  G.game.warming = true;
+  try {
+    await R.warmUp();
+    if (pilot.look !== 'real' || !isUltra()) return;
+    const mode = cam.mode, { focus } = pilot.post, at = G.player.pos, fire = pilot.world?.fire ?? G.level.pos?.('hof'), before = G.camera.position.clone();
+    for (const i of [0, 1]) { R.three.shadowMap.needsUpdate = true; R.render(0); if (i) await R.warmUp(); }
+    cam.mode = 'closeup'; pilot.post.focus = { subject: G.player, dist: 2, deep: 0.2, open: 1, near: true };
+    R.render(0);
+    if (fire && at) { G.camera.position.set(fire.x + 4, G.level.heightAt(fire.x + 4, fire.z) + 1.7, fire.z); G.camera.updateMatrixWorld(); pilot.post.focus.near = false; R.render(0); R.render(0); }
+    cam.mode = mode; pilot.post.focus = focus; G.camera.position.copy(before); G.camera.updateMatrixWorld();
+  } finally { G.game.warming = false; }
 }
 
 /** One hidden Fahlwicht keeps the shaders of its kind alive while none is on the field, so the next one appears without a stutter. */
@@ -349,7 +383,12 @@ function wrapView() {
   level.prepareView = (camera) => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    // The old place draws less of itself when many triangles were drawn last (props.js, relieve). The new look's own must not count for that,
+    // or "Bisher" would come back with half its meadow: a number in its calm band keeps everything as it was.
+    const { stats, quality } = G.renderer, drawn = stats.triangles;
+    if (pilot.look === 'real') stats.triangles = CALM[quality] ?? CALM.medium;
     old(camera);
+    stats.triangles = drawn;
     if (pilot.look !== 'real') return;
     updateBodies();
     pilot.finish?.update(camera);
@@ -373,7 +412,7 @@ async function showSplit() {
     const tier = pilot.quality.tier;
     if (look === 'old') G.renderer.setQuality(tier);        // the same tier on both sides
     pilot.drawFrozen = true;
-    for (let i = 0; i < 2; i++) { G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(0); }
+    for (let i = 0; i < 2 + pilot.post.settle; i++) { G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(0); }
     pilot.drawFrozen = false;
   };
   pilot.lookBefore = pilot.look;
@@ -395,26 +434,67 @@ function endSplit() {
 
 // ───────────────────────────────────────────── quality & numbers ─────────────────────────────────────────────
 
+/** Files and finer pictures a tier wants; the running picture stays as it is meanwhile. @returns {Promise<boolean>} everything there */
+async function readyTier(tier) {
+  const fine = tier === 'ultra' ? setFineTextures(true).then(() => 0, (err) => { console.warn('[pilot] pictures', err); return 1; }) : 0;
+  const failed = await Promise.all([prepareTier(tier), fine]);
+  return !(failed[0] + failed[1]);
+}
+/** Half of ultra would neither look nor run as promised: "hoch" it is, with a word and another try. */
+function refuseUltra() {
+  pilot.panel.note('Die Dateien für „Ultra“ konnten nicht ganz geladen werden. Es geht mit „hoch“ weiter.', 'Nochmal versuchen', () => run(() => setQualityMode('ultra')));
+}
+
 function applyQuality() {
   const { tier, step } = pilot.quality, R = G.renderer;
+  setPilotTier(tier);
   G.settings.quality = tier;
   R.setQuality(tier);
+  if (tier === 'ultra') G.sky.setQuality('high');          // the game's own shadow, in case the cascades of post.js cannot run
   if (step > 0) { R.scale = SCALES[step]; R.resize(); }
+  if (tier === 'ultra') pilot.world?.setQuality?.('high');
   pilot.world?.setQuality?.(tier);
   pilot.finish?.tier();
+  pilot.post.tier();
   pilot.panel.quality(pilot.quality.mode, tier);
 }
 
-function setQualityMode(mode) {
-  const q = pilot.quality;
-  q.mode = mode; q.step = 0;
-  if (mode !== 'auto') q.tier = mode;
-  if (pilot.look === 'real') applyQuality(); else pilot.panel.quality(q.mode, q.tier);
+/** A tier by hand. Ultra (and the way back) changes files, shaders and shadows: behind the curtain, with progress before. */
+async function setQualityMode(mode) {
+  const q = pilot.quality, was = q.tier, to = mode !== 'auto' ? mode : was === 'ultra' ? 'high' : was, { panel } = pilot;
+  if (pilot.look !== 'real') { q.mode = mode; q.step = 0; q.tier = to; panel.quality(q.mode, q.tier); resetMeter(); return; }
+  if (pilot.split) endSplit();
+  const deep = to !== was && (to === 'ultra' || was === 'ultra');
+  if (deep) {
+    if (to === 'ultra') {
+      const before = loadedBytes();
+      const off = onLoadProgress(({ loaded, total }) => { const n = loaded - before.loaded, all = total - before.total; if (all > 0) panel.loading(`${mb(n)} von ${mb(all)} MB`, n / all); });
+      panel.loading('feinere Bilder …', 0);
+      let there = false;
+      try { there = await readyTier(to); } finally { off(); panel.loading(null); }
+      if (!there) {
+        setFineTextures(false).catch((err) => console.warn('[pilot] pictures', err));
+        await setQualityMode('high');
+        refuseUltra();
+        return;
+      }
+    }
+    await panel.curtain(true);
+  }
+  q.mode = mode; q.step = 0; q.tier = to;
+  applyQuality();
+  if (deep) {
+    await warmShaders();
+    if (to !== 'ultra') setFineTextures(false).catch((err) => console.warn('[pilot] pictures', err));
+  }
   resetMeter();
+  meter.full = 0;
+  if (deep) { G.game.lastNow = performance.now(); await sleep(40); await panel.curtain(false); }
 }
 
 /** The realistic look is too slow: less of it, and say so. */
 function stepDown() {
+  meter.offered = true;                                    // this device has shown its limit
   const q = pilot.quality, i = TIERS.indexOf(q.tier);
   if (i > 0) { q.tier = TIERS[i - 1]; pilot.panel.note(`Es ruckelte – die Qualität steht jetzt auf „${TIER_NAMES[q.tier]}“.`); }
   else if (q.step < SCALES.length - 1) { q.step++; pilot.panel.note('Es ruckelte – das Bild wird jetzt etwas gröber gezeichnet.'); }
@@ -423,7 +503,7 @@ function stepDown() {
   resetMeter();
 }
 
-const meter = { from: 0, frames: 0, slow: 0, wait: 0 };
+const meter = { from: 0, frames: 0, slow: 0, wait: 0, full: 0, offered: false };
 function resetMeter() { meter.from = performance.now(); meter.frames = 0; meter.slow = 0; meter.wait = 2; }
 function countFrame() { meter.frames++; }
 function startMeter() {
@@ -436,15 +516,35 @@ function startMeter() {
     pilot.fps = meter.frames / t;
     meter.from = now; meter.frames = 0;
     pilot.panel.stats(numbers());
-    if (pilot.look !== 'real' || pilot.quality.mode !== 'auto') { meter.slow = 0; return; }
+    if (pilot.look !== 'real') { meter.slow = 0; return; }
+    if (isUltra()) { adviseUltra(); return; }
+    offerUltra();
+    if (pilot.quality.mode !== 'auto') { meter.slow = 0; return; }
     meter.slow = pilot.fps < FPS_FLOOR ? meter.slow + 1 : 0;
     if (meter.slow >= 2 || (meter.slow && pilot.fps < FPS_BAD)) stepDown();
   }, 1000);
 }
 
+/** The picture stayed fluent for a while on "mittel" or "hoch": say once that there is more. */
+function offerUltra() {
+  if (meter.offered || pilot.busy || pilot.closeup.active || !pilot.post.canUltra) return;
+  meter.full = pilot.fps >= FPS_FULL && TIERS.indexOf(pilot.quality.tier) > 0 && !pilot.quality.step ? meter.full + 1 : 0;
+  if (meter.full < OFFER_AFTER) return;
+  meter.offered = true;
+  pilot.panel.note('Es läuft flüssig – dein Gerät schafft vielleicht noch mehr: „Ultra“ mit feinerem Licht, weichen Schatten und Dunst.', 'Ultra ausprobieren', () => run(() => setQualityMode('ultra')));
+}
+/** Ultra was wished for, so nothing is taken away unasked; but the way back is offered. */
+function adviseUltra() {
+  meter.slow = pilot.fps < FPS_FLOOR ? meter.slow + 1 : 0;
+  if (meter.slow < 2 || meter.advised) return;
+  meter.advised = true;
+  pilot.panel.note(`Mit „Ultra“ sind es hier nur ${Math.round(pilot.fps)} Bilder pro Sekunde. „Hoch“ läuft flüssiger.`, 'Auf „Hoch“ stellen', () => run(() => setQualityMode('high')));
+}
+
 function numbers(state) {
   const s = G.renderer.stats, R = G.renderer;
   return { fps: state === undefined ? Math.round(pilot.fps) : null, state, triangles: s.triangles, calls: s.calls, bytes: loadedBytes().loaded,
+    gpu: pilot.look === 'real' ? pilot.post.gpuMs : 0,
     tier: TIER_NAMES[R.quality], width: s.width, height: s.height, look: pilot.look, auto: pilot.look === 'old' || pilot.quality.mode === 'auto' };
 }
 
@@ -457,10 +557,11 @@ async function run(job) {
 
 if (params.get('hooks')) {
   window.__pilot = { G, THREE, pilot, bodies, bodyStats, loadedBytes, callFoes,
-    setLook: (l) => run(() => (l === 'split' ? showSplit() : setLook(l))), setQuality: setQualityMode,
+    setLook: (l) => run(() => (l === 'split' ? showSplit() : setLook(l))), setQuality: (mode) => run(() => setQualityMode(mode)),
     /** Simulate n steps without drawing; run() hands the loop back. */
     async step(dt = 1 / 30, n = 1) { G.game.manual = true; for (let i = 0; i < n; i++) { G.game.frame(dt, false); if (i % 8 === 7) await sleep(0); } },
-    draw(n = 1) { for (let i = 0; i < n; i++) { G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(1 / 30); } return { ...G.renderer.stats }; },
+    /** Draw n pictures; where pictures add up over time (ultra) enough of them for a finished one, unless `settle` says otherwise. */
+    draw(n = 1, settle = pilot.look === 'real' ? pilot.post.settle : 0) { for (let i = 0; i < n + settle; i++) { G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(1 / 30); } return { ...G.renderer.stats }; },
     /** Let the bodies follow without a picture (cloth and feet need it between steps). */
     follow() { G.scene.updateMatrixWorld(); updateBodies(); },
     run() { G.game.manual = false; } };

@@ -4,7 +4,7 @@ import numpy as np
 from world_common import unit
 
 # layers of the building textures (world_tex.py: s0…s8)
-STONE, DRY, WOOD, PLANK, THATCH, PLASTER, ROCKS, MISC, BARK = range(9)
+STONE, DRY, WOOD, PLANK, THATCH, PLASTER, ROCKS, MISC, BARK, FIRBARK = range(10)
 
 
 def hash3(i, j, k, s):

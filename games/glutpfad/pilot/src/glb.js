@@ -5,8 +5,12 @@
 import * as THREE from '../../src/three.js';
 import { GLTFLoader, clone } from '../vendor/GLTFLoader.js';
 import { SIZES } from './sizes.js';
+import { isTouchFirst } from '../../src/core/stage.js';
 
 export { clone };
+
+/** Room for every picture of the highest tier in full size (about 630 MB)? Computers only; phones and tablets get the colour of the skin in 2048 and stay near 500 MB. */
+export const ROOMY = !isTouchFirst();
 
 /** Page root: works from a dev server and in the hosted artifact alike. */
 const ROOT = new URL('../../', import.meta.url);
@@ -122,23 +126,49 @@ function freeAfterUpload(texture) {
   };
 }
 
+const pictures = [];                     // every picture of a GLB with the way back to its bytes: {bytes(), type, normal, now, textures}
+let fine = false;
+
+/**
+ * Full size for the pictures of the heroes (colour of skin, hair and Kael's coat, relief of the skin; the rest stays at 1024, or a phone runs out of memory) (true), or back to the size this device started with (false). The bytes come
+ * from the GLB that lies in memory anyway; one picture after the other, so the peak stays low.
+ */
+export async function setFineTextures(on, most = 2048) {
+  fine = on;
+  for (const p of pictures) {
+    const want = on ? Math.max(p.normal, Math.min(most, p.fine)) : p.normal;
+    if (fine !== on) return;                                // changed one's mind meanwhile
+    if (want === p.now || (p.full && Math.min(want, p.full) === Math.min(p.now, p.full))) { p.now = want; continue; }
+    const map = await decodeImage(await p.bytes(), p.type, want);
+    p.now = want;
+    for (const t of p.textures) t.dispose();                // another size needs new storage on the graphics card
+    p.textures[0].source.data = map;
+    for (const t of p.textures) t.needsUpdate = true;
+    freeAfterUpload(p.textures[0]);
+  }
+}
+
 /** GLTFLoader plugin: pictures of a GLB without blob: URLs. */
 const plainImages = (parser) => {
-  const seen = new Map(), size = new Map(), hero = /(kael|milo)/.test(parser.options.path + (parser.options.pilotFile ?? ''));
+  const seen = new Map(), size = new Map(), known = new Map(), fine2k = new Set(), hero = /(kael|milo)/.test(parser.options.path + (parser.options.pilotFile ?? ''));
   const image = (t) => (t ? parser.json.textures[t.index]?.source ?? parser.json.textures[t.index]?.extensions?.EXT_texture_webp?.source : undefined);
   for (const m of parser.json.materials ?? []) {
     const pbr = m.pbrMetallicRoughness ?? {};
     if (hero && /^skin/i.test(m.name ?? '')) size.set(image(pbr.baseColorTexture), fineLimit);
+    if (hero && (ROOMY ? /^(skin|hair|cloth_coat)/i : /^skin/i).test(m.name ?? '')) { fine2k.add(image(pbr.baseColorTexture)); if (ROOMY && /^skin/i.test(m.name ?? '')) fine2k.add(image(m.normalTexture)); }
     size.set(image(pbr.metallicRoughnessTexture), limit < 2048 ? limit / 2 : limit);
   }
   parser.loadImageSource = (index) => {
-    if (seen.has(index)) return seen.get(index).then((t) => { t.userData.shared = true; const c = t.clone(); c.userData = { shared: true }; return c; });
+    if (seen.has(index)) return seen.get(index).then((t) => { t.userData.shared = true; const c = t.clone(); c.userData = { shared: true }; known.get(index).textures.push(c); return c; });
     const def = parser.json.images[index];
     const made = (async () => {
-      const bytes = def.bufferView !== undefined ? await parser.getDependency('bufferView', def.bufferView)
+      const read = async () => (def.bufferView !== undefined ? parser.getDependency('bufferView', def.bufferView)
         : def.uri.startsWith('data:') ? Uint8Array.from(atob(def.uri.split(',')[1]), (c) => c.charCodeAt(0)).buffer
-          : await fetchBytes((parser.options.path ?? '') + def.uri);
-      const texture = new THREE.Texture(await decodeImage(bytes, def.mimeType ?? TYPES[def.uri?.split('.').pop()], size.get(index) ?? limit));
+          : fetchBytes((parser.options.path ?? '') + def.uri));
+      const type = def.mimeType ?? TYPES[def.uri?.split('.').pop()], normal = size.get(index) ?? limit;
+      const texture = new THREE.Texture(await decodeImage(await read(), type, normal));
+      const note = { bytes: read, type, normal, fine: fine2k.has(index) ? 4096 : 1024, now: normal, full: Math.max(texture.image.width, texture.image.height) < normal ? Math.max(texture.image.width, texture.image.height) : 0, textures: [texture] };
+      known.set(index, note); pictures.push(note);
       texture.name = def.name ?? '';
       texture.flipY = false;
       texture.needsUpdate = true;

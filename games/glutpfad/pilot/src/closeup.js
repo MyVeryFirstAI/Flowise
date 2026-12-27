@@ -9,7 +9,7 @@ const FACE_TIME = 9, BODY_TIME = 9;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (t) => t * t * (3 - 2 * t);
 
-/** @param {{onShow:(name:string) => void, onEnd:() => void, foe:() => object|null}} host `foe` finds (or makes) a Fahlwicht to look at */
+/** @param {{onShow:(name:string) => void, onEnd:() => void, focus?:(f:object|null) => void, foe:() => object|null}} host `foe` finds (or makes) a Fahlwicht to look at */
 export function createCloseup(host) {
   const head = new THREE.Vector3(), aim = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), centre = new THREE.Vector3();
   let i = 0, t = 0, subject = null, zoom = null, pull = 0, hand = 0, tilt = 0, handT = 0, fov = 40, seen = false;
@@ -72,6 +72,7 @@ export function createCloseup(host) {
       for (const a of G.actors) if (a.alive) a._clip = null;          // the game chooses its clips anew
       G.input.setEnabled(true);
       G.cam.mode = 'follow';
+      if (host.focus) host.focus(null);
       G.camera.fov = fov; G.camera.updateProjectionMatrix();
       host.onEnd();
     },
@@ -115,6 +116,9 @@ export function createCloseup(host) {
       cam.position.copy(eye);
       cam.lookAt(aim);
       if (Math.abs(cam.fov - wide) > 0.01) { cam.fov = wide; cam.updateProjectionMatrix(); }
+      // the lens rests on the eyes; the closer it is, the sooner everything behind them melts away
+      const dist = eye.distanceTo(centre);
+      host.focus?.({ subject, dist: Math.max(0.25, dist - size * 0.03), deep: size * (0.085 + 0.42 * k), open: 1.15 - 0.72 * k, near: k < 0.35 });
       if (subject.visual?.real) subject.visual.real.lookAt = Math.cos(angle - subject.yaw) > 0.35 ? cam.position : null;
     },
   };

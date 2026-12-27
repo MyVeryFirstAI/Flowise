@@ -30,7 +30,7 @@
 .pl-list dt { color: var(--gp-parch-dim); }
 .pl-list dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .pl-cap { margin: 10px 0 5px; font-size: 13px; color: var(--gp-parch-dim); }
-.pl-tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.pl-tiers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 #pilot .pl-tier { min-height: 46px; padding: 0; border: 1px solid var(--gp-gold-dim); border-radius: 8px; background: rgba(40, 32, 22, 0.6); font-size: 14px; }
 #pilot .pl-tier.is-now { border-color: var(--gp-gold); color: var(--gp-gold-bright); }
 #pilot .pl-tier.is-on { background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
@@ -40,6 +40,10 @@
 .pl-pad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; cursor: grab; }
 .pl-shotbar { position: absolute; bottom: calc(var(--sb) + 10px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
 .pl-who { min-width: 5.6em; text-align: center; font: 600 20px/1 var(--gp-serif); color: var(--gp-gold-bright); text-shadow: var(--gp-text-shadow); }
+/* on touch screens the page's own buttons fold away while somebody plays (panel.js) */
+#pilot .pl-unfold { display: none; }
+#ui.is-touch ~ #pilot.is-folded:not(.is-shot):not(.is-split) .pl-switch, #ui.is-touch ~ #pilot.is-folded .pl-side .pl-act { display: none; }
+#ui.is-touch ~ #pilot.is-folded .pl-side .pl-unfold { display: block; }
 #pilot.is-shot .pl-side, #pilot.is-split .pl-side, #pilot.is-split .pl-info, #pilot.is-split .pl-shot { display: none; }
 #pilot.is-shot .pl-top, #pilot.is-split .pl-top { left: 50% !important; transform: translateX(-50%) !important; }
 body.is-closeup #ui, body.is-splitpic #ui { opacity: 0; }
@@ -75,7 +79,9 @@ body.is-bare #ui *, body.is-bare #pilot > :not(.pl-veil) * { pointer-events: non
 #pilot .pl-more { margin-top: 10px; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--gp-gold-bright); font-size: 14px; text-decoration: underline; }
 .pl-sources { max-height: 62cqh; overflow: auto; font-size: 13px; color: var(--gp-parch-dim); touch-action: pan-y; }
 .pl-sources p { margin: 0 0 7px; }
-#pilot .pl-again { margin: 8px 0 2px; min-height: 44px; padding: 0 16px; display: block; border: 0; border-radius: 22px; background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
+.pl-noteask { display: flex; gap: 10px; }
+#pilot .pl-later { margin: 8px 0 2px; min-height: 44px; padding: 0 14px; border: 1px solid var(--gp-gold-dim); border-radius: 22px; background: none; font-size: 14px; }
+#pilot .pl-again { margin: 8px 0 2px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
 .pl-note.is-on { pointer-events: auto; z-index: 5; }
 
 /* Milo as he looks in the realistic scene */
