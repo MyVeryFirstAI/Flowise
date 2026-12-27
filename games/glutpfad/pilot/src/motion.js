@@ -5,6 +5,8 @@
 //   await loadMotion()                       once; null when the files are missing (the bodies then follow the driver as before)
 //   const motion = createMotion(body)        null without data
 //   motion.update(dt, near)                  writes body.q (local rotations), body.hip and motion.feet; RealBody puts them on the ground
+//   motion.act('lever', { dur, loop, turn }) a deed the game has no clip for (ACTS below); ends by itself, or act(null)
+//   motion.speak = { on, energy, clip }      hands that go with the words (speech.js); motion.partner = actor to look at
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { loadAsset } from './glb.js';
@@ -29,11 +31,28 @@ const ARMS = {
   lantern: [[0, 0, 3], [-34, -4, 10], [-62, 0, 0], [0, 0, 0]],
   lanternHigh: [[0, 0, 8], [-66, -6, 14], [-58, 0, 0], [0, 0, 0]],
   close: [[0, 0, 6], [-24, -30, 4], [-92, 0, 0], [0, 0, 0]],                 // hand at the chest
+  loose: [[0, 0, 2], [3, 0, 9], [-24, 0, 0], [0, 0, 0]],                      // empty hands, hanging
+  bow: [[0, 0, 2], [6, 4, 15], [-26, 0, 0], [-30, -14, 4]],                  // carried by the grip beside the leg, upper limb forward
+  bowGuard: [[0, 0, 3], [-20, -10, 18], [-58, 0, 0], [22, -20, 6]],
+  bowRun: [[0, 0, 0], [16, 0, 20], [-58, 0, 0], [-26, -10, 0]],
+  axe: [[0, 0, 0], [6, -4, 16], [-34, 0, 0], [8, 0, 0]],                     // short haft, the head low before the knee
+  axeGuard: [[0, 0, 4], [-10, -12, 24], [-82, 0, 0], [-4, 0, -4]],
+  axeRun: [[0, 0, 0], [22, 4, 24], [-70, 0, 0], [10, 0, 0]],
+  shield: [[0, 0, 2], [2, 10, 16], [-46, 0, 0], [0, 0, 0]],
+  shieldGuard: [[0, 0, 6], [-34, 30, 20], [-78, 0, 0], [0, 0, 0]],
+  spear: [[0, 0, 4], [-6, -6, 14], [-58, 0, 0], [34, 0, 0]],                 // held at its middle, point forward and up
+  spearGuard: [[0, 0, 8], [18, -10, 26], [-88, 0, 0], [58, 0, 0]],
+  spearRun: [[0, 0, 4], [26, 0, 22], [-74, 0, 0], [36, 0, 0]],
+  club: [[0, 0, 4], [-4, -6, 16], [-24, 0, 0], [-2, 0, 0]],                  // so heavy that it hangs and nearly drags
+  clubGuard: [[0, 0, 8], [12, -8, 26], [-64, 0, 0], [12, 0, 0]],
+  clubRun: [[0, 0, 4], [20, 0, 24], [-44, 0, 0], [4, 0, 0]],
 };
 
 /**
  * How each body moves. gaits: clips by speed; idle, guard: standing at rest and in reach of a foe; bow: how far the chest may lean at rest, on guard, going (degrees); shots: clip of the driver → data.
- * A shot: legs = share of the driver's own steps, pull = share of the driver's hand path outside the dangerous moment, lag = seconds the blade comes later than the driver's.
+ * A shot: legs = share of the driver's own steps, bend = share of its back at the hit, pull = share of the driver's hand path outside the dangerous moment, lag = seconds the blade comes later than the driver's.
+ * right, left: what an arm does that carries something, { rest, guard, run } from ARMS; over: clips of the driver of which only the upper half is taken, the legs live on;
+ * two: blows in which the left hand holds the shaft, too; hunch: a back at least so bent in standing and going; waits: how somebody looks around { every, wide, down }.
  * stoop: a back at least so bent (degrees) and knees that never straighten, whatever the clip says; run: lean forward at full speed (radians).
  */
 const STYLE = {
@@ -53,8 +72,70 @@ const STYLE = {
     hang: 1, jerk: 1, breath: 1.2, lean: 0.6, bow: [40, 40, 46], stoop: 34,
   },
 };
-const LOCO = /^(idle|walk|run|crouch|crouch_walk|block|carry|talk|bow_hold)$/;
-const UPPER = /^(block|carry|talk|bow_hold)$/;                                  // arms and spine stay the driver's
+Object.assign(STYLE.human.shots, { throw: { clip: 'throw', legs: 0.5, pull: 0.3 } });
+Object.assign(STYLE.halfling.shots, { throw: { clip: 'throw', legs: 0.4, pull: 0.2 } });
+Object.assign(STYLE, {
+  elf: {
+    gaits: ['stroll', 'trip', 'jog', 'sprint'], back: 'back', side: ['sideL', 'sideR'], idle: 'grace', guard: 'ready', crouch: 'cower', sneak: 'stroll',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.02 }, attack3: { clip: 'strike3', legs: 0.8, pull: 0.5 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 },
+      dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
+    archer: true, left: { rest: 'bow', guard: 'bowGuard', run: 'bowRun' }, breath: 0.9, lean: 1.1, run: 0.13, bow: [7, 14, 9], waits: { every: 2.6, wide: 1.3, down: 0.12 },
+  },
+  dwarf: {
+    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', guard: 'ready', crouch: 'cower', sneak: 'trudge',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.5, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.5, lag: 0.02 }, attack3: { clip: 'chop', legs: 0.9, pull: 0.55, bend: 0.85 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.55 },
+      throw: { clip: 'throw', legs: 0.6, pull: 0.3 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
+    right: { rest: 'axe', guard: 'axeGuard', run: 'axeRun' }, left: { rest: 'shield', guard: 'shieldGuard', run: 'shield' },
+    breath: 1.3, lean: 0.7, run: 0.12, short: 0.86, sway: 1, bow: [8, 18, 12], waits: { every: 3.4, wide: 0.8, down: 0.2 },
+  },
+  villager_elder: {
+    gaits: ['elder', 'walk0', 'walk1'], idle: 'folded', guard: 'folded', crouch: 'cower', sneak: 'elder', shots: { death: { clip: 'crumple', free: true } },
+    breath: 1.5, lean: 0.4, short: 0.8, bow: [26, 26, 28], hunch: 20, tremble: 1, waits: { every: 4.2, wide: 0.6, down: 0.3 },
+  },
+  villager_eldress: {
+    gaits: ['stroll', 'trip', 'jog'], back: 'back', side: ['sideL', 'sideR'], idle: 'folded', guard: 'folded', crouch: 'cower', sneak: 'stroll', shots: { death: { clip: 'crumple', free: true } },
+    breath: 0.9, lean: 0.8, bow: [4, 8, 6], waits: { every: 2.2, wide: 1.0, down: 0.1 },
+  },
+  villager_f: {
+    gaits: ['stroll', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', guard: 'folded', crouch: 'cower', sneak: 'stroll', shots: { death: { clip: 'crumple', free: true } },
+    breath: 1, lean: 0.8, bow: [9, 12, 10], waits: { every: 2, wide: 1.1, down: 0.15 },
+  },
+  villager_m: {
+    gaits: ['trudge', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'ease', guard: 'ease', crouch: 'cower', sneak: 'trudge', shots: { death: { clip: 'crumple', free: true } },
+    breath: 1.2, lean: 0.8, sway: 0.7, bow: [12, 14, 13], waits: { every: 3, wide: 0.9, down: 0.22 },
+  },
+  wicht_speer: {
+    gaits: ['stalk', 'rush'], idle: 'lurk', guard: 'lurk', crouch: 'lurk', sneak: 'stalk',
+    shots: { throw: { clip: 'throw', legs: 0.4, pull: 0.35 }, death: { clip: 'crumple', free: true } },
+    right: { rest: 'spear', guard: 'spearGuard', run: 'spearRun' }, hang: 1, jerk: 1, breath: 1.2, lean: 0.6, bow: [34, 34, 40], stoop: 28,
+  },
+  haeuptling: {
+    gaits: ['trudge', 'stomp', 'run'], idle: 'stout', guard: 'stout', crouch: 'stout', sneak: 'trudge',
+    shots: { attack1: { clip: 'heavy', legs: 0.8, pull: 0.55 }, attack2: { clip: 'strike3', legs: 0.7, pull: 0.55 }, attack3: { clip: 'chop', legs: 0.95, pull: 0.55, bend: 0.9 }, roar: { clip: 'roar', legs: 0.5 }, death: { clip: 'fall', free: true } },
+    right: { rest: 'club', guard: 'clubGuard', run: 'clubRun' }, over: /^(special2|special3)$/, two: /^(attack1|attack3)$/,
+    breath: 2.2, lean: 0.5, sway: 1.3, bow: [26, 30, 30], hunch: 20, waits: { every: 1.6, wide: 0.9, down: 0.1 },
+  },
+});
+
+/**
+ * Deeds the game has no clip for. clip: data; dur: seconds; loop; upper: only the upper half (the legs live on), arms: 'R' or 'L' when the other hand is busy;
+ * then: what follows; steps: a round of deeds with a turn of the body each; pose: joints in degrees for what nobody recorded.
+ */
+const ACTS = {
+  lever: { clip: 'lever', dur: 1.15 }, beam: { clip: 'haul', dur: 1.8 }, lift: { clip: 'lift', dur: 0.95, then: 'raise' }, raise: { clip: 'raise', dur: 0.75, then: 'hold' }, hold: { clip: 'hold', loop: true, breath: 1.6 },
+  pick: { clip: 'pick', dur: 1.5 }, place: { clip: 'place', dur: 1.6 }, pile: { steps: [['pick', 0.95], ['place', -0.5]] },
+  hat: { clip: 'hat', dur: 2.1, upper: true, arms: 'R' }, drink: { clip: 'drink', dur: 1.5, upper: true, arms: 'R' }, weep: { clip: 'weep', loop: true, arms: 'R' }, sit: { clip: 'sit', loop: true }, kneel: { clip: 'kneel', loop: true },
+  cower: { clip: 'cower', loop: true }, roar: { clip: 'roar', dur: 2 }, throw: { clip: 'throw', dur: 0.9 },
+  /** Milo in the arms of his protector: legs dangle, the lantern goes up. */
+  lifted: { loop: true, air: true, pose: { hips: [6, 0, 0], spine: [4, 0, 0], chest: [-6, 0, 0], thighL: [-38, 4, 5], shinL: [46, 0, 0], footL: [22, 0, 0], thighR: [-22, -4, -5], shinR: [30, 0, 0], footR: [26, 0, 0],
+    shoulderL: [0, 0, 14], upperArmL: [-138, -10, 12], foreArmL: [-24, 0, 0], handL: [-10, 0, 0], shoulderR: [0, 0, -4], upperArmR: [-30, 10, -18], foreArmR: [-62, 0, 0], handR: [0, 0, 0] } },
+};
+const BUSY = /^(attack|heavy|dodge|stagger|hit|death|down|bow|special|throw|cast|block)/;                 // the game wants the body itself
+
+const LOCO = /^(idle|walk|run|crouch|crouch_walk|block|carry|talk|bow_draw|bow_hold|bow_release)$/;
+const UPPER = /^(block|carry|talk|bow_draw|bow_hold|bow_release)$/;             // arms and spine stay the driver's
+const OVER = /^(cast|interact|hit|blockhit|cheer|taunt|bash)$/;                 // the same, only the hips take part, too
+const BOW = { bow_draw: 'nock', bow_hold: 'aim', bow_release: 'loose' };
 
 // ── data ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -85,7 +166,8 @@ function unpack(table, bin) {
       con[f * 2] = view.getUint8(o + NJ * 6 + 22) / 255; con[f * 2 + 1] = view.getUint8(o + NJ * 6 + 23) / 255;
     }
     for (let j = 0; j < NJ; j++) { const l = Math.hypot(mean[j * 4], mean[j * 4 + 1], mean[j * 4 + 2], mean[j * 4 + 3]) || 1; for (let i = 0; i < 4; i++) mean[j * 4 + i] /= l; }
-    clips[name] = { name, n, q, ch, con, mean, dur: c.dur, speed: c.speed, side: c.side, loop: c.kind !== 'shot' };
+    let down = 0; for (let i = 0; i < con.length; i++) down += con[i];
+    clips[name] = { name, n, q, ch, con, mean, stance: down / con.length, dur: c.dur, speed: c.speed, side: c.side, loop: c.kind !== 'shot' };
   }
   return clips;
 }
@@ -180,9 +262,14 @@ class Motion {
     this.look = { yaw: 0, pitch: 0, ty: 0, tp: 0, t: 0, who: null, vy: 0 }; this.eyes = null; this.focus = new THREE.Vector3();
     this.twitch = { t: 1, x: 0, y: 0, z: 0 }; this.stutter = 0;
     const own = (n, side) => (n ? armPose(n, side) : null);
-    this.right = style.right && { rest: own(style.right, -1), guard: own('guard', -1), run: own('run', -1) };
-    this.left = style.left && { rest: own(style.left, 1), high: own('lanternHigh', 1) };
+    const arms = (def, side) => ({ rest: own(def.rest, side), guard: own(def.guard, side), run: own(def.run, side), tmp: own(def.rest, side) });
+    this.right = style.right && arms(typeof style.right === 'string' ? { rest: 'sword', guard: 'guard', run: 'run' } : style.right, -1);
+    this.left = typeof style.left === 'string' ? { rest: own(style.left, 1), high: own('lanternHigh', 1), light: true } : style.left ? arms(style.left, 1) : null;
+    /** A deed under way (ACTS), who is spoken with, and how much the hands take part in the words. */
+    this.deed = null; this.partner = null; this.partnerT = 0; this.speak = { on: 0, energy: 0.5, clip: 'talk1', u: Math.random(), w: 0 };
+    this.sway = 0; this.moodPose = { back: 0, head: 0 };
     this.close = armPose('close', -1);
+    if (style.archer) this.loose = [armPose('loose', 1), armPose('loose', -1)];                     // in the recording both hands were busy in front of the chest
     this.hang = style.hang ? [new Pendulum(this.reach, 2.6), new Pendulum(this.reach, 2.6)] : null;
     const pivot = body.bones.lanternPivot, light = body.bones.sock_lantern;
     this.lantern = pivot && light && body.rig.sockets.lantern?.parent ? { node: pivot, pendulum: new Pendulum(Math.max(0.12, tpl.id === 'halfling' ? 0.16 : 0.2), 2.4) } : null;
@@ -191,7 +278,7 @@ class Motion {
   }
 
   /** Start anew without fading (first picture, teleport). */
-  reset() { this.fresh = 0; this.pos.x = NaN; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); this.spin = 0; for (const f of this.feet) { f.planted = false; f.swing = -1; f.off.set(0, 0, 0); } if (this.lantern) this.lantern.pendulum.init = false; }
+  reset() { this.fresh = 0; this.speak.w = 0; this.pos.x = NaN; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); this.spin = 0; for (const f of this.feet) { f.planted = false; f.swing = -1; f.off.set(0, 0, 0); } if (this.lantern) this.lantern.pendulum.init = false; }
 
   // ── what is going on ──
 
@@ -278,7 +365,9 @@ class Motion {
     this.walk = damp(this.walk, goes ? smooth(0.3, 1.1, v) : 0, goes ? 11 : 9, dt);
     this.begin();
     const rest = 1 - this.walk;
-    if (rest > 0.001) {
+    const bow = style.archer && BOW[name];
+    if (rest > 0.001 && bow) this.add(clips[bow], bow === 'aim' ? this.idleT / clips.aim.dur * 0.5 : this.anim.time01, rest);
+    else if (rest > 0.001) {
       const g = this.guard * (style.guard ? 1 : 0), idle = clips[style.idle], ready = clips[style.guard], down = clips[style.crouch], c = this.low * 0.8;
       this.add(idle, this.idleT / idle.dur, rest * (1 - g) * (1 - c));
       this.add(ready, this.idleT / ready.dur, rest * g * (1 - c));
@@ -298,14 +387,14 @@ class Motion {
     if (back) angle = near180(angle + Math.PI);
     if (this.walk < 0.1) this.way = angle;
     this.way = damp(this.way, angle, 12, dt);
-    const slow = v / this.leg / this.size;                                         // what the pace feels like to legs of this length
+    const slow = v / this.leg * this.size;                                         // what the pace feels like to legs of this length
     const across = style.side && !back ? smooth(48, 80, Math.abs(this.way) / DEG) * (1 - smooth(2.6, 4, slow)) : 0;
     this.sideways = damp(this.sideways, across, 8, dt);
     const list = this.gaits ??= style.gaits.map((n) => clips[n]);
-    let stride = 0, rate = 0, pace = 0;
+    let stride = 0, rate = 0, pace = 0, reach = 0;
     const use = this.use ??= [];
     use.length = 0;
-    const note = (clip, w, speed) => { use.push(clip, w); stride += w * speed * clip.dur; rate += w / clip.dur; pace += w * speed; };
+    const note = (clip, w, speed) => { use.push(clip, w); stride += w * speed * clip.dur; rate += w / clip.dur; pace += w * speed; reach += w * speed * clip.dur * clip.stance; };
     const side = this.sideways;
     if (side > 0.001) { const c = clips[style.side[this.way > 0 ? 0 : 1]]; note(c, side, Math.hypot(c.speed, c.side)); }
     if (back) { const c = clips[style.back]; note(c, 1 - side, Math.abs(c.speed)); } else {
@@ -321,7 +410,8 @@ class Motion {
     // Pace beyond (or below) the recording: half of it is quicker steps, half longer ones.
     const own = rate / this.size, far = Math.max(0.15, slow / pace);
     let beat = own * Math.pow(far, 0.52) / (style.short ?? 1), long = v / this.leg / (stride * beat);
-    if (long > 1.5) { beat *= long / 1.5; long = 1.5; }
+    const most = Math.min(1.5, Math.max(0.7, 1.12 / reach));                          // no leg reaches farther than this while its foot stands
+    if (long > most) { beat *= long / most; long = most; }
     if (long < 0.55) { beat *= long / 0.55; long = 0.55; }
     this.stretch = damp(this.stretch, long, 14, dt);
     const was = this.phase;
@@ -355,7 +445,106 @@ class Motion {
     const { anim } = this, clip = this.clips[this.fromBack && def.back || def.clip];
     const u = def.loop ? this.t / clip.dur : anim.time01;
     this.begin(); this.add(clip, u, 1); this.take();
+    if (def.bend) {                                                                                 // the back goes down as far as the driver's does at the moment of the hit
+      const m = anim._clip?.marks ?? {}, a = m.start ?? 0.4, b = m.end ?? 0.6, w = def.bend * smooth(a - 0.16, a + 0.02, u) * (1 - smooth(b + 0.1, 1, u));
+      for (const j of [HIPS, SPINE, CHEST]) this.q[j].slerp(this.body.driver[j].quaternion, w);
+    }
     this.walk = damp(this.walk, 0, 14, dt); this.gait = false;
+  }
+
+  /**
+   * Begin a deed of ACTS, or end it with null. @param {object} [o] dur, loop, turn (radians), arms: 'R'|'L', swap (the left hand does it), onEnd, onStop (cut short), mid: [share, fn], tick(deed) every frame
+   * @returns {boolean} whether the data for it are there
+   */
+  act(name, o = {}) {
+    if (!name) { this.drop(); return true; }
+    const def = ACTS[name];
+    if (!def || !def.pose && !def.steps && !this.clips[def.clip]) return false;
+    this.drop();
+    this.deed = { name, def, t: 0, i: 0, n: (this.deeds = (this.deeds ?? 0) + 1), ...o };
+    return true;
+  }
+
+  /** A deed ends before its time. */
+  drop() { const d = this.deed; this.deed = null; if (d) (d.onStop ?? d.onEnd)?.(); }
+
+  /** The deed that decides this moment, or null; time goes on here. */
+  doing(dt, name) {
+    const d = this.deed;
+    if (!d) return null;
+    if (BUSY.test(name) && !d.def.air || !d.def.loop && !d.def.upper && this.speed > 1.4 && d.t > (d.near ? 0.6 : 0.15) || d.def.loop && !d.def.air && this.speed > 0.9) { this.drop(); return null; }
+    const [step, turned] = d.def.steps ? d.def.steps[d.i % d.def.steps.length] : [d.name, d.turn ?? 0], def = ACTS[step];
+    d.t += dt; d.step = step; d.now = def; d.turned = turned;
+    const dur = d.def.steps ? def.dur : d.dur ?? def.dur ?? 1, loop = d.loop ?? def.loop;
+    d.u = loop && def.clip ? this.t / this.clips[def.clip].dur : Math.min(1, d.t / dur);
+    d.tick?.(d);
+    if (d.mid && !d.midDone && d.u >= d.mid[0]) { d.midDone = true; d.mid[1](); }
+    if (!loop && d.t >= dur) {
+      if (d.def.steps) { d.i++; d.t = 0; } else {
+        const next = d.def.then && d.follow !== false ? d.def.then : null, end = d.onEnd;
+        this.deed = null;
+        if (next) this.act(next, { arms: d.arms, turn: d.turn, onEnd: end, dur: undefined }); else end?.();
+        return this.deed ? this.doing(0, name) : null;
+      }
+    }
+    return d;
+  }
+
+  /** A deed of the whole body. */
+  perform(dt, d) {
+    const def = d.now, { q } = this;
+    if (def.pose) {
+      this.begin(); this.add(this.clips[this.style.idle], this.idleT / this.clips[this.style.idle].dur, 1); this.take();
+      const sway = Math.sin(this.t * 1.7) * 3, kick = Math.sin(this.t * 2.9) * 5;
+      for (const [n, [x, y, z]] of Object.entries(def.pose)) q[JOINT[n]].setFromEuler(_e.set((x + (n === 'shinL' ? kick : n === 'shinR' ? -kick : n === 'thighL' ? sway : 0)) * DEG, y * DEG, z * DEG, 'YXZ'));
+      for (const f of this.feet) f.hint = 0;
+    } else { this.begin(); this.add(this.clips[def.clip], d.u, 1); this.take(); }
+    if (d.turned) {
+      before(q[HIPS], 0, d.turned, 0);
+      const sin = Math.sin(d.turned), cos = Math.cos(d.turned), turnXZ = (v) => { const x = v.x; v.x = x * cos + v.z * sin; v.z = v.z * cos - x * sin; };
+      turnXZ(this.hip); for (const f of this.feet) turnXZ(f.want);
+    }
+    this.walk = damp(this.walk, 0, 14, dt); this.gait = false;
+  }
+
+  /** Lay the upper half of a clip over the pose. `world`: the chest points where the recorded one did, whatever the hips do. */
+  overlay(clip, u, w, { left = 1, right = 1, back = 1, world = 0, swap = false } = {}) {
+    if (w <= 0.001) return;
+    const { q } = this, n = clip.n, x = clip.loop ? frac(u) * n : clamp(u, 0, 1) * (n - 1), a = Math.min(Math.floor(x), n - 1), b = clip.loop ? (a + 1) % n : Math.min(a + 1, n - 1), f = x - a, Q = clip.q;
+    const read = (j, out) => { _q3.fromArray(Q, (b * NJ + j) * 4); return out.fromArray(Q, (a * NJ + j) * 4).slerp(_q3, f); };
+    if (world) {
+      const hips = read(HIPS, this.o1 ??= new THREE.Quaternion()), spine = hips.multiply(read(SPINE, _q2)), chest = (this.o2 ??= new THREE.Quaternion()).copy(spine).multiply(read(CHEST, _q2));
+      const h = this.o3 ??= new THREE.Quaternion(); h.copy(q[HIPS]).invert(); q[SPINE].slerp(h.multiply(spine), w * world);
+      h.copy(q[HIPS]).multiply(q[SPINE]).invert(); q[CHEST].slerp(h.multiply(chest), w * world);
+    } else for (const j of [SPINE, CHEST]) q[j].slerp(read(j, _q2), w * back);
+    if (back) for (const j of [NECK, HEAD]) q[j].slerp(read(j, _q2), w * back * 0.6);
+    if (swap) {                                                                                      // the right hand's work done by the left one
+      for (let i = 0; i < 4; i++) { const v = read(SHR + i, _q2); v.y *= -1; v.z *= -1; q[SHL + i].slerp(v, w); }
+      return;
+    }
+    if (left > 0.001) for (let j = SHL; j <= HANDL; j++) q[j].slerp(read(j, _q2), w * left);
+    if (right > 0.001) for (let j = SHR; j <= HANDR; j++) q[j].slerp(read(j, _q2), w * right);
+  }
+
+  /** Hands that speak along: only those that hold nothing. */
+  gesture(dt, name) {
+    const s = this.speak, clip = this.clips[s.clip];
+    s.w = damp(s.w, s.on * (1 - 0.7 * this.walk) * (this.deed ? 0 : 1), s.on > s.w ? 3.2 : 2.4, dt);
+    if (s.w < 0.004 || !clip) return;
+    s.u = frac(s.u + dt / clip.dur * (0.75 + 0.35 * s.energy));
+    const { anim } = this, busyL = clamp(anim._holdW[0], 0, 1), busyR = clamp(anim._holdW[1], 0, 1), w = s.w * (0.45 + 0.5 * s.energy);
+    this.overlay(clip, s.u, w, { left: (1 - busyL) * (s.left ?? 1), right: (1 - busyR) * (s.right ?? 1), back: 0.3 });
+  }
+
+  /** The upper half of the driver over living legs: casting, reaching for something, taking a hit. */
+  over(k = 1) {
+    const { q, body, hip } = this, { driver } = body, w = this.walk, h = this.o1 ??= new THREE.Quaternion(), m = this.o2 ??= new THREE.Quaternion();
+    m.copy(driver[0].quaternion).multiply(driver[SPINE].quaternion);                                 // the back leans as the driver's does, whatever the hips do
+    h.copy(q[HIPS]).invert().multiply(m); q[SPINE].slerp(h, k);
+    for (let i = CHEST; i <= HANDR; i++) q[i].slerp(driver[i].quaternion, k);
+    _v.copy(driver[0].position).sub(body.dRest).multiplyScalar(body.hipScale).add(body.tpl.rest[0]);
+    hip.y += (Math.min(hip.y, _v.y) - hip.y) * 0.8 * k; hip.z += (_v.z - body.tpl.rest[0].z) * 0.5 * k * (1 - w);
+    if (w < 0.5) for (let s = 0; s < 2; s++) { body.driverFoot(s, _v); this.feet[s].want.lerp(_v, 0.45 * k * (1 - 2 * w)); if (_v.y < 0.02) this.feet[s].hint = 1; }
   }
 
   /** The game figure's own pose, as before: for everything nobody ever recorded. */
@@ -368,11 +557,11 @@ class Motion {
   }
 
   /** Driver's joint in its own model space (position and rotation of the right hand, position of the shoulder). */
-  driverHand() {
+  driverHand(way = WAY_R) {
     const { driver, dLocal } = this.body;
     this.dp.copy(driver[0].position); this.dq.copy(driver[0].quaternion);
-    for (const j of [1, 2, 9, 10, 11, 12]) {
-      this.dp.add(_v.copy(dLocal[j]).applyQuaternion(this.dq)); if (j === ARMR) this.dShoulder.copy(this.dp);
+    for (const j of way) {
+      this.dp.add(_v.copy(dLocal[j]).applyQuaternion(this.dq)); if (j === way[3]) this.dShoulder.copy(this.dp);
       this.dq.multiply(driver[j].quaternion);
     }
   }
@@ -386,6 +575,52 @@ class Motion {
     if (def.lag) this.later(def.lag);
     const { tpl } = body, k = tpl.rest[ARMR].y / (body.dRest.y + body.dLocal[1].y + body.dLocal[2].y + body.dLocal[9].y + body.dLocal[10].y);
     this.reachFor(ARMR, _v2.copy(this.dp).multiplyScalar(k), w, this.dq);
+  }
+
+  /** Left hand on the shaft in a blow with both hands. */
+  /** Both hands stay on a thing that moves: deed.grip(out, t) gives the place in the world. */
+  grip(d) {
+    let w = smooth(0, 0.09, d.u) * (1 - smooth(0.66, 0.84, d.u));
+    if (w < 0.01 || !d.grip(_v2, d.t)) return;
+    const at = this.body.group.worldToLocal(_v2.clone());
+    w *= 1 - smooth(0.85, 1.35, Math.hypot(at.x, at.z));                                             // he waits for it with his hands up
+    if (w < 0.01) return;
+    this.pose(HANDR); this.pose(HANDL);
+    const palm = 0.07 * this.leg;                                                                   // the wrist stays that far behind what the hand holds
+    this.reachFor(ARMR, _v4.set(at.x - 0.03, at.y + 0.05, at.z - palm).clone(), w); this.reachFor(ARML, _v4.set(at.x + 0.03, at.y - 0.06, at.z - palm).clone(), w);
+  }
+
+  bothHands(dt, on) {
+    this.both = damp(this.both ?? 0, on, on ? 12 : 8, dt);
+    const w = this.body.weapons[0];
+    if (this.both < 0.01 || !w) return;
+    this.pose(HANDR); this.pose(HANDL);
+    const way = this.shaft ??= shaftOf(this.body);
+    _v2.copy(way).multiplyScalar(-0.27 * this.body.character.height).applyQuaternion(_q3.copy(this.mq[HANDR]).multiply(w.from.quaternion)).add(_v3.copy(w.to.position).applyQuaternion(this.mq[HANDR]).add(this.mp[HANDR]));
+    this.reachFor(ARML, _v2.clone(), this.both * 0.95);
+  }
+
+  /**
+   * The bow points where the driver points it, held by an arm that is stretched as far as the driver's; the fingers of the right hand lie on the
+   * string from the moment they have taken it until the game lets the arrow go. Needs the drawn string of this frame (RealBody.bend).
+   */
+  string(dt, name) {
+    const { body, anim } = this, on = BOW[name] ? 1 : 0, bow = body.bow;
+    if (!bow) return;
+    this.bowW = damp(this.bowW ?? 0, on, on ? 11 : 6, dt);
+    if (this.bowW > 0.01) {
+      this.driverHand(WAY_L);
+      const { tpl } = body, k = tpl.rest[ARML].y / (body.dRest.y + body.dLocal[1].y + body.dLocal[2].y + body.dLocal[5].y + body.dLocal[6].y);
+      this.reachFor(ARML, _v2.copy(this.dp).multiplyScalar(k).clone(), this.bowW, this.dq.clone());
+    }
+    const t = anim.time01, hold = name === 'bow_draw' ? smooth(0.05, 0.3, t) : name === 'bow_hold' ? 1 : 0;
+    this.nockW = name === 'bow_release' ? damp(this.nockW ?? 0, 0, 30, dt) : damp(this.nockW ?? 0, hold, 26, dt);
+    if (this.nockW < 0.01) return;
+    this.pose(HANDL); this.pose(HANDR);
+    this.driverHand(WAY_R);                                                                            // how the hand lies on the string
+    const at = body.nockPoint(this.mq[HANDL], this.mp[HANDL], _v2), rot = this.dq.clone();
+    at.sub(_v3.copy(body.fingers).applyQuaternion(rot));
+    this.reachFor(ARMR, at.clone(), this.nockW, rot);
   }
 
   /** The game deals its damage when its own blade is long past; here the hand follows the same path a moment later, so steel and hurt meet. */
@@ -465,25 +700,30 @@ class Motion {
   /** Bend a joint of the back forward, seen from the figure (needs `pose` up to its parent). */
   bend(j, angle) { const m = this.mq[PARENT[j]]; this.q[j].premultiply(_q.copy(m).invert().multiply(_q2.setFromAxisAngle(_v4.set(1, 0, 0), angle)).multiply(m)); }
   /** A back that is never straight, not even in a blow. */
-  crouch() {
+  crouch(least = this.style.stoop + 24 * this.spent) {
     this.pose(NECK);
     _v.copy(UP).applyQuaternion(this.mq[CHEST]);
-    const less = (this.style.stoop + 24 * this.spent) * DEG - Math.atan2(_v.z, _v.y);
+    const less = least * DEG - Math.atan2(_v.z, _v.y);
     if (less > 0) { this.bend(SPINE, less * 0.6); this.bend(CHEST, less * 0.4); turn(this.q[HEAD], -less * 0.5, 0, 0); }
   }
 
   layers(dt, name, mode) {
     const { style, anim, q } = this, loco = mode === 'loco', upper = UPPER.test(name);
-    if (loco) this.straighten(); else if (style.stoop && mode !== 'free') this.crouch();
+    if (loco) { this.straighten(); if (style.hunch) this.crouch(style.hunch * (1 - 0.6 * (this.speak.w ?? 0))); } else if (style.stoop && mode !== 'free' && mode !== 'act') this.crouch();
     const main = this.walk > 0.5 ? this.use?.[0] : this.clips[this.guard > 0.5 ? style.guard : style.idle];
     if (loco && !upper) {
-      const fast = smooth(3.2, 5.2, this.speed / this.leg / this.size) * this.walk;
+      if (this.loose) for (const s of [0, 1]) this.carry(s ? SHR : SHL, this.loose[s], (1 - clamp(anim._holdW[0], 0, 1)) * (1 - this.walk * 0.7) * 0.9, 0.3, main);
+      const fast = smooth(3.2, 5.2, this.speed / this.leg * this.size) * this.walk;
       if (this.right) {
-        const held = anim._holdW[1], tmp = this.tmp ??= this.right.rest.map(() => new THREE.Quaternion());
+        const held = anim._holdW[1], { tmp } = this.right;
         for (let i = 0; i < 4; i++) tmp[i].copy(this.right.rest[i]).slerp(this.right.guard[i], this.guard).slerp(this.right.run[i], fast);
         this.carry(SHR, tmp, held * 0.94, 0.3 + 0.38 * fast, main);
       }
-      if (this.left) {
+      if (this.left && !this.left.light) {
+        const held = anim._holdW[0], { tmp } = this.left;
+        for (let i = 0; i < 4; i++) tmp[i].copy(this.left.rest[i]).slerp(this.left.guard[i], this.guard).slerp(this.left.run[i], fast);
+        this.carry(SHL, tmp, held * 0.94, 0.3 + 0.3 * fast, main);
+      } else if (this.left) {
         const held = anim._holdW[0], tmp = this.tmp ??= this.left.rest.map(() => new THREE.Quaternion());
         const high = Math.max(this.fear * 0.55, this.peer ?? 0) * (1 - fast);
         for (let i = 0; i < 4; i++) tmp[i].copy(this.left.rest[i]).slerp(this.left.high[i], high);
@@ -491,7 +731,20 @@ class Motion {
         this.carry(SHR, this.close, 0.6 * this.fear * (1 - this.walk * 0.6), 0.3, main);
       }
     }
-    if (upper) for (let i = SPINE; i <= HANDR; i++) q[i].copy(this.body.driver[i].quaternion);
+    if (mode === 'shot' && this.left && !this.left.light) this.carry(SHL, this.left.guard, 0.86, 0.25, null);              // shield or bow stay with the body in a blow
+    if (upper && style.archer && BOW[name]) {
+      const clip = this.clips[BOW[name]];
+      if (this.walk > 0.01) { before(q[HIPS], 0, -0.62 * this.walk, 0); this.overlay(clip, BOW[name] === 'aim' ? this.idleT / clip.dur * 0.5 : anim.time01, this.walk, { back: 0, world: 1 }); }
+    } else if (upper) for (let i = SPINE; i <= HANDR; i++) q[i].copy(this.body.driver[i].quaternion);
+    else if (mode === 'over') this.over();
+    if (mode === 'loco' && !upper) this.gesture(dt, name); else this.speak.w = damp(this.speak.w, 0, 6, dt);
+    const d = this.deed;
+    if (d?.now?.upper) this.overlay(this.clips[d.now.clip], d.u, smooth(0, 0.16, d.u) * (1 - smooth(0.86, 1, d.u)), { left: (d.arms ?? d.now.arms) === 'R' ? 0 : 1, right: (d.arms ?? d.now.arms) === 'L' ? 0 : 1, back: 0.6, swap: d.swap });
+    else if (mode === 'act' && d?.now?.arms && this.left?.light) this.carry(SHL, this.left.rest, anim._holdW[0] * 0.96, 0, null);
+    if (style.sway && loco && this.walk > 0.02) {                                                   // broad people roll over the standing leg
+      const s = Math.sin(this.phase * TAU - 0.6) * this.walk * style.sway * DEG;
+      before(q[HIPS], 0, 0, s * 2.6); turn(q[SPINE], 0, 0, -s * 4.2); this.hip.x += s * 0.55 * this.leg; this.hip.y -= Math.max(0, Math.cos(this.phase * TAU * 2 - 0.5)) * 0.018 * this.leg * this.walk * style.sway;
+    }
     if (this.hang && mode !== 'free') this.dangle(dt, loco ? 0.85 : 0.35 + 0.5 * this.spent);
   }
 
@@ -521,6 +774,10 @@ class Motion {
       const tired = this.effort * (1 - this.walk) * (1 - this.guard * 0.6) * (free || mode === 'shot' ? 0 : 1);
       if (tired > 0.3) { const e = (tired - 0.3) * 9 * DEG; turn(q[SPINE], e, 0, 0); turn(q[CHEST], e * 0.8, 0, 0); turn(q[HEAD], -e * 0.5, 0, 0); }
     }
+    if (style.tremble && !free) { const s = Math.sin(t * 23) * Math.sin(t * 3.1) * 0.5 * DEG; turn(q[HEAD], s * 0.5, 0, s); turn(q[HANDL], s * 3, 0, s * 2); turn(q[HANDR], -s * 2, 0, s * 3); }
+    const m = this.moodPose, face = this.body.voice?.mood;                                         // grief sinks, courage lifts
+    m.back = damp(m.back, free || mode === 'shot' ? 0 : face?.back ?? 0, 1.6, dt); m.head = damp(m.head, free ? 0 : face?.head ?? 0, 2, dt);
+    if (Math.abs(m.back) > 0.05 && !out) { turn(q[SPINE], m.back * 0.5 * DEG, 0, 0); turn(q[CHEST], m.back * 0.5 * DEG, 0, 0); turn(q[SHL], 0, 0, -Math.max(0, m.back) * 0.5 * DEG); turn(q[SHR], 0, 0, Math.max(0, m.back) * 0.5 * DEG); }
     if (this.fear > 0.01 && !free) {
       const f = this.fear, shiver = Math.sin(t * 37) * Math.sin(t * 5.3) * f * 0.5 * DEG;
       turn(q[SHL], 0, 0, 7 * f * DEG); turn(q[SHR], 0, 0, -7 * f * DEG); turn(q[CHEST], 3 * f * DEG, shiver, 0); turn(q[HEAD], shiver, 0, shiver);
@@ -556,23 +813,28 @@ class Motion {
 
   /** Where head and eyes want to be: the foe, the friend, the way ahead, or somewhere for a moment. */
   gaze(dt, name, mode) {
-    const { look, anim, q, body } = this, g = body.character.group;
+    const { look, anim, q, body, style } = this, g = body.character.group;
+    if (this.partner && (this.partnerT -= dt) <= 0) this.partner = null;
     look.t -= dt;
     if (look.t <= 0) {
-      look.t = 0.7 + Math.random() * 2.6; look.who = null; look.ty = 0; look.tp = 0;
+      const w = style.waits;
+      look.t = 0.7 + Math.random() * (w?.every ?? 2.6); look.who = null; look.ty = 0; look.tp = 0;
       const friend = this.actor === G.player ? G.halfling : this.actor === G.halfling ? G.player : null, r = Math.random();
       if (this.foe && this.foeD < 11) { look.who = this.style.fear && r < 0.25 ? null : this.foe; if (this.style.fear) look.t *= 0.45; } else if (friend?.group && r < 0.28) look.who = friend;
-      if (!look.who && this.walk < 0.6) { look.ty = (Math.random() - 0.5) * (this.style.fear ? 1.7 : 1.1); look.tp = (Math.random() - 0.55) * 0.25; this.peer = this.style.fear ? Math.random() * 0.8 * Number(r > 0.6) : 0; } else this.peer = 0;
+      if (!look.who && this.walk < 0.6) { look.ty = (Math.random() - 0.5) * (w?.wide ?? (this.style.fear ? 1.7 : 1.1)); look.tp = (Math.random() - 0.55) * 0.25 + (w ? w.down * Math.random() : 0); this.peer = this.style.fear ? Math.random() * 0.8 * Number(r > 0.6) : 0; } else this.peer = 0;
     }
     let ty = look.ty, tp = look.tp, seen = false;
+    const other = this.partner?.group && !(this.foe && this.foeD < 7) ? this.partner : null, voice = body.voice;
+    if (other) look.who = other === this.actor ? null : other;
     const point = body.lookAt ?? (look.who?.group ? _v.copy(look.who.group.position).setY(look.who.group.position.y + (look.who.height ?? 1.5) * 0.85) : null);
     if (point) {
       _v2.copy(point).sub(g.position); const yaw = near180(Math.atan2(_v2.x, _v2.z) - g.rotation.y), from = body.lookAt ? body.bones.head.matrixWorld.elements[13] + 0.06 - g.position.y : body.tpl.rest[HEAD].y, up = Math.atan2(_v2.y - from, Math.hypot(_v2.x, _v2.z));
       if (Math.abs(yaw) < 1.75) { ty = clamp(yaw, -1.05, 1.05) * (body.lookAt ? 0.6 : 0.85); tp = clamp(-up, -0.5, 0.45) * 0.8; seen = true; this.focus.copy(point); }
     }
     this.eyes = seen && !body.lookAt ? this.focus : null;
+    if (other && voice) { ty += voice.away.x * 0.55; tp += voice.away.y * 0.6; if (Math.abs(voice.away.x) > 0.12) this.eyes = null; }           // who thinks looks aside for a moment
     ty += clamp(this.spin * 0.16, -0.5, 0.5);                                                    // the head leads into a turn
-    if (Math.abs(anim._lookTY) + Math.abs(anim._lookTP) > 0.02 && !body.lookAt) { ty = anim._lookTY; tp = anim._lookTP; }
+    if (Math.abs(anim._lookTY) + Math.abs(anim._lookTP) > 0.02 && !body.lookAt && !(other && seen)) { ty = anim._lookTY; tp = anim._lookTP; }
     if (mode === 'shot') { ty *= 0.4; tp *= 0.4; }
     // quick start, soft landing
     const h = dt / 2;
@@ -582,10 +844,11 @@ class Motion {
     }
     if (UPPER.test(name) || mode === 'driver') return;                                             // the driver has turned its head itself
     const y = look.yaw, x = look.pitch;
+    if (seen && other && mode === 'loco') turn(q[CHEST], 0, y * 0.16, 0);
     turn(q[CHEST], 0, y * 0.12, 0); turn(q[NECK], x * 0.35, y * 0.33, 0); turn(q[HEAD], x * 0.6, y * 0.5, 0);
     // a head that follows its chest completely looks wooden: keep it level
     const calm = body.lookAt ? 0.94 : mode === 'loco' ? 0.72 : 0.5;
-    this.pose(HEAD); _q2.copy(this.mq[HEAD]).slerp(_q3.setFromEuler(_e.set(clamp(x * 0.9 + (this.style.hang ? 0.1 : 0.03), -0.5, 0.5), y, 0, 'YXZ')), calm);
+    this.pose(HEAD); _q2.copy(this.mq[HEAD]).slerp(_q3.setFromEuler(_e.set(clamp(x * 0.9 + (this.style.hang ? 0.1 : 0.03) + this.moodPose.head * DEG + (voice?.nod.x ?? 0), -0.5, 0.6), y + (voice?.nod.y ?? 0), voice?.nod.z ?? 0, 'YXZ')), calm);
     q[HEAD].copy(_q.copy(this.mq[NECK]).invert()).multiply(_q2);
   }
 
@@ -637,13 +900,13 @@ class Motion {
   steps(dt, mode) {
     const { feet, body, leg, mq, mp } = this, { tpl } = body, g = body.character.group, s = body.group.scale.y || 1, yaw = g.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
     this.pose(FOOTL); this.pose(FOOTR);
-    const gait = mode === 'loco' && this.gait, free = mode === 'free';
+    const goes = mode === 'loco' || mode === 'over', gait = goes && this.gait, free = mode === 'free';
     let sway = 0, swayZ = 0;
     for (let i = 0; i < 2; i++) {
       const f = feet[i], other = feet[1 - i];
       f.turn.copy(this.all[NJ + i]);
       if (free) { f.planted = false; f.swing = -1; f.p.copy(f.want); f.q.copy(f.turn); f.off.set(0, 0, 0); f.con = f.hint; continue; }
-      const own = yawOf(f.turn), bx = f.want.x + Math.sin(own) * f.ball, bz = f.want.z + Math.cos(own) * f.ball;     // the ball of the foot, wanted
+      const own = yawOf(f.turn), tip = _v.set(0, -body.rAnkle, f.ball).applyQuaternion(f.turn), bx = f.want.x + tip.x, bz = f.want.z + tip.z;     // the ball of the foot, wanted: it stays when the heel comes off
       const wx = g.position.x + (bx * cos + bz * sin) * s, wz = g.position.z + (bz * cos - bx * sin) * s, wy = own + yaw;
       const back = (x, z, out) => { const dx = (x - g.position.x) / s, dz = (z - g.position.z) / s; out.x = dx * cos - dz * sin; out.z = dx * sin + dz * cos; };
       let up = f.want.y, face = own;
@@ -664,7 +927,7 @@ class Motion {
         const wantUp = f.hint < 0.5 && up > 0.07 * leg;
         if (!f.planted && f.swing < 0) { f.swing = 0; back(wx, wz, _v); f.fx = (f.cx ?? wx); f.fz = (f.cz ?? wz); f.fy = f.cy ?? 0; f.fyaw = f.cyaw ?? wy; f.time = 0.2; }
         if (f.planted) {
-          const far = Math.hypot(wx - f.x, wz - f.z) / s, off = Math.abs(near180(wy - f.yaw)), most = (mode === 'loco' ? 0.13 : 0.17) * leg * 1.1;
+          const far = Math.hypot(wx - f.x, wz - f.z) / s, off = Math.abs(near180(wy - f.yaw)), most = (goes ? 0.13 : 0.17) * leg * 1.1;
           const hurry = far > most * 2.6 || off > 1.1;
           if ((far > most || off > 0.5 || wantUp) && (other.planted || hurry)) { f.planted = false; f.swing = 0; f.fx = f.x; f.fz = f.z; f.fy = Math.max(0, f.cy ?? 0); f.fyaw = f.yaw; f.time = clamp(0.3 * this.size - far * 0.12 - this.speed * 0.02, 0.13, 0.32); }
         }
@@ -691,12 +954,12 @@ class Motion {
       }
       f.cx = g.position.x + (f.p.x * cos + f.p.z * sin) * s; f.cz = g.position.z + (f.p.z * cos - f.p.x * sin) * s; f.cy = f.p.y; f.cyaw = face + yaw;
       f.q.copy(f.turn); if (Math.abs(near180(face - own)) > 0.001) f.q.premultiply(_q.setFromAxisAngle(UP, near180(face - own)));
-      if (f.planted && mode !== 'loco' && f.want.y < 0.01) { _q2.setFromAxisAngle(UP, face); f.q.slerp(_q2, 0.7); }        // a planted sole lies flat
+      if (f.planted && !goes && f.want.y < 0.01) { _q2.setFromAxisAngle(UP, face); f.q.slerp(_q2, 0.7); }        // a planted sole lies flat
       // this body's soles are not those of the actor: standing they touch the ground, swinging they clear it
       const A = body.rAnkle, low = f.p.y + A + Math.min(0, _v.set(0, -A, tpl.toe).applyQuaternion(f.q).y - _v2.set(0, -A, tpl.heel).applyQuaternion(f.q).y) + _v2.y;
       f.fix = damp(f.fix ?? 0, f.planted ? -low : Math.max(0, 0.02 * leg - low), f.planted ? 45 : 30, dt);
       f.p.y += Math.max(f.fix, -low);
-      f.p.x -= Math.sin(face) * f.ball; f.p.z -= Math.cos(face) * f.ball;                                           // back to the ankle
+      _v.set(0, -A, f.ball).applyQuaternion(f.q); f.p.x -= _v.x; f.p.z -= _v.z;                                          // back to the ankle
     }
     if (!free) { this.hip.x += clamp(sway * 0.3, -0.12, 0.12) * leg; this.hip.z += clamp(swayZ * 0.3, -0.12, 0.12) * leg; }
   }
@@ -704,19 +967,23 @@ class Motion {
   // ── all together ──
 
   update(dt, near) {
-    const { anim, style } = this, name = anim._name;
+    const { anim, style } = this, scene = G.state === 'cutscene' || G.state === 'dialogue';
+    let name = anim._name;
     this.t += dt;
     this.sense(dt);
+    if (scene && name === 'talk' || name === 'crouch' && scene && !(this.foeD < 12)) name = 'idle';                          // in company one stands upright; hands follow the words
     this.mood(dt, name);
-    const def = style.shots[name], mode = def ? (def.free ? 'free' : 'shot') : LOCO.test(name) && anim.humanoid ? 'loco' : 'driver';
-    const key = mode === 'loco' ? (UPPER.test(name) ? name : 'loco') : `${name}${anim._t < this.lastT ? ++this.count : this.count ?? (this.count = 0)}`;
+    const def = style.shots[name], deed = this.doing(dt, name), acting = deed && !deed.now.upper;
+    const over = OVER.test(name) && !(name === 'hit' && style.stoop) || style.over?.test(name);
+    const mode = acting ? (deed.now.air ? 'free' : 'act') : def ? (def.free ? 'free' : 'shot') : anim.humanoid && LOCO.test(name) ? 'loco' : anim.humanoid && over ? 'over' : 'driver';
+    const key = acting ? `act${deed.n}:${deed.i}` : mode === 'loco' ? (UPPER.test(name) ? name : 'loco') : `${name}${anim._t < this.lastT ? ++this.count : this.count ?? (this.count = 0)}`;
     this.lastT = anim._t;
     if (key !== this.key) {
       this.fromBack = !!def?.back && this.vel.z < -0.5;
-      this.key = key; this.seam(mode === 'loco' ? (this.wasFree ? 0.085 : 0.075) : name === 'death' ? 0.07 : def?.clip === 'roll' ? 0.075 : 0.045);
+      this.key = key; this.seam(acting || /^act/.test(this.wasKey ?? '') ? 0.13 : BOW[name] ? (name === 'bow_release' ? 0.03 : 0.07) : def?.clip === 'roll' && this.wasMode === 'loco' ? 0.1 : mode === 'loco' ? (this.wasFree ? 0.085 : 0.075) : name === 'death' ? 0.07 : def?.clip === 'roll' ? 0.075 : 0.045);
     }
-    this.wasFree = mode === 'free'; this.mode = mode;
-    if (mode === 'loco') this.stand(dt, name); else if (def) this.shot(dt, def); else this.driver(dt);
+    this.wasFree = mode === 'free'; this.mode = mode; this.wasMode = mode; this.wasKey = key;
+    if (acting) this.perform(dt, deed); else if (mode === 'loco' || mode === 'over') this.stand(dt, name); else if (def) this.shot(dt, def); else this.driver(dt);
     this.spent = mode === 'shot' ? smooth(-0.04, 0.2, anim.time01 - (anim._clip?.marks?.end ?? 0.6)) : 0.7;                     // a blow is over: the body folds up again
     if (mode === 'shot' && def.legs) this.lunge(def.legs);
     if (style.stoop && (mode === 'shot' || mode === 'driver')) this.hip.y = Math.min(this.hip.y, this.body.tpl.rest[0].y - (0.17 + 0.15 * this.spent) * this.leg);          // bent knees
@@ -726,10 +993,14 @@ class Motion {
     this.life(dt, name, mode, near);
     this.blend(dt);
     if (mode === 'shot' && anim._clip?.marks?.hit) this.aim(def);
+    else if (mode === 'driver' && this.right && style.stoop && anim._clip?.marks?.hit) this.aim(THRUST);
+    if (acting && deed.grip) this.grip(deed);
+    if (style.two) this.bothHands(dt, mode === 'shot' && style.two.test(name) ? 1 : 0);
+    if (style.archer) this.string(dt, name);
     this.remember(dt);
     this.steps(dt, mode);
     this.ik = damp(this.ik, mode === 'free' ? 0 : 1, mode === 'free' ? 30 : 16, dt);
-    this.lying = mode === 'free' || name === 'down';
+    this.lying = mode === 'free' && !deed?.now.air || name === 'down' || deed?.now.clip === 'sit' || deed?.now.clip === 'kneel';
   }
 
   /** The driver's steps under a recorded blow: how far the front foot goes and how deep the hips sink. */
@@ -774,6 +1045,11 @@ class Motion {
   }
 }
 
+const THRUST = { pull: 0.7 };
+const WAY_L = [1, 2, 5, 6, 7, 8], WAY_R = [1, 2, 9, 10, 11, 12];
+const JOINT = Object.fromEntries(['hips', 'spine', 'chest', 'neck', 'head', 'shoulderL', 'upperArmL', 'foreArmL', 'handL', 'shoulderR', 'upperArmR', 'foreArmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'].map((n, i) => [n, i]));
+/** Direction from grip to head of the first weapon, in its own space. */
+function shaftOf(body) { const tip = body.bones.sock_weaponTip; return tip ? tip.position.clone().normalize() : new THREE.Vector3(0, 0, 1); }
 const PATH = {};
 for (let j = 0; j < NJ; j++) { const list = []; for (let p = j; p >= 0; p = PARENT[p]) list.unshift(p); PATH[j] = list; }
 export const motionReady = () => !!library;

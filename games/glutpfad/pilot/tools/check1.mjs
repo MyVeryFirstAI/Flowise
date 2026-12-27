@@ -1,0 +1,231 @@
+// Does the realistic chapter work? Every part is a page of its own, takes about a minute, and they may run side by side (PILOT_PORT
+// must differ or be unset). Exits with 1 when something is wrong.
+//   node pilot/tools/check1.mjs --part <name> [--hero elf|dwarf|human] [--quality …] [--lenient] [--verbose]
+//     door      first start as on a new phone: title, hero, question about ultra, settings are kept, going on with a saved journey
+//     play1     an automatic player from the first step to the lamp house (real script, real controls, story difficulty)
+//     play2     … from there to the orchard           play3  … to the hill          play4  … the chief, the fire, the gate, closing screen
+//     defeat    the hero falls, gets up at the checkpoint, twice; nothing is left behind
+//     again     closing screen → "Noch einmal", then "Anderer Held": two runs, same memory
+//     shots     budgets, old figures and faces in every shot of every cutscene; --slice 1/3 … 3/3 splits it
+//     places    budgets and traces of the old look at 14 places in 2 directions
+//     memory    bytes of textures and targets on the way (--quality ultra for the big one)
+//     broken    files that fail: once, always, during the game
+//   --lenient   bodies whose files do not exist yet are only told, not counted as wrong
+//   node pilot/tools/check1.mjs --list   names of all parts
+import { openPilot, parseArgs, MOBILE, GPU_LEDGER } from './lib.mjs';
+
+const args = parseArgs(), hero = args.hero ?? 'human', quality = args.quality ?? 'high';
+const SMALL = { width: 422, height: 195 };                  // the shape of a phone, a quarter of its pixels
+const PLACES = ['start', 'heuacker', 'weggabel', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'hillNord', 'nordtor', 'exit'];
+const LIMIT = quality === 'ultra' ? { calls: 300, triangles: 1.6e6, bytes: 560e6 } : { calls: 190, triangles: 750e3, bytes: 400e6 };
+const file = 'kapitel1.html';
+let bad = 0;
+const say = (ok, text) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'}  ${text}`); };
+const soft = (ok, text) => (args.lenient ? console.log(`${ok ? 'ok  ' : 'yet '}  ${text}`) : say(ok, text));
+const only = (list) => [...new Set(list)];
+/** Files that do not exist yet are no error of the page while people still make them. */
+const real = (errors) => only(errors).filter((e) => !(args.lenient && /404/.test(e)));
+const quiet = (s) => { const e = real(s.errors); say(!e.length, `no errors in the console${e.length ? `:\n${e.slice(0, 6).join('\n').slice(0, 3000)}` : ''}`); const w = only(s.warnings).filter((x) => !/KHR_parallel|no realistic body/.test(x)); if (w.length) console.log(`      warnings: ${w.slice(0, 6).join('\n                ').slice(0, 1200)}`); };
+const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobile: true, timeout: 240000, query: { quality, ...(args.lenient ? {} : { strict: 1 }), ...query }, ...more });
+
+// ───────────────────────────── parts ─────────────────────────────
+
+/** Runs in the page: play on until `to` (index of a step), the closing screen, or `limit` seconds of game time. */
+const play = async ({ to, limit }) => {
+  const P = window.__pilot, { G } = P, t0 = G.time, out = { from: G.script.beatIndex, deaths: 0, naked: new Set(), old: {}, held: 0, stuck: [], calls: 0, tris: 0, seen: [] };
+  const beat0 = () => G.script.beatIndex;
+  await P.player(true); window.__glut.god(true);
+  const wall = performance.now();
+  for (let i = 0; ; i++) {
+    if (P.pilot.held) { out.held++; await new Promise((r) => setTimeout(r, 30)); }
+    G.game.frame(1 / 30, false);
+    if (i % 3 === 0) P.follow();
+    if (i % 60 === 0) {
+      const s = P.draw(1, 0), a = P.audit();
+      out.calls = Math.max(out.calls, s.calls); if (s.triangles > out.tris) out.where = `step ${beat0()} at ${G.player.pos.x.toFixed(0)},${G.player.pos.z.toFixed(0)}, ${G.enemies.length} foes, world ${JSON.stringify(P.pilot.world?.stats?.kinds ?? {}).slice(0, 300)}`; out.tris = Math.max(out.tris, s.triangles);
+      a.naked.forEach((n) => out.naked.add(n)); Object.assign(out.old, a.old);
+      await new Promise((r) => setTimeout(r));
+    } else if (i % 12 === 0) await new Promise((r) => setTimeout(r));
+    if (G.state === 'dead') { out.deaths++; document.querySelector('#ui .gp-over .gp-button--primary')?.click(); for (let k = 0; k < 200 && G.game.loading !== false; k++) await new Promise((r) => setTimeout(r, 50)); }
+    const beat = G.script.beatIndex;
+    if (document.querySelector('.k1-end')) { out.end = true; break; }
+    if (!G.game.loading && beat >= to) break;
+    if (G.time - t0 > limit) { out.late = G.script.describe(); break; }
+    if (performance.now() - wall > 420e3) { out.late = `clock: ${G.script.describe()}`; break; }
+  }
+  const bot = await P.player(false);
+  Object.assign(out, { to: G.script.beatIndex, seconds: Math.round(G.time - t0), wall: Math.round((performance.now() - wall) / 1000), naked: [...out.naked], stuck: bot.stuckLog.map((x) => `${x.beat}: ${x.reason}`), state: G.state });
+  return out;
+};
+async function playing(from, to, limit) {
+  const s = await open({ hero, beat: from });
+  try {
+    const r = await s.page.evaluate(play, { to, limit });
+    say(r.end || (r.to >= to && !r.late), `${hero}: step ${r.from} to ${r.end ? 'the closing screen' : r.to}, ${r.seconds} s of play in ${r.wall} s${r.late ? ` – too slow or stuck: ${r.late}` : ''}`);
+    if (to > 118) say(!!r.end, 'the closing screen comes');
+    if (r.stuck.length) console.log(`      stuck for a while: ${r.stuck.join(' | ').slice(0, 600)}`);
+    soft(!r.naked.length, `everybody has a realistic body${r.naked.length ? `, except ${r.naked.join(', ')}` : ''}`);
+    say(!Object.keys(r.old).length, `no old thing is drawn${Object.keys(r.old).length ? `: ${JSON.stringify(r.old).slice(0, 700)}` : ''}`);
+    say(r.calls <= LIMIT.calls && r.tris <= LIMIT.triangles, `on the way at most ${r.calls} draw calls (${LIMIT.calls}), ${Math.round(r.tris / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)`);
+    if (args.verbose || r.tris > LIMIT.triangles) console.log(`      most triangles: ${r.where}`);
+    console.log(`      the game had to wait for figures in ${r.held} frames, defeats: ${r.deaths}`);
+    quiet(s);
+  } finally { await s.close(); }
+}
+const mem = () => { const P = window.__pilot; P.draw(2); const i = P.G.renderer.three.info; let n = 0; P.G.scene.traverse(() => n++); return { g: i.memory.geometries, t: i.memory.textures, p: i.programs.length, objects: n, bodies: P.bodies.size, nodes: document.querySelectorAll('#ui *').length }; };
+const text = (m) => `${m.g} geometries, ${m.t} textures, ${m.p} programs, ${m.objects} objects, ${m.bodies} bodies`;
+const same = (a, b) => b.g <= a.g + 3 && b.t <= a.t + 3 && b.p <= a.p + 3 && Math.abs(b.objects - a.objects) < 40 && b.bodies <= a.bodies + 1;
+/** Wait in the page for something, with the game running by hand. */
+const until = (s, js, limit = 90000) => s.page.evaluate(`(async () => { const P = window.__pilot, G = P.G, t = performance.now(); while (!(${js})) { if (performance.now() - t > ${limit}) return false; G.game.manual = true; G.game.frame(1 / 30, false); await new Promise((r) => setTimeout(r, 15)); } return true; })()`);
+const press = (s, label) => s.page.evaluate((label) => { const b = [...document.querySelectorAll('#ui button, #pilot button')].filter((x) => x.offsetParent && x.textContent.trim().startsWith(label)).pop(); if (!b) return false; b.click(); return true; }, label);
+
+const PARTS = {
+  async door() {
+    let kept = {};
+    const s = await openPilot({ file, viewport: MOBILE, mobile: true, timeout: 240000, query: {} });
+    try {
+      const p = s.page, G = (js) => p.evaluate(`(() => { const G = window.__pilot.G; return ${js}; })()`);
+      say(await G("G.state === 'title' && !!document.querySelector('#ui .gp-title')"), 'starts with the title');
+      say(await G("G.renderer.quality === 'high' && G.settings.quality === 'high'"), 'a new phone starts with "Hoch"');
+      const a = await p.evaluate(() => { window.__pilot.draw(1); return window.__pilot.audit(); });
+      say(!Object.keys(a.old).length, `no old thing behind the title${Object.keys(a.old).length ? `: ${JSON.stringify(a.old).slice(0, 400)}` : ''}`);
+      say(await press(s, 'Neues Spiel') && await until(s, "document.querySelectorAll('#ui .gp-select .gp-class').length === 3"), 'the choice shows three heroes');
+      soft(await until(s, "document.querySelectorAll('#ui .gp-class__portrait.is-real').length === 3", 12000), 'with three realistic pictures');
+      await p.evaluate(() => { document.querySelectorAll('#ui .gp-select .gp-class')[2].click(); });
+      await until(s, "true"); await p.waitForTimeout(400);
+      say(await p.evaluate(() => { const b = [...document.querySelectorAll('#ui .gp-select .gp-button--primary')].pop(); b?.click(); return !!b; }), 'a hero is chosen');
+      say(await until(s, "document.querySelector('#ui .k1-ultra')", 15000), 'the question about ultra comes once');
+      say(await press(s, 'Bei „Hoch“'), '"Hoch" stays');
+      say(await until(s, "G.state === 'cutscene' || (G.state === 'playing' && !G.game.loading && G.time > 1)", 120000), 'the chapter begins');
+      say(await G("G.profile.classId === 'human' && G.player.visual.real?.active && G.halfling.visual.real?.active"), 'Kael and Milo are realistic');
+      kept = await p.evaluate(() => { const o = {}; window.__pilot.G.save.flush?.(); for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o; });
+      const keys = Object.keys(kept);
+      say(keys.length > 0 && keys.every((k) => /kapitel1/.test(k)), `saves lie under their own name (${keys.join(', ')})`);
+      quiet(s);
+    } finally { await s.close(); }
+    const again = await openPilot({ file, viewport: SMALL, mobile: true, timeout: 240000, storage: kept });
+    try {
+      say(await until(again, "[...document.querySelectorAll('#ui .gp-title .gp-button')].some((b) => !b.hidden && b.textContent.trim() === 'Fortsetzen')", 8000), 'the next visit offers "Fortsetzen"');
+      say(await press(again, 'Fortsetzen') && await until(again, "!G.game.loading && G.chapter && G.player", 120000), 'and goes on');
+      say(!(await again.page.evaluate(() => document.querySelector('#ui .k1-ultra'))), 'without asking about ultra a second time');
+      quiet(again);
+    } finally { await again.close(); }
+  },
+  play1: () => playing(0, 34, 420), play2: () => playing(34, 60, 420), play3: () => playing(60, 76, 420), play4: () => playing(76, 999, 420),
+  async defeat() {
+    const s = await open({ hero, beat: 26 });
+    try {
+      const trail = [];
+      for (let i = 0; i < 3; i++) {
+        await s.page.evaluate(async () => { const P = window.__pilot; P.skip(); await P.step(1 / 30, 30); for (let k = 0; k < 300 && P.pilot.cast.pending; k++) { await P.step(1 / 30, 1); await new Promise((r) => setTimeout(r, 100)); } P.follow(); }); trail.push(await s.page.evaluate(mem));
+        await s.page.evaluate(async () => { const { G, step } = window.__pilot; for (let k = 0; k < 60 && G.state !== 'dead'; k++) { G.player.deathless = false; G.player.iframes = 0; G.player.takeDamage?.({ amount: 1e6, type: 'physical' }); await step(1 / 30, 15); } });
+        say(await until(s, "document.querySelector('#ui .gp-over')", 20000), `defeat ${i + 1}: the screen comes`);
+        const t = Date.now();
+        await s.page.evaluate(() => document.querySelector('#ui .gp-over .gp-button--primary').click());
+        say(await until(s, "!document.querySelector('#ui .gp-over') && !G.game.loading && G.player?.alive && G.state !== 'dead'", 90000), `back at the checkpoint after ${((Date.now() - t) / 1000).toFixed(1)} s (software rendering)`);
+      }
+      const last = await s.page.evaluate(mem);
+      say(same(trail[1], last), `nothing left behind: ${text(trail[1])} → ${text(last)}`);
+      const a = await s.page.evaluate(() => window.__pilot.audit());
+      say(!Object.keys(a.old).length, 'no old thing after the way back'); quiet(s);
+    } finally { await s.close(); }
+  },
+  async again() {
+    const s = await open({ hero, beat: 104 });
+    try {
+      const trail = [], end = async () => { const r = await s.page.evaluate(play, { to: 999, limit: 240 }); say(!!r.end, `closing screen after ${r.seconds} s${r.late ? ` (${r.late})` : ''}`); return s.page.evaluate(mem); };
+      trail.push(await end());
+      const note = await s.page.evaluate(() => document.querySelector('.k1-end__note')?.textContent ?? '');
+      say(/noch nicht umgestellt/.test(note), `it says that the story does not go on yet: „${note}“`);
+      for (const label of ['Noch einmal', 'Noch einmal']) {
+        say(await press(s, label) && await until(s, "!document.querySelector('.k1-end') && !G.game.loading && G.script.running && G.script.beatIndex < 8", 120000), `"${label}": the chapter begins anew`);
+        await s.page.evaluate(() => window.__pilot.jump(104)); trail.push(await end());
+      }
+      say(same(trail[1], trail[2]), `two runs, same memory: ${trail.map(text).join(' → ')}`);
+      say(await press(s, 'Anderer Held') && await until(s, "document.querySelector('#ui .gp-select')", 9000), '"Anderer Held" leads to the choice'); quiet(s);
+    } finally { await s.close(); }
+  },
+  async shots() {
+    const s = await open({ hero, beat: 5 });
+    try {
+      const beats = await s.page.evaluate(() => window.__pilot.beats), [k, n] = String(args.slice ?? '1/1').split('/').map(Number), mine = beats.filter((_, i) => i % n === k - 1), rows = [];
+      for (const b of mine) for (let i = 0; i < b.shots; i++) {
+        const r = await s.page.evaluate(async ([n, i, t]) => { const P = window.__pilot; if (!(await P.freeze(n, i, t))) return null; const s = P.draw(1), a = P.audit(), w = P.pilot.director.state.target; return { calls: s.calls, tris: s.triangles, ...a, who: w?.npcId ?? w?.classId ?? w?.typeId ?? (w ? 'milo' : '-') }; }, [b.beat, i, Math.min(1.2, (b.seconds[i] ?? 3) * 0.5)]);
+        if (!r) { say(false, `cutscene ${b.beat}, shot ${i}: never comes`); continue; }
+        rows.push(r); const at = `cutscene ${b.beat}.${i}`;
+        if (args.verbose) console.log(`      ${at}: ${r.calls} calls, ${Math.round(r.tris / 1e3)}k, sharp on ${r.who}`);
+        if (r.calls > LIMIT.calls || r.tris > LIMIT.triangles) say(false, `${at}: ${r.calls} draw calls, ${Math.round(r.tris / 1e3)}k triangles`);
+        if (Object.keys(r.old).length) say(false, `${at}: old things ${JSON.stringify(r.old).slice(0, 300)}`);
+        if (r.naked.length) soft(false, `${at}: without body: ${r.naked.join(', ')}`);
+      }
+      say(rows.length > 0, `${rows.length} shots in ${mine.length} cutscenes: at most ${Math.max(...rows.map((r) => r.calls))} draw calls (${LIMIT.calls}), ${Math.round(Math.max(...rows.map((r) => r.tris)) / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)`); quiet(s);
+    } finally { await s.close(); }
+  },
+  async places() {
+    const s = await open({ hero, beat: 67 });
+    try {
+      const rows = await s.page.evaluate(async (places) => {
+        const P = window.__pilot, { G } = P, out = [];
+        for (const n of places) for (const turn of [0, Math.PI]) {
+          P.hush(); P.go(n); const yaw = G.player.yaw + turn; G.cam.yaw = yaw; await P.step(1 / 30, 8); P.skip(); G.cam.yaw = yaw; G.game.frame(1 / 30, false); P.draw(1, 1);
+          let calls = 0, tris = 0; for (let i = 0; i < 2; i++) { const s = P.draw(1, 0); calls = Math.max(calls, s.calls); tris = Math.max(tris, s.triangles); }
+          out.push({ n, turn: turn ? 1 : 0, calls, tris, ...P.audit(), mood: P.pilot.mood.name });
+        }
+        return out;
+      }, PLACES);
+      console.log(`      ${rows.map((r) => `${r.n}${r.turn ? '↓' : '↑'} ${r.calls}/${Math.round(r.tris / 1e3)}k ${r.mood}`).join(' · ')}`);
+      const over = rows.filter((r) => r.calls > LIMIT.calls || r.tris > LIMIT.triangles), old = rows.filter((r) => Object.keys(r.old).length), naked = only(rows.flatMap((r) => r.naked));
+      say(!over.length, `budgets at ${PLACES.length} places: at most ${Math.max(...rows.map((r) => r.calls))} draw calls (${LIMIT.calls}), ${Math.round(Math.max(...rows.map((r) => r.tris)) / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)${over.length ? `, too much: ${over.map((r) => r.n).join(', ')}` : ''}`);
+      say(!old.length, `no old thing is drawn${old.length ? `: ${old.slice(0, 3).map((r) => `${r.n} ${JSON.stringify(r.old).slice(0, 400)}`).join(' | ')}` : ''}`);
+      soft(!naked.length, `everybody has a realistic body${naked.length ? `, except ${naked.join(', ')}` : ''}`); quiet(s);
+    } finally { await s.close(); }
+  },
+  async memory() {
+    const s = await open({ hero, beat: 0 }, { route: GPU_LEDGER });
+    try {
+      const trail = [];
+      for (const beat of [0, 26, 34, 67, 76, 104]) {
+        await s.page.evaluate(async (n) => { const P = window.__pilot; if (n) await P.jump(n); await P.everybody(); await P.step(1 / 30, 20); P.draw(1); }, beat);
+        const r = await s.page.evaluate(() => { const P = window.__pilot, T = P.pilot.post.targets, st = P.G.renderer.stats; let px = 0; for (const k in T) if (T[k]?.width && /^(scene|laid|a|b|farB?|ao2?|haze2?|d\d|u\d|lens)$/.test(k)) px += T[k].width * T[k].height * ({ scene: 20, far: 4, farB: 4, ao: 4, ao2: 4 }[k] ?? 8); const top = window.__gpu.peak; window.__gpu.peak = 0; return { top, all: window.__gpu.bytes, px, area: st.width * st.height, files: P.loadedBytes().loaded, bodies: P.bodyStats().templates.map((t) => t.id) }; });
+        const phone = r.all + r.px * (1688 * 780 / r.area - 1);
+        trail.push([beat, phone, r.files, r.bodies, phone - r.all + r.top]);
+      }
+      const most = Math.max(...trail.map((t) => t[1]));
+      say(most <= LIMIT.bytes, `textures and targets on a phone (1688 × 780), tier "${quality}": at most ${Math.round(most / 1e6)} MB (${LIMIT.bytes / 1e6})`);
+      for (const t of trail) console.log(`      step ${t[0]}: ${Math.round(t[1] / 1e6)} MB, ${(t[2] / 1e6).toFixed(1)} MB downloaded, highest moment on the way there ${Math.round(t[4] / 1e6)} MB, bodies ${t[3].join(' ')}`);
+      if (args.verbose) console.log(await s.page.evaluate(() => { const by = new Map(); for (const [n, l] of window.__gpu.live.values()) { const e = by.get(l) ?? [0, 0]; e[0] += n; e[1]++; by.set(l, e); } return [...by].sort((a, b) => b[1][0] - a[1][0]).slice(0, 26).map(([l, [n, c]]) => `      ${(n / 1e6).toFixed(1).padStart(6)} MB  ${c} × ${l}`).join('\n'); }));
+      quiet(s);
+    } finally { await s.close(); }
+  },
+  async broken() {
+    const told = (s) => s.page.evaluate(() => document.querySelector('#pilot .k1-note.is-on, #ui .k1-retry')?.textContent ?? '');
+    let once = 0;
+    const s = await open({ hero, beat: 0 }, { route: (c) => c.route('**/assets/milo.glb', (r) => (once++ ? r.continue() : r.abort())) });
+    try { say(await s.page.evaluate(() => !!window.__pilot.G.halfling.visual.real?.active), `Milo's file fails once: asked for ${once} times, he is there`); } finally { await s.close(); }
+    // the world is missing at the start: the page waits for a finger and tries again
+    let cut = true;
+    const w = await openPilot({ file, viewport: SMALL, mobile: true, wait: false, query: { quality, hero, beat: 0 }, route: (c) => c.route('**/assets/world/world.glb', (r) => (cut ? r.abort() : r.continue())) });
+    try {
+      await w.page.waitForFunction(() => document.getElementById('boot')?.className === 'is-note', null, { timeout: 90000 });
+      const [line, label] = await w.page.evaluate(() => [document.getElementById('boot-text').textContent, [...document.querySelectorAll('#boot button')].find((b) => !b.hidden)?.textContent]);
+      say(/Verbindung/.test(line) && /Nochmal/.test(label ?? ''), `the world is missing: „${line}“ [${label}]`);
+      cut = false; await w.page.evaluate(() => [...document.querySelectorAll('#boot button')].find((b) => !b.hidden).click());
+      await w.page.waitForFunction(() => window.__pilot?.pilot.ready, null, { timeout: 200000 });
+      say(true, 'the second try brings the chapter');
+    } finally { await w.close(); }
+    // somebody who is needed later cannot be fetched for a while
+    let gone = true;
+    const l = await open({ hero, beat: 5, strict: 1 }, { route: (c) => c.route('**/assets/wicht.glb', (r) => (gone ? r.abort() : r.continue())) });
+    try {
+      await until(l, "P.pilot.cast.pending && document.querySelector('#pilot .k1-note.is-on')", 25000);
+      say(/Verbindung/.test(await told(l)), `a file fails while playing: „${await told(l)}“`);
+      gone = false; say(await until(l, "P.bodyStats().templates.some((t) => t.id === 'wicht')", 60000), 'and is here as soon as the connection is back');
+    } finally { await l.close(); }
+  },
+};
+
+if (args.list || !PARTS[args.part]) { console.log(Object.keys(PARTS).join('\n')); process.exit(args.list ? 0 : 2); }
+const t0 = Date.now();
+try { await PARTS[args.part](); } catch (err) { say(false, `stopped: ${err.stack?.slice(0, 1500)}`); }
+console.log(`${args.part}: ${bad ? `${bad} failed` : 'all good'} (${Math.round((Date.now() - t0) / 1000)} s)`);
+process.exit(bad ? 1 : 0);

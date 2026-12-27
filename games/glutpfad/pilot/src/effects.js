@@ -341,6 +341,10 @@ export function loadPictures() {
   })).then((list) => (pictures.list = list));
 }
 
+/** Fires that the world describes itself instead of the game's sprites (worldObjects.js): {x, y, z, h, r, set, amp(), grow?, low?, smoke?, embers?};
+ *  h height of the flames, r how far the game's flames belong to it, set like HEARTH below ([] = only its light). Count `hearths.version` up after a change. */
+export const hearths = [];
+
 export function createEffects() {
   const root = new THREE.Group(); root.name = 'real:fx';
   const noise = getNoiseTexture();
@@ -696,7 +700,7 @@ export function createEffects() {
   const fires = [], flicker = [], flames = Array.from({ length: FIRE_MAX }, () => ({ x: 0, y: 0, z: 0, size: 1, tall: 1, lx: 0, lz: 0, bright: 1, amp: 1, seed: 0 }));
   /** Flames of one fire: aside, ahead, size, height, moment in the film. */
   const HEARTH = [[0, 0, 1.75, 1, 0], [0.10, -0.06, 1.45, 1, 0.31], [-0.20, 0.10, 0.95, 0.9, 0.57], [0.21, 0.14, 0.85, 0.9, 0.79], [0.02, -0.24, 0.8, 0.8, 0.13]], TORCH = [[0, 0, 1.4, 1, 0], [0.05, 0.03, 1.0, 0.9, 0.4]];
-  let nFlames = 0;
+  let nFlames = 0, known;
   let sprites = null;                                      // the game's flames and halos: one mesh
   /** Flames of the game that stand together become one fire here. */
   function findFires() {
@@ -707,10 +711,13 @@ export function createEffects() {
     for (let i = 0; i < g.instanceCount; i++) {
       if (par.getW(i) > 0.5) continue;
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), w = par.getX(i), h = par.getY(i);
+      if (hearths.some((o) => Math.hypot(o.x - x, o.z - z) < o.r)) continue;
       const same = fires.find((f) => Math.hypot(f.x - x, f.z - z) < 0.9 && Math.abs(f.y - y) < 1);
       if (same) { if (h > same.h) Object.assign(same, { x, y, z, w, h, sprite: i }); continue; }
       fires.push({ x, y, z, w, h, sprite: i, embers: 0, smoke: 0, seed: Math.random(), coals: null, ground: groundAt(x, z, y) });
     }
+    for (const o of hearths) fires.push({ x: o.x, y: o.y, z: o.z, w: o.h * 0.6, h: o.h, own: o, embers: 0, smoke: 0, seed: Math.random(), coals: true, ground: o.y });
+    known = hearths.version;
   }
   function letFiresGo() {
     for (const l of flicker) if (l.o.intensity === l.wrote) { l.o.intensity = l.base; l.o.position.set(l.x, l.y, l.z); }
@@ -732,25 +739,26 @@ export function createEffects() {
   }
   function burn(dt, camera) {
     nFlames = 0;
-    const g = fires.length ? sprites?.geometry : null, tint = g?.getAttribute('iColor'); if (!tint) return;
+    if (known !== hearths.version) findFires();
+    const tint = fires.length ? sprites?.geometry.getAttribute('iColor') : null; if (!fires.length) return;
     for (const f of fires) {
-      const amp = clamp(tint.getW(f.sprite), 0, 1), d = Math.hypot(f.x - camera.position.x, f.z - camera.position.z), low = f.y - f.ground < 0.7, s = f.h / 2.1;
+      const o = f.own, amp = clamp(o ? o.amp() : tint?.getW(f.sprite) ?? 0, 0, 1), d = Math.hypot(f.x - camera.position.x, f.z - camera.position.z), low = o ? !!o.low : f.y - f.ground < 0.7, s = f.h / 2.1 * (o?.grow?.() ?? 1);
       const frame = (time * FLAME_FPS + f.seed * 128) % BEAT.length, i = Math.floor(frame), beat = BEAT[i] + (BEAT[(i + 1) % BEAT.length] - BEAT[i]) * (frame - i);
       followLight(f, beat);
       if (amp < 0.02 || d > 90) continue;
       if (low && !f.coals && d < 40) f.coals = mark(COALS, f.x, f.z, 0.62 * s, 0.62 * s, 0, 1e7, amp, { size: 1 });
-      const set = low ? HEARTH : TORCH;
-      const most = d > 30 ? 1 : full ? set.length : Math.min(3, set.length);
+      const set = o?.set ?? (low ? HEARTH : TORCH);
+      const most = Math.min(set.length, d > 30 ? 1 : full ? 9 : 3);
       for (let k = 0; k < most && nFlames < FIRE_MAX; k++) {
         const q = set[k], m = flames[nFlames++];
-        m.x = f.x + q[0] * s; m.z = f.z + q[1] * s; m.y = (low ? f.ground + 0.10 : f.y - 0.05); m.size = q[2] * s * 0.98; m.tall = q[3] * (0.94 + 0.10 * Math.sin(time * 1.7 + k * 2.1));
+        m.x = f.x + q[0] * s; m.z = f.z + q[1] * s; m.y = (o ? f.y : low ? f.ground + 0.10 : f.y - 0.05); m.size = q[2] * s * 0.98; m.tall = q[3] * (0.94 + 0.10 * Math.sin(time * 1.7 + k * 2.1));
         m.lx = wind.x * 0.16 + 0.05 * Math.sin(time * 1.1 + k); m.lz = wind.z * 0.16; m.bright = k ? 0.42 : 0.6; m.amp = amp; m.seed = (f.seed + q[4]) % 1;
       }
       if (d > 45 || dt <= 0) continue;
       const top = m0(f, low, s);
-      f.embers += dt * (d < 18 ? 9 : 4) * many * (0.4 + 1.2 * Math.max(0, Math.sin(time * 0.9 + f.seed * 6) * Math.sin(time * 2.3)));
+      f.embers += dt * (d < 18 ? 9 : 4) * many * (o ? amp * (o.embers ?? 1) : 1) * (0.4 + 1.2 * Math.max(0, Math.sin(time * 0.9 + f.seed * 6) * Math.sin(time * 2.3)));
       while (f.embers > 1) { f.embers--; const a = rnd(0, TAU), r = rnd(0, 0.24) * s, o = spark(f.x + Math.cos(a) * r, rnd(f.ground + 0.25, top), f.z + Math.sin(a) * r, rnd(-0.3, 0.3), rnd(1.0, 2.6), rnd(-0.3, 0.3), rnd(1.0, 3.4), rnd(0.008, 0.015), EMBER, rnd(1.0, 1.9), false); if (o >= 0) { tiny[o + DRAG] = 0.7; tiny[o + GRAV] = -1.0; } }
-      f.smoke += dt * (full ? 3.0 : 2.0) * many;
+      f.smoke += dt * (full ? 3.0 : 2.0) * many * (o ? amp * (o.smoke ?? 1) : 1);
       while (f.smoke > 1) { f.smoke--; puff(f.x + rnd(-0.12, 0.12), top - 0.15, f.z + rnd(-0.12, 0.12), rnd(-0.1, 0.1), rnd(1.1, 1.5), rnd(-0.1, 0.1), rnd(3.4, 5.2), 0.45 * s, rnd(2.0, 2.8) * s, [0.20, 0.195, 0.19], 0.22, { drag: 0.35, rise: 0.10, wind: 1.6, fade: 0.22, turb: 0.35 }); }
     }
   }
@@ -994,7 +1002,7 @@ export function createEffects() {
   /** The game's halos stay (weaker, never as a veil in front of the camera), its flames go. */
   function glowOnly(old) {
     const m = old.clone(); m.uniforms = old.uniforms;
-    m.vertexShader = old.vertexShader.replace('vec3 wp = iPos +', 'if (kind < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vec3 wp = iPos +');
+    m.vertexShader = old.vertexShader.replace('vec3 wp = iPos +', 'if (kind < 0.5 || kind > 1.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } vec3 wp = iPos +');
     m.fragmentShader = old.fragmentShader.replace('float a = pow(max(0.0, 1.0 - r), 2.4);', 'float a = pow(max(0.0, 1.0 - r), 2.4) * 0.42 * smoothstep(1.2, 9.0, vDepth);');
     return m;
   }

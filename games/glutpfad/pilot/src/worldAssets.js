@@ -2,10 +2,14 @@
 import * as THREE from '../../src/three.js';
 
 const DIR = new URL('../assets/world/', import.meta.url).href;
-export const GROUND_LAYERS = 5, SOLID_LAYERS = 10, ROCK_LAYERS = 4;
+export const GROUND_LAYERS = 8, SOLID_LAYERS = 18, ROCK_LAYERS = 4;
+/** Layers of the houses (10–12) and things (13–15) of the chapter: may be missing, then they are plain grey. */
+const LATER = /^s1[0-5]_/, SKIES = ['sky_grey.webp', 'sky.webp', 'sky_clear.webp'];
 const names = (p, n) => Array.from({ length: n }, (_, i) => [`${p}${i}_d.webp`, `${p}${i}_n.jpg`]).flat();
+/** Houses, well, walls and fire place of the pilot scene; the chapter has its own. */
+export const YARD_FILE = 'yard.glb';
 /** Every file of the world, relative to assets/world/ (for a loading bar). */
-export const WORLD_FILES = ['world.glb', 'sky.webp', 'plants.webp', 'forest.webp', 'forest_n.jpg', ...names('g', GROUND_LAYERS), ...names('s', SOLID_LAYERS), ...names('r', ROCK_LAYERS)];
+export const WORLD_FILES = ['world.glb', ...SKIES, 'plants.webp', 'forest.webp', 'forest_n.jpg', ...names('g', GROUND_LAYERS), ...names('s', SOLID_LAYERS), ...names('r', ROCK_LAYERS)];
 
 // main.js sends these fetches through glb.js (progress and repeated tries).
 const files = new Map();                 // name → Promise<Blob>
@@ -15,22 +19,35 @@ const grab = (name) => {
   return files.get(name);
 };
 /** Bring all files into memory. onProgress(done, total) counts files. */
-export async function fetchWorld(onProgress) {
+export async function fetchWorld(onProgress, more = []) {
   let done = 0;
-  await Promise.all(WORLD_FILES.map((n) => grab(n).then(() => onProgress?.(++done, WORLD_FILES.length))));
+  await Promise.all([...WORLD_FILES, ...more].map((n) => grab(n).catch((err) => { if (!LATER.test(n)) throw err; }).then(() => onProgress?.(++done, WORLD_FILES.length))));
 }
 
 const RAW = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
-async function pixels(name, size) {
-  const bmp = await createImageBitmap(await grab(name), RAW);
+async function pixels(name, size, height = size) {
+  let file;
+  try { file = await grab(name); } catch (err) { if (!LATER.test(name)) throw err; return new Uint8ClampedArray(size * height * 4).fill(/_n/.test(name) ? 128 : 90); }
+  const bmp = await createImageBitmap(file, RAW);
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = size; c.height = height;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingQuality = 'high';
-  g.drawImage(bmp, 0, 0, size, size);
+  g.drawImage(bmp, 0, 0, size, height);
   bmp.close?.();
-  return g.getImageData(0, 0, size, size).data;
+  return g.getImageData(0, 0, size, height).data;
+}
+
+/** The three evenings in one array: grey, dusk, clear. */
+async function skies(w) {
+  const h = w / 4, read = async () => { const data = new Uint8Array(w * h * 4 * SKIES.length); for (let i = 0; i < SKIES.length; i++) data.set(await pixels(SKIES[i], w, h), i * w * h * 4); return data; };
+  const t = new THREE.DataArrayTexture(await read(), w, h, SKIES.length);
+  t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  t.onUpdate = () => { t.image.data = null; };
+  t.refill = async () => { t.image.data = await read(); t.needsUpdate = true; };
+  return t;
 }
 
 /** Array texture of n layers; `alphaFrom` names the pictures whose blue channel goes into alpha. */
@@ -77,14 +94,14 @@ const SIZES = {
 
 export async function loadTextures(tier, touch) {
   const z = SIZES[touch && tier !== 'low' ? 'touch' : tier] ?? SIZES.medium;
-  const [sky, plants, forest, forestN] = await Promise.all([picture('sky.webp', { repeat: true }), picture('plants.webp', { size: z.plants, aniso: 2 }), picture('forest.webp'), picture('forest_n.jpg', { srgb: false, size: touch ? 1024 : 0 })]);
+  const [skiesT, sky, plants, forest, forestN] = await Promise.all([skies(tier === 'low' ? 1024 : 2048), picture('sky.webp', { size: 512 }), picture('plants.webp', { size: z.plants, aniso: 2 }), picture('forest.webp', { size: tier === 'low' ? 1024 : 0 }), picture('forest_n.jpg', { srgb: false, size: touch ? 1024 : 0 })]);
   const ground = await layers('g', 'd.webp', GROUND_LAYERS, z.g, true, z.aniso, 'n.jpg');
   const groundN = await layers('g', 'n.jpg', GROUND_LAYERS, z.gn, false, 1);
   const solid = await layers('s', 'd.webp', SOLID_LAYERS, z.s, true, z.aniso);
   const solidN = await layers('s', 'n.jpg', SOLID_LAYERS, z.sn, false, 1);
   const rock = await layers('r', 'd.webp', ROCK_LAYERS, z.r, true, z.aniso);
   const rockN = await layers('r', 'n.jpg', ROCK_LAYERS, z.rn, false, 1);
-  return { sky, plants, forest, forestN, ground, groundN, solid, solidN, rock, rockN };
+  return { skies: skiesT, sky, plants, forest, forestN, ground, groundN, solid, solidN, rock, rockN };
 }
 
 /** world.glb → { parts: {name: {solid?, leaf?}}, forest } with plain arrays per part: pos, nor, uv, col, dat, index, tris. */

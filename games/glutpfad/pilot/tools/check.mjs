@@ -3,7 +3,7 @@
 //   node pilot/tools/check.mjs --ultra      only the tier "ultra": budgets, memory, switching, the untouched old look, soft failure
 // Starts it on a phone-sized screen under a strict CSP, switches the look back and forth, fights, watches the feet and the
 // budgets, tries the missing-file case and that the real game's save is left alone.
-import { openPilot, parseArgs, MOBILE } from './lib.mjs';
+import { openPilot, parseArgs, MOBILE, GPU_LEDGER } from './lib.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './lib.mjs';
@@ -139,28 +139,7 @@ process.exit(bad ? 1 : 0);
 /** The tier "ultra" on its own page: a small desktop-shaped one, so that no other tier is chosen for it. */
 async function ultra() {
   const LIMIT = { calls: 280, triangles: 1.4e6, bytes: 520e6 };
-  // counts what WebGL is asked to keep: textures and render targets, in bytes
-  const ledger = (context) => context.addInitScript(() => {
-    Object.defineProperty(navigator, 'deviceMemory', { value: 6 });          // a phone of the middle: only with 8 GB (or on a computer) every picture comes in full size
-    const G2 = WebGL2RenderingContext.prototype, size = { [0x8814]: 16, [0x881a]: 8, [0x8058]: 4, [0x8c43]: 4, [0x822e]: 4, [0x8229]: 1, [0x81a6]: 4, [0x81a5]: 2, [0x8cac]: 4, [0x88f0]: 4, [0x8c3a]: 4, [0x822b]: 2, [0x822d]: 2 };
-    const kept = new WeakMap(), M = window.__gpu = { bytes: 0, log: [] };
-    let unit = 0; const bound = new Map();
-    const wrap = (name, f) => { const old = G2[name]; G2[name] = function (...a) { const r = old.apply(this, a); try { f(this, a); } catch { /* only counting */ } return r; }; };
-    const set = (o, n) => { if (!o) return; M.bytes += n - (kept.get(o) ?? 0); M.log.push([n, kept.get(o) ?? 0]); kept.set(o, n); };
-    const at = (target) => bound.get(`${unit}:${target >= 0x8515 && target <= 0x851a ? 0x8513 : target}`);
-    wrap('activeTexture', (gl, [u]) => { unit = u; });
-    wrap('bindTexture', (gl, [t, x]) => bound.set(`${unit}:${t}`, x));
-    wrap('texStorage2D', (gl, [t, l, f, w, h]) => set(at(t), w * h * (size[f] ?? 4) * (l > 1 ? 1.333 : 1) * (t === 0x8513 ? 6 : 1)));
-    wrap('texStorage3D', (gl, [t, l, f, w, h, d]) => set(at(t), w * h * d * (size[f] ?? 4) * (l > 1 ? 1.333 : 1)));
-    wrap('texImage2D', (gl, a) => { const [t, l, f] = a; if (l || a.length < 9 || !a[3]) return; set(at(t), a[3] * a[4] * (size[f] ?? 4) * (t >= 0x8515 && t <= 0x851a ? 6 : 1)); });
-    wrap('deleteTexture', (gl, [x]) => set(x, 0));
-    let rb = null;
-    wrap('bindRenderbuffer', (gl, [, x]) => { rb = x; });
-    wrap('renderbufferStorage', (gl, [, f, w, h]) => set(rb, w * h * (size[f] ?? 4)));
-    wrap('renderbufferStorageMultisample', (gl, [, n, f, w, h]) => set(rb, w * h * n * (size[f] ?? 4)));
-    wrap('deleteRenderbuffer', (gl, [x]) => set(x, 0));
-  });
-  const m = await openPilot({ viewport: { width: 422, height: 195 }, mobile: true, query: { quality: 'medium', look: 'old' }, route: ledger });
+  const m = await openPilot({ viewport: { width: 422, height: 195 }, mobile: true, query: { quality: 'medium', look: 'old' }, route: GPU_LEDGER });
   const p = m.page;
   if (args.verbose) p.on('console', (c) => { if (c.type() !== 'log') console.log(`        · ${c.text().slice(0, 200)}`); });
   try {

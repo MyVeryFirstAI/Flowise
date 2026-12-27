@@ -304,9 +304,11 @@ export function createLight(renderer) {
   let cascaded = false;
 
   // ───────────────────────────── the nearest flame ─────────────────────────────
-  const fire = { light: null, k: 0, pool: [], at: new THREE.Vector3() };
+  const fire = { light: null, k: 0, pool: [], at: new THREE.Vector3(), age: 0 };
   function aimFire(focus, dt) {
+    if (all || ++fire.age > 120) { fire.age = 0; fire.pool.length = 0; }                     // another place brings other lights
     if (!fire.pool.length) G.scene.traverse((o) => { if (o.isPointLight) fire.pool.push(o); });
+    if (fire.light && !fire.light.parent) dropFire();
     let best = null, top = 0.02;
     for (const l of fire.pool) {
       if (!l.parent) { fire.pool.length = 0; break; }
@@ -392,6 +394,8 @@ export function createLight(renderer) {
     U.gGround.value = ground.soft.texture; U.gGroundAt.value.w = 1;
   }
 
+  const spot = new THREE.Vector3();
+  function ahead(camera) { camera.getWorldDirection(spot).setY(0).normalize().multiplyScalar(7).add(camera.position); spot.y = G.level?.heightAt?.(spot.x, spot.z) ?? camera.position.y - 1.6; return spot; }
   const focusAt = new THREE.Vector3(), lastEye = new THREE.Vector3(1e9, 0, 0);
   return {
     uniforms: U, maps: MAPS, atlas,
@@ -425,7 +429,8 @@ export function createLight(renderer) {
       if (!live) return;
       frame++;
       look(G.scene);
-      const p = subject?.pos ?? G.player?.pos ?? camera.position;
+      // a cutscene that shows nobody close: what matters is the ground in front of the camera, not where the party waits
+      const film = !subject && G.cam?.mode === 'cinematic', p = film ? ahead(camera) : subject?.pos ?? G.player?.pos ?? camera.position;
       focusAt.set(p.x, p.y + (subject?.height ?? 1.8) * (close ? 0.72 : 0.5), p.z);
       if (camera.position.distanceToSquared(lastEye) > 16) all = true;
       lastEye.copy(camera.position);

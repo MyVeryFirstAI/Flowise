@@ -906,11 +906,16 @@ is_hand = (fuvc[:, 0] > .35) & (fuvc[:, 0] < .78) & (fuvc[:, 1] > .79)
 head_f = bf[(bc[:, 1] > Y_NECK + .004) & (np.abs(bc[:, 0]) < .13) & is_face]
 mouth_f = bf[is_mouth]
 hand_f = bf[is_hand & (bc[:, 0] < 0)]
+UNIT = 'expression/units/caucasian'
 MORPH = {'blink': {'expression/units/caucasian/eye-left-closure': 1, 'expression/units/caucasian/eye-right-closure': 1},
          'browUp': {'expression/units/caucasian/eyebrows-left-up': .9, 'expression/units/caucasian/eyebrows-right-up': 1},
          'browDown': {'expression/units/caucasian/eyebrows-left-down': 1, 'expression/units/caucasian/eyebrows-right-down': .9},
          'smile': {'expression/units/caucasian/mouth-corner-puller': .8, 'expression/units/caucasian/mouth-elevation': .2},
-         'mouthOpen': {'expression/units/caucasian/mouth-open': .8}}
+         'mouthOpen': {'expression/units/caucasian/mouth-open': .8},
+         'mouthWide': {f'{UNIT}/mouth-retraction': .75, f'{UNIT}/mouth-part-later': .55, f'{UNIT}/mouth-open': .10},                 # E, I, S
+         'mouthRound': {f'{UNIT}/mouth-pursing': .75, f'{UNIT}/mouth-protusion': .45, f'{UNIT}/mouth-open': .34},                    # O, U
+         'fear': {f'{UNIT}/eyebrows-left-inner-up': .8, f'{UNIT}/eyebrows-right-inner-up': .95, f'{UNIT}/eyebrows-left-up': .3, f'{UNIT}/eyebrows-right-up': .25,
+                  f'{UNIT}/eye-left-opened-up': .8, f'{UNIT}/eye-right-opened-up': .85, f'{UNIT}/mouth-depression-retraction': .5, f'{UNIT}/mouth-open': .14, f'{UNIT}/neck-platysma': .4}}
 DELTA = {k: body.morph_delta(t) for k, t in MORPH.items()}
 DELTA['blink'] += V(0, 0, .0016) * smoothstep(.001, .006, np.linalg.norm(DELTA['blink'], axis=1))[:, None]     # closed lids clear the cornea
 
@@ -931,7 +936,7 @@ hl, hh = uv_h.min(0), uv_h.max(0)
 WX, WY = warp_table((.405, .63), .60, hl[1], hh[1]), warp_table((.735, .975), .74, hl[0], hh[0])
 mt = B.uv[B.fuv[mouth_f]].reshape(-1, 2)
 SKIN_HEAD, SKIN_HAND = (.004, .004, .992, .786), (.004, .796, .50, .20)
-SKIN_MOUTH = (.512, .798, .09, .19)
+SKIN_MOUTH, SKIN_TEETH, SKIN_TONGUE = (.512, .798, .09, .096), (.512, .902, .09, .042), (.512, .952, .09, .040)
 SKIN_EYE = {'L': (.612, .798, .192, .192), 'R': (.806, .798, .192, .192)}
 
 
@@ -983,6 +988,7 @@ for name, fs, hand in (('head', head_f, False), ('mouth', mouth_f, 'mouth'), ('h
         p = decimate_part(p, (.38 if name == 'handR' else .36) * (2 if ULTRA else 1), lips_)
     p.zone = name
     skin_parts.append(p)
+skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, SKIN_TEETH, SKIN_TONGUE, fine=ULTRA, drop=.0030, forward=.0060)
 EYES = {}
 for s in 'LR':
     G, c, r, th = eyeball(body, s.lower(), *((11, 24) if ULTRA else (8, 14)))
@@ -1056,17 +1062,17 @@ def clear_of_ear(q):
 HA = 2048 if ULTRA else 1024
 LH = .62
 LASH, BROW = (.0, .70, .30, .30), (.32, .66, .14, .15)
-_l = dict(width=(.75, 1.25), length=(.8, 1.0))
+_l = dict(width=(.75, 1.25), length=(.72, 1.0), root=.16)
 LANES = {       # one lane of the hair atlas per kind of lock, see charlib.hair_strands
-    'dense0': dict(width=(.75, 1.25), cell=(0, 0, .125, LH), length=(.5, 1.0), clumps=7, hairs=52, stray=14, tight=.45, spread=.9, wave=.02, drift=.2, depth=.3),
-    'dense1': dict(width=(.75, 1.25), cell=(.125, 0, .125, LH), length=(.5, 1.0), clumps=6, hairs=56, stray=14, tight=.55, spread=.9, wave=.03, drift=.3, depth=.3),
+    'dense0': dict(width=(.75, 1.25), cell=(0, 0, .125, LH), length=(.5, 1.0), root=.16, clumps=7, hairs=52, stray=14, tight=.45, spread=.9, wave=.02, drift=.2, depth=.3),
+    'dense1': dict(width=(.75, 1.25), cell=(.125, 0, .125, LH), length=(.5, 1.0), root=.16, clumps=6, hairs=56, stray=14, tight=.55, spread=.9, wave=.03, drift=.3, depth=.3),
     'lock0': dict(_l, cell=(.25, 0, .125, LH), clumps=5, hairs=40, stray=12, tight=.70, spread=.78, wave=.05, drift=.5),
     'lock1': dict(_l, cell=(.375, 0, .125, LH), clumps=4, hairs=44, stray=12, tight=.76, spread=.75, wave=.06, drift=.6),
     'lock2': dict(_l, cell=(.5, 0, .125, LH), clumps=3, hairs=46, stray=14, tight=.78, spread=.66, wave=.07, drift=.6),
     'thin0': dict(cell=(.625, 0, .125, LH), clumps=5, hairs=8, stray=12, length=(.6, 1.0), tight=.6, spread=.8, wave=.06, drift=.8, width=(.6, 1.0), frizz=.02),
     'thin1': dict(cell=(.75, 0, .125, LH), clumps=2, hairs=6, stray=10, length=(.55, 1.0), tight=.5, spread=.9, wave=.09, drift=1.0, width=(.55, .9), frizz=.035),
     'baby': dict(cell=(.875, 0, .125, .30), clumps=0, hairs=0, stray=22, length=(.4, 1.0), wave=.08, drift=.35, width=(.55, .9), frizz=.01, root=.25),
-    'brow': dict(cell=BROW, clumps=3, hairs=4, stray=7, length=(.6, 1.0), tight=.3, spread=.9, wave=.06, drift=.4, width=(.6, 1.0), frizz=.01, root=.3, depth=.2)}
+    'brow': dict(cell=BROW, clumps=3, hairs=3, stray=6, length=(.5, 1.0), tight=.3, spread=.9, wave=.06, drift=.5, width=(.5, .9), frizz=.01, root=.3, depth=.2)}
 side_ = np.abs(cand[:, 0]) > .058
 burn_z = (np.abs(cand[:, 0]) > .05) & (cand[:, 2] > HC[2] + .008) & (cand[:, 1] < EY + .034)
 nape_ = (cand[:, 1] < EY - .005) & (cand[:, 2] < HC[2])
@@ -1074,7 +1080,7 @@ behind = (cand[:, 1] < EAR[1] - .004) & (cand[:, 2] > EAR[2] - .034) & ~burn_z  
 front_ = smoothstep(.02, .085, cand[:, 2] - HC[2]) * (np.abs(cand[:, 0]) < .062)
 up_ = smoothstep(EY + .03, EY + .075, cand[:, 1])
 ragged = lambda n: r_.uniform(.75, 1.2, n)
-lock_grey = lambda R: np.exp(-((R[:, 0] - .027) / .0065) ** 4) * (R[:, 2] - HC[2] > .010) * r_.uniform(.20, .75, len(R)) + .10 * (np.abs(R[:, 0]) > .06) * r_.random(len(R))       # share of white hairs
+lock_grey = lambda R: np.exp(-((R[:, 0] - .027) / .0065) ** 4) * (R[:, 2] - HC[2] > .010) * r_.uniform(.15, .48, len(R)) + .10 * (np.abs(R[:, 0]) > .06) * r_.random(len(R))       # share of white hairs
 
 
 def layer(keep, radius, length, lift, width, lanes, depth, start=.003, short=(.5, .36), **kw):
@@ -1094,13 +1100,13 @@ def layer(keep, radius, length, lift, width, lanes, depth, start=.003, short=(.5
 any_ = np.ones(len(cand), bool)
 top_ = cand[:, 1] > EY + .032
 sg = (lambda a, b: a) if ULTRA else (lambda a, b: b)
-LAYERS = [
-    (layer(~burn_z, .0125, .070, .0035, .028, ('dense0', 'dense1'), .10, .013, segs=3, roll=.06, stand=.2), 2),
-    (layer(~burn_z, .0145, .086, .0060, .023, ('dense1', 'lock0', 'lock1'), .42, .010, segs=sg(5, 4), roll=.14, noise=.06), sg(3, 2)),
-    (layer((top_ | ~nape_) & ~burn_z, .0155, .108, .0100, .020, ('lock0', 'lock1', 'lock2'), .72, .012, segs=sg(5, 4), roll=.22, noise=.10), sg(3, 2)),
-    (layer((top_ | ~nape_) & ~burn_z, .0165, .112, .0130, .019, ('thin0', 'lock2'), .92, .006, segs=sg(5, 4), roll=.35, noise=.16), 2)]
+LAYERS = [         # combed back with the fingers: every lock lies on the ones below it, only the outermost thin hairs stand off a little
+    (layer(~burn_z, .0120, .074, .0040, .026, ('dense0', 'dense1'), .10, .011, segs=sg(4, 3), roll=.05, stand=.25, free=1.0), 2),
+    (layer(~burn_z, .0135, .096, .0085, .023, ('dense1', 'lock0', 'lock1'), .42, .009, segs=sg(6, 4), roll=.08, noise=.08, free=1.0, taper=.5, stand=.5), sg(3, 2)),
+    (layer((top_ | ~nape_) & ~burn_z, .0145, .118, .0110, .020, ('lock0', 'lock1', 'lock2'), .72, .009, segs=sg(6, 5), roll=.10, noise=.11, free=1.0, taper=.6, stand=.6), sg(3, 2)),
+    (layer((top_ | ~nape_) & ~burn_z, .0165, .122, .0130, .019, ('thin0', 'lock2'), .92, .006, segs=sg(6, 5), roll=.16, noise=.18, free=1.0, taper=.6, stand=.6), 2)]
 if ULTRA:
-    LAYERS.append((layer(~burn_z, .0190, .092, .0180, .022, ('thin1', 'thin0'), 1.0, .004, segs=5, roll=.5, noise=.32, free=.6), 2))
+    LAYERS.append((layer(~burn_z, .0180, .104, .0148, .022, ('thin1', 'thin0'), 1.0, .004, segs=6, roll=.25, noise=.32, free=.9, taper=.5, stand=.6), 2))
 # thin short hairs along the hairline, three wisps that have slipped onto the brow
 i_ = np.nonzero((hh_ > -.003) & ((hh_ < .008) | burn_z) & ~nape_)[0]
 i_ = i_[poisson(cand[i_], sg(.0045, .0075))]
@@ -1164,7 +1170,7 @@ def brow_cards():
         for row in range(2):
             for k in range(n):
                 u = (k + r_.uniform(-.3, .3) + .5) / n
-                if u > .90:                              # the thin end is only painted, single tufts there look like dots
+                if u > .90 or (row == 0 and (u > .72 or u < .06)):       # the thin end is only painted, single tufts there look like dots
                     continue
                 x = lerp(lo_x, hi_x, u)
                 hgt = np.interp(u, [0, .3, .7, 1], [.0030, .0034, .0024, .0008])
@@ -1178,7 +1184,7 @@ def brow_cards():
                     pts.append(q + n0 * (.0002 + .0016 * math.sin(t * 2.2)))
                     nn_.append(n0)
                 pts, nn_ = np.array(pts), np.array(nn_)
-                locks.append(dict(p=pts, s=norm(np.cross(nn_, norm(np.gradient(pts, axis=0)))) * .0075 * np.interp(u, [0, .85, 1], [1, 1, .6]), n=nn_, **{'from': .4}, layer=.75, id=float(r_.random()), grey=float(r_.random() < .08) * .4))
+                locks.append(dict(p=pts, s=norm(np.cross(nn_, norm(np.gradient(pts, axis=0)))) * .0066 * np.interp(u, [0, .15, .85, 1], [.75, 1, .9, .6]), n=nn_, **{'from': .4}, layer=.75, id=float(r_.random()), grey=float(r_.random() < .08) * .4))
                 rc.append(lane_rect(BROW, r_, pad=.002))
     return on_face(hair_cards('brows', 'hair', locks, rc, w_head, cols=2))
 
@@ -1230,7 +1236,7 @@ hair_cards_part = hair_cards_
 # ==== textures ==================================================================================================================================
 def paint_hair():
     """Real strands (charlib.hair_lanes) in Kael's colours; the lashes come from the lash picture."""
-    m = cached('kael_hair', [json.dumps(LANES, sort_keys=True), 'b'], lambda: hair_lanes(LANES, 2048, 32))
+    m = cached('kael_hair', [json.dumps(LANES, sort_keys=True), 'c'], lambda: hair_lanes(LANES, 2048, 32))
     c_, s_ = hair_paint(m, [(.97, (.042, .030, .025), (.185, .130, .097)), (.03, (.26, .24, .22), (.46, .43, .39))], HA, root=.60, deep=.60)
     x0, y0, w, h = [int(round(q * HA)) for q in LASH]
     uu, vv = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
@@ -1317,13 +1323,14 @@ def paint_skin(size, ao=None):
     # shaved shadow at the hairline and under the hair
     hh2 = np.where(head, hair_height(p), -1)
     earm = (np.abs(fx) > .060) * (1 - smoothstep(.8, 1.1, np.hypot((p[..., 1] - EAR[1] + .003) / .038, (p[..., 2] - EAR[2] - .004) / .024)))
-    sc_ = (1 - earm) * np.clip(smoothstep(-.010, .020, hh2 + (n2 - .5) * .020), 0, 1)
+    sc_ = (1 - earm) * np.clip(smoothstep(-.003, .022, hh2 + (n2 - .5) * .014), 0, 1)
     st_, cover_ = comb_paint(p, smoothstep(.12, .75, sc_) * M, fsize)
     whl = np.exp(-((fx - .031) / .007) ** 4) * smoothstep(.03, .05, fz) * (fy > .04)
     strand = lerp(np.array([.045, .033, .027]), np.array([.19, .138, .105]), st_[..., None])
-    strand = lerp(strand, np.array([.44, .42, .385]) * (.3 + .9 * st_[..., None]), (whl * .45 * smoothstep(.3, .6, st_))[..., None])
+    strand = lerp(strand, np.array([.44, .42, .385]) * (.3 + .9 * st_[..., None]), (whl * .20 * smoothstep(.3, .6, st_))[..., None])
     root_ = np.maximum(cover_, smoothstep(.55, 1.0, sc_))                  # at the edge single hairs, further in the shadow of all of them
-    col = lerp(col, strand, (root_ * .93)[..., None])
+    deep_ = smoothstep(.75, 1.0, sc_)                                     # under the hair: dark and dull, else it shines grey between the locks
+    col = lerp(col, strand * (1 - .5 * deep_)[..., None], (root_ * .93)[..., None])
     # brows: painted hairs under the cards
     im = Image.new('L', (size, size), 0)
     d = ImageDraw.Draw(im)
@@ -1346,7 +1353,7 @@ def paint_skin(size, ao=None):
             # the head texture shows the face upright: +x in space = +x in the picture for the left side
             d.line([xs[i], ys[i], xs[i] + part_ * XS * math.cos(a_) * L_, ys[i] + math.sin(a_) * L_], fill=int(rr.uniform(90, 230)), width=1)
     browp = blur(np.asarray(im, np.float32) / 255, .45)
-    col = lerp(col, np.array([.075, .056, .045]), np.clip(browp * 1.1, 0, .82)[..., None])
+    col = lerp(col, np.array([.075, .056, .045]), np.clip(browp * .95, 0, .66)[..., None])
     # lines, pores
     col *= (1 - np.clip(lines * 1.9 + lines2 * .5, -.08, .35) * np.where(sc_ > .5, 0, 1))[..., None]
     pores = np.random.default_rng(8).random((size, size)).astype(np.float32)
@@ -1379,6 +1386,8 @@ def paint_skin(size, ao=None):
     tz = np.clip(.8 * g(0, -.04, nose_z, .026) + .75 * g(0, .045, .088, .045) + .4 * g(0, -.105, .09, .02) + .5 * tired, 0, 1)
     rough = .56 - .15 * tz * head + (n2 - .5) * .12 + pores * .10 + dirt * .10 + beard * .06 - lips * .10 + sc_ * .15 + hand * .02
     occ = np.ones((size, size), np.float32) if ao is None else ao
+    occ = np.maximum(occ, .80 * smoothstep(-.030, -.004, hh2) * (1 - earm)).astype(np.float32)          # no red glow of folds along the hairline
+    occ, rough = occ * (1 - .55 * deep_).astype(np.float32), lerp(rough, .95, deep_)
     # eyes
     es = int(round(SKIN_EYE['L'][2] * size))
     for k, s in enumerate('LR'):
@@ -1389,10 +1398,12 @@ def paint_skin(size, ao=None):
         M[y_:y_ + es, x_:x_ + es] = True
         occ = occ.copy()
         occ[y_:y_ + es, x_:x_ + es] = np.maximum(occ[y_:y_ + es, x_:x_ + es], .75)
+    for sl_, c_ in paint_mouth(size, SKIN_TEETH, SKIN_TONGUE):
+        col[sl_], rough[sl_], nor[sl_], M[sl_], occ[sl_] = c_, .38, (.5, .5, 1), True, .50
     mo = Zn == 2
     rough[mo], occ = .55, occ.copy()
     occ[mo] = .35
-    col[mo] = (get('middleage_caucasian_male_bare.jpg') * np.array([.34, .22, .22]))[mo]
+    col[mo] = (get('middleage_caucasian_male_bare.jpg') * np.array([.22, .105, .095]))[mo]
     col = push_pull(np.clip(col, 0, 1), M)
     orm = push_pull(np.stack([occ, np.clip(rough, .04, .95), np.zeros_like(occ)], -1), M)
     return col, nor, orm
@@ -1484,7 +1495,7 @@ def cloth_parts():
     p = Part.from_faces('trousers', 'cloth_coat', tr_v, tr_f, fuv, uv, tr_w)
     p.piece = np.zeros(len(p.pos), int)
     p.piece[p.tris.ravel()] = np.repeat(np.concatenate([piece, piece]), 3)
-    p = decimate_part(p, .55)
+    p = decimate_part(p, .47)
     p.kind = 'trousers'
     out.append(p)
     return out + [p for p in parts.values() if p.material == 'cloth_coat']
@@ -1926,7 +1937,7 @@ bp = Part.from_faces('bootL', 'leather_metal', bo_v, bo_f, fuv, uv, bo_w)
 bp.piece = np.zeros(len(bp.pos), int)
 bp.piece[bp.tris.ravel()] = np.repeat(np.concatenate([piece, piece]), 3)
 bp.kind = 'boot'
-bp = decimate_part(bp, .66)
+bp = decimate_part(bp, .46)
 bp.kind = 'boot'
 parts['bootL'] = bp
 for n_ in ('bootL', 'bootcuffL', 'bootstrapL', 'bootbuckleL', 'instepL', 'soleL'):

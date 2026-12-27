@@ -76,6 +76,7 @@ onTier(setFine); setFine();
 
 const PARS = /* glsl */`
 uniform float uGlow, uVeil, uFade, uFill, uWear;
+uniform vec3 uKeyAt, uKeyC;
 uniform vec3 uFlash, uAura;
 uniform sampler2D uGrain;
 ${SIGHT_PARS}
@@ -262,6 +263,9 @@ function eyeShader(f) {
     }`);
 }
 
+/** Film light on people: place in the space of the view, colour (black: off). Set by director.js. */
+export const KEY = { uKeyAt: { value: new THREE.Vector3() }, uKeyC: { value: new THREE.Color(0) } };
+
 /** Coverage above which a texel of hair is drawn solid and writes depth; everything below is laid over it by the soft pass. Without that pass the solid one takes more. */
 const HAIR_CUT = 0.85, HAIR_ALONE = 0.42;
 
@@ -370,6 +374,62 @@ function thinOf(geometry, eyes) {
   geometry.setAttribute('thin', new THREE.BufferAttribute(thin, 1));
 }
 
+// Knochenknacker: his emissive picture holds three layers, one per channel: R always burns, G and B come with his wounds. uStage = G, B, strength, flare.
+const FOE_STAGES = /* glsl */`
+        #ifdef USE_EMISSIVEMAP
+        {
+          float rIn = emissiveColor.r + emissiveColor.g * uStage.x + emissiveColor.b * uStage.y;
+          rIn = min(rIn, 1.4) * uStage.z + uStage.w * max(emissiveColor.r, max(emissiveColor.g, emissiveColor.b));
+          totalEmissiveRadiance = emissive * rIn * mix(vec3(0.03, 0.20, 0.62), vec3(0.62, 0.90, 1.0), smoothstep(0.10, 0.85, rIn));
+        }
+        #endif`;
+// Fahlwichte from one file: other cracks (uFoe.x = seed, y = how many), brighter seams (z), and which of them glow (w); uSkin = shade of the ash.
+const FOE_VARIED = /* glsl */`
+        {
+          vec3 rAt = vRest * 2.3 + vec3(uFoe.x * 7.3, uFoe.x * 3.1, uFoe.x * 5.7);
+          float rLine = abs(texture2D(uGrain, rAt.xy * 0.9 + rAt.z * 0.7).r - 0.5) + abs(texture2D(uGrain, rAt.zy * 3.4 + 0.3).g - 0.5) * 0.10;
+          float rWhere = smoothstep(0.50, 0.62, texture2D(uGrain, rAt.zy * 0.55 + rAt.x * 0.4 + 0.37).g) * uFoe.y;
+          float rCrack = (1.0 - smoothstep(0.004, 0.015, rLine)) * rWhere, rHalo = (1.0 - smoothstep(0.01, 0.06, rLine)) * rWhere;
+          diffuseColor.rgb *= uSkin * (1.0 - 0.80 * rCrack - 0.18 * rHalo);
+          totalEmissiveRadiance *= uFoe.z;
+          totalEmissiveRadiance += (vec3(0.16, 0.50, 1.0) * rCrack * rCrack * 1.3 + vec3(0.008, 0.045, 0.12) * rHalo) * uFoe.w;
+        }`;
+
+// A lantern that can be out (material extras `lamp`): sooty clear glass, a dead coal and no flame while uGlow is 0. Atlas as painted by
+// tools/build_milo.py: left half glass, upper right flame, lower right coal.
+const LAMP = /* glsl */`
+        {
+          float rLit = smoothstep(0.02, 0.45, uGlow), rGrain = texture2D(uGrain, vRest.xy * 9.0 + vRest.z * 5.0).r;
+          if (vMapUv.x < 0.5) {
+            float rSoot = 1.0 - smoothstep(0.04, 0.44, vMapUv.y + (rGrain - 0.5) * 0.30), rRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
+            diffuseColor.rgb = mix(mix(vec3(0.42, 0.48, 0.47), vec3(0.030, 0.026, 0.023), rSoot), diffuseColor.rgb, rLit);
+            diffuseColor.a = mix(clamp(0.05 + 0.10 * rGrain + 0.62 * rSoot + 0.40 * rRim, 0.0, 0.92), diffuseColor.a, rLit);
+          } else if (vMapUv.y < 0.5) diffuseColor.a *= rLit;
+          else diffuseColor.rgb = mix(vec3(0.060, 0.052, 0.048) * (0.35 + 1.1 * rGrain), diffuseColor.rgb, rLit);
+        }`;
+
+// Figures that share the pictures of another one (Speerwicht: those of the Fahlwicht). Material extras `maps` = the GLB that holds a material
+// of the same name; nothing is drawn with it before the pictures are there (whoever loads that GLB first gets them without a gap).
+let blank = null;
+const donors = new Map(), SHARED = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'];
+function borrow(mat, path) {
+  let d = donors.get(path);
+  if (!d) {
+    donors.set(path, d = { all: null, ready: null });
+    d.ready = loadAsset(path).then(({ scene }) => { d.all = new Map(); scene.traverse((o) => { if (o.isMesh) d.all.set(o.material.name, o.material); }); })
+      .catch((err) => { donors.delete(path); console.warn(`[pilot] no shared pictures: ${err?.message ?? err}`); });
+  }
+  const take = () => { const from = d.all?.get(mat.name); if (from) for (const k of SHARED) mat[k] = from[k]; return !!from; };
+  if (take()) return;
+  const shown = mat.visible; mat.visible = false;
+  mat.map ??= blank ??= Object.assign(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), { needsUpdate: true });      // shaders warmed up meanwhile already expect a picture
+  d.ready.then(() => {
+    const strand = mat.userData.uniforms?.uStrand;                                 // hair: this picture holds strand data, not a relief
+    if (take()) { if (strand) { strand.value = mat.normalMap; mat.normalMap = null; } mat.needsUpdate = true; }
+    mat.visible = shown;
+  });
+}
+
 /**
  * Build the material of one mesh of a character.
  * @param {THREE.MeshStandardMaterial} src material from the GLB (textures and factors are taken over, it stays untouched)
@@ -381,6 +441,9 @@ export function createRealMaterial(src, effects, o = {}) {
   const mat = new THREE.MeshStandardMaterial();
   mat.copy(src);
   mat.name = src.name;
+  const own = src.userData ?? {}, stages = !!own.stages, varied = !!own.varied;       // foes, see foes.js: light that breaks out in steps, cracks of their own
+  if (own.hidden) mat.visible = false;                                          // rags and gear that only some of them wear
+  if (own.maps) borrow(mat, own.maps);
   const strandMap = strands ? mat.normalMap : null;
   if (strands) mat.normalMap = null;                                             // its picture holds strand data, see charlib.py
   mat.transparent = kind === 'glow' && src.transparent; mat.opacity = 1; mat.depthWrite = !mat.transparent;      // only glow decals may blend
@@ -389,20 +452,23 @@ export function createRealMaterial(src, effects, o = {}) {
   if (kind === 'hair') { mat.side = THREE.DoubleSide; if (!(mat.alphaTest > 0)) mat.alphaTest = 0.4; }
   if (kind === 'eye') { mat.roughness = Math.min(mat.roughness, 0.12); mat.metalness = 0; }
   if (mat.transparent) { mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -2; }
-  if (mat.aoMap) mat.aoMapIntensity = kind === 'cloth' ? 0.55 : 0.8;             // most light here comes from the sky: full strength turns folds black
+  if (mat.aoMap || own.maps) mat.aoMapIntensity = kind === 'cloth' ? 0.55 : 0.8;             // most light here comes from the sky: full strength turns folds black
   const strand = src.userData?.strand ?? o.strand ?? 'v';
   const uniforms = {
-    uGlow: effects.uGlow, uFlash: effects.uFlash, uAura: effects.uAura, uFade: effects.uFade, uVeil: effects.uVeil, uSight,
+    uGlow: effects.uGlow, uFlash: effects.uFlash, uAura: effects.uAura, uFade: effects.uFade, uVeil: effects.uVeil, uSight, ...KEY,
     uFill: { value: kind === 'hair' ? FILL * 2.4 : FILL }, uWear: { value: 1 }, uGrain: { value: getNoiseTexture() },
   };
   if (strands) { uniforms.uStrand = { value: strandMap }; uniforms.uBrow = { value: new THREE.Vector4(...(src.userData.brow ?? [2, 2, 0, 0])) }; }
   mat.userData.uniforms = uniforms;
   mat.userData.kind = kind;
   const span = src.userData?.metres ?? SPAN[kind], detail = DETAIL[kind], face = kind === 'skin' && src.userData?.eyes?.length === 2 ? src.userData : null;
-  if (detail && mat.normalMap && mat.map) Object.assign(uniforms, { uDetail: { value: detailTexture(detail[0]) }, uTile: { value: new THREE.Vector2(span / TILE[kind], detail[1]) }, uFine });
+  if (stages) uniforms.uStage = { value: new THREE.Vector4(0, 0, 1, 0) };
+  if (varied) { uniforms.uFoe = { value: new THREE.Vector4(0, 0, 1, 0) }; uniforms.uSkin = { value: new THREE.Color(1, 1, 1) }; }
+  if (o.ash) uniforms.uAura = { value: new THREE.Color(0) };         // their rank shows in what they wear and how they burn, not in a halo
+  if (detail && ((mat.normalMap && mat.map) || own.maps)) Object.assign(uniforms, { uDetail: { value: detailTexture(detail[0]) }, uTile: { value: new THREE.Vector2(span / TILE[kind], detail[1]) }, uFine });
   if (face) Object.assign(uniforms, { uEyeRect: { value: face.eyes.map((e) => new THREE.Vector4(...e)) }, uEyeAt: { value: face.eyeAt.map((e) => new THREE.Vector4(...e)) } });
   if (kind === 'skin' && src.userData?.metres) mat.normalScale.setScalar(0.62);          // the fine lines come from the detail picture now
-  const head = `#define R_KIND ${code}\n${o.ash ? '#define R_ASH\n' : ''}${thin ? '#define R_THIN\n' : ''}${strands ? '#define R_STRANDS\n' : ''}${uniforms.uDetail ? '#define R_DETAIL\n' : ''}${face ? '#define R_FACE\n' : ''}`;
+  const head = `#define R_KIND ${code}\n${o.ash ? '#define R_ASH\n' : ''}${thin ? '#define R_THIN\n' : ''}${strands ? '#define R_STRANDS\n' : ''}${uniforms.uDetail ? '#define R_DETAIL\n' : ''}${face ? '#define R_FACE\n' : ''}${stages ? '#define R_STAGES\nuniform vec4 uStage;\n' : ''}${varied ? '#define R_VARIED\nuniform vec4 uFoe;\nuniform vec3 uSkin;\n' : ''}`;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -414,9 +480,14 @@ export function createRealMaterial(src, effects, o = {}) {
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${LIGHT}`)
       .replace('#include <normal_fragment_maps>', detail && uniforms.uDetail ? fineNormal(kind) : '#include <normal_fragment_maps>')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        ${stages ? FOE_STAGES : ''}${varied ? FOE_VARIED : ''}${own.lamp ? LAMP : ''}
         ${kind === 'glow' ? 'float rHot = max(totalEmissiveRadiance.r, totalEmissiveRadiance.g); totalEmissiveRadiance = (totalEmissiveRadiance + vec3(0.03, 0.23, 0.05) * rHot * smoothstep(0.1, 1.6, rHot)) * uGlow;' : ''}
         float rGraze = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
         totalEmissiveRadiance += diffuseColor.rgb * uFill + uAura * (0.04 + rGraze * rGraze * 0.85) + uFlash * (0.015 + 0.2 * rGraze * rGraze);
+        if (uKeyC.g > 0.0) {                                                     // the lamp beside the camera in cutscenes: only people get it
+          vec3 rKey = uKeyAt + vViewPosition; float rKeyD = dot(rKey, rKey);
+          totalEmissiveRadiance += diffuseColor.rgb * uKeyC * (pow(saturate(dot(normal, rKey) / sqrt(rKeyD) * 0.75 + 0.25), 1.5) / (1.0 + rKeyD * 0.6));
+        }
         #ifdef R_THIN
         rThin = vThin;
         #endif
@@ -503,7 +574,7 @@ export function createRealMaterial(src, effects, o = {}) {
     }
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `real-32-${kind}-${uniforms.uDetail ? 'd' : ''}${face ? 'f' : ''}${o.ash ? 'a' : ''}${thin ? 't' : ''}${strands ? (o.soft ? 'S' : 's') : strand}`;
+  mat.customProgramCacheKey = () => `real-33-${kind}-${uniforms.uDetail ? 'd' : ''}${face ? 'f' : ''}${o.ash ? 'a' : ''}${stages ? 'g' : ''}${varied ? 'v' : ''}${own.lamp ? 'l' : ''}${thin ? 't' : ''}${strands ? (o.soft ? 'S' : 's') : strand}`;
   const rich = src.userData?.ultra;
   if (rich) wanted.add(rich);
   if (rich && !strands) mat.onBeforeRender = (renderer, scene, camera, geometry, object) => enrich(object, mat, rich, src);

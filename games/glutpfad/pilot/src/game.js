@@ -1,0 +1,422 @@
+// Chapter 1 in the realistic look: the real game with its title, choice of hero, story, saves and defeat, played in the new
+// world with the new figures. Page: kapitel1.html. What is said and shown around it is in frontdoor.js; who is loaded when in
+// cast.js; the light of the way in mood.js; the camera's eye in director.js; the tiers in quality.js.
+//   URL: ?hero=elf|dwarf|human   start at once, without title   &at=<poi|checkpoint|x,z>   there   &beat=<n>   at that step of the script
+//        &quality=low|medium|high|ultra|auto   this visit only   &difficulty=story|normal|hard   ?touch=1   ?assets=<dir>   figures from another folder
+//        ?hooks=1   window.__pilot for the tools (hooks.js); a body without file is played by the old figure then, unless &strict=1
+import { G } from '../../src/core/ctx.js';
+import { QUALITY_MODES, FADE_OUT, FADE_IN } from '../../src/core/config.js';
+import { isTouchFirst } from '../../src/core/stage.js';
+import { buildLevel } from '../../src/world/level.js';
+import { warmUp } from '../../src/render/warmup.js';
+import { getChapter } from '../../src/story/chapters/index.js';
+import { createEngine, mb, prepareFiles, skyEnvironment, sleep, watchDownload } from './engine.js';
+import { countFetches, loadedBytes, onLoadProgress, setFineTextures } from './glb.js';
+import { isUltra } from './tier.js';
+import { installPost } from './post.js';
+import { updateBodies } from './realCharacter.js';
+import { createFinish } from './finish.js';
+import { createQuality } from './quality.js';
+import { createNotes } from './notes.js';
+import { createCast } from './cast.js';
+import { createDirector } from './director.js';
+import { createMood } from './mood.js';
+import { createFrontdoor } from './frontdoor.js';
+import { linkFlames } from './flames.js';
+import { createPress } from './squeeze.js';
+import { createReach } from './reach.js';
+import { U as WORLD } from './worldMaterials.js';
+import { remember } from './rewind.js';
+
+const params = new URLSearchParams(location.search);
+const CHAPTER = 0;
+const CALM = { low: 210e3, medium: 240e3, high: 550e3, ultra: 550e3 };     // see wrapView
+const noop = () => {};
+const boot = (text, share, detail = '') => window.__pilotBoot?.(text, share, detail);
+
+/** Current state of the page. The tools read it as window.__pilot.pilot. */
+const page = {
+  look: 'real', ready: false, busy: false, split: false, frozen: false, world: null, finish: null, post: null, quality: null, cast: null, director: null, mood: null, notes: null, door: null,
+  closeup: { active: false, stop: noop, reveal: noop }, level: null, used: false, held: false, warmed: new Set(), missing: [],
+};
+
+// ───────────────────────────────────────────── start ─────────────────────────────────────────────
+
+async function main() {
+  if (window.__glutNoWebGL) return;
+  if (params.get('hooks')) (await import('./hooks.js')).installHooks({ page, params, chapter: CHAPTER, begin, go, run });
+  boot('Distelgrund wird vorbereitet …', 0.03);
+  prepareFiles({ quality: params.get('quality'), assets: params.get('assets') });
+  countFetches('pilot/assets/world/');
+  if (!QUALITY_MODES.includes('ultra')) QUALITY_MODES.push('ultra');       // the chapter's settings know the fourth tier, too
+  const start = directStart();
+  const early = fetchFirst(start);                                         // the big files travel while the place is being built
+  const unwatch = watchDownload(early, (share, detail) => boot('Das Dorf und seine Leute werden geladen …', share * 0.9, detail));
+  let first = false;
+  createEngine({ namespace: params.get('hooks') ? 'kapitel1.test' : 'kapitel1', tune: () => {
+    first = !localStorageHas();
+    if (first) G.settings.quality = isTouchFirst() ? 'high' : 'auto';
+  } });
+  if (params.get('hooks')) { G.renderer.three.debug.checkShaderErrors = true; G.settings.seenControls = true; }
+  page.post = installPost(G.renderer);
+  page.notes = createNotes(document.getElementById('pilot'));
+  page.cast = createCast({ failed: castFailed, lenient: lenient() });
+  // whoever arrives while somebody plays is made ready long before he is seen
+  page.cast.arrived = (id) => { if (G.game.loading || !G.player) return; const figure = page.cast.keep(id); if (figure) page.post.warm(figure.group, page.press.now).then(page.press.later).catch((err) => console.warn(`[kapitel1] ${id}: ${err?.message ?? err}`)); };
+  page.director = createDirector({ post: () => page.post, onCut: () => page.mood?.cut() });
+  page.reach = createReach();
+  page.press = createPress({ renderer: () => G.renderer.three, root: () => G.scene, more: [WORLD], on: (params.get('squeeze') ?? (isTouchFirst() ? '1' : '0')) === '1' });      // pictures of phones take a quarter of the memory
+  page.mood = createMood({ world: () => page.world });
+  page.quality = createQuality({
+    owns: false, set: (tier) => setTier(tier), parts: () => page, active: () => !!page.world, note: page.notes.note, loading: page.notes.loading, curtain: page.notes.curtain, run, warm: warmShaders,
+    show: (mode) => { if (page.level && !params.get('quality') && G.settings.quality !== mode) { G.settings.quality = mode; G.save.saveSettings(); } page.door?.paintQuality(); }, before: () => {},
+    still: () => G.state === 'paused' || G.state === 'menu' || G.game.loading || page.frozen,
+    offers: () => !page.busy && G.state === 'playing' && !G.combat.inCombat && page.post.canUltra && !params.get('quality') && !G.settings.askedUltra,
+    changed: () => page.press.later(), stepped: (tier) => { G.settings.autoTier = tier; G.save.saveSettings(); },
+  });
+  wrapEngine();
+  page.door = createFrontdoor(page, { run, first, start, chapter: CHAPTER });
+  chooseFirstTier();
+  shell();
+  await early.catch(() => {});
+  if (page.missing.length) await askAgain();
+  unwatch();
+  if (page.quality.state.tier === 'ultra' && !(await page.quality.ready('ultra'))) { page.quality.state.tier = page.quality.state.mode = 'high'; await setFineTextures(false).catch(noop); setTimeout(() => page.quality.refuse(), 1500); }
+  boot('Distelgrund wird aufgebaut …', 0.92);
+  await sleep(20);
+  if (start) { G.game.showBackdrop = async () => {}; const flow = G.game.titleFlow; G.game.titleFlow = async () => {}; await G.game.boot(); G.game.titleFlow = flow; delete G.game.showBackdrop; shellBackdrop(); await begin(start); }
+  else await G.game.boot();
+  page.quality.start();
+  page.ready = true;
+  window.__glutReady?.();
+}
+
+const localStorageHas = () => { try { return !!localStorage.getItem(`glutpfad.settings.v1.${params.get('hooks') ? 'kapitel1.test' : 'kapitel1'}`); } catch { return false; } };
+
+/** ?hero=… starts without title: {hero, at, beat, difficulty} or null. */
+function directStart() {
+  const hero = params.get('hero');
+  if (!hero && !params.get('at') && !params.get('beat')) return null;
+  return { hero: ['elf', 'dwarf', 'human'].includes(hero) ? hero : 'human', at: params.get('at'), beat: params.has('beat') ? Number(params.get('beat')) : null, difficulty: params.get('difficulty') ?? (params.get('hooks') ? 'story' : 'normal') };
+}
+
+/** Only for tools: the page also runs while files are still being made. */
+const lenient = () => !!params.get('hooks') && !params.get('strict');
+let worldModule = null;
+/** What the first picture needs: the land, Milo and, when the way is already clear, the hero. */
+async function fetchFirst(start) {
+  page.missing = [];
+  const { prepareCharacter } = await import('./realCharacter.js');
+  const people = ['halfling', ...(start ? [start.hero] : [])];
+  const jobs = people.map((id) => prepareCharacter(id).then((ok) => { if (!ok) page.missing.push(id); }));
+  jobs.push(import('./world.js').then(async (m) => { worldModule = m; try { await m.preloadRealWorld(); } catch (err) { if (!lenient()) throw err; console.warn(`[kapitel1] houses or things are missing: ${err?.message ?? err}`); await m.preloadRealWorld(undefined, { whole: false }); } }).catch((err) => { page.missing.push('world'); console.warn(`[kapitel1] no world: ${err?.message ?? err}`); }));
+  await Promise.all(jobs);
+}
+/** Something did not arrive: without the land there is no chapter, so ask and try again until it is here. */
+async function askAgain() {
+  while (page.missing.includes('world') || page.missing.includes('halfling')) {
+    await window.__pilotAgain?.('Die Verbindung ist abgebrochen, ein Teil der Bilder fehlt noch.');
+    await fetchFirst(directStart());
+  }
+}
+function castFailed() { page.notes.note('Einige Figuren konnten noch nicht geladen werden. Prüfe bitte die Verbindung – es wird weiter versucht.'); }
+
+function chooseFirstTier() {
+  const mode = params.get('quality') ?? G.settings.quality, q = page.quality.state;
+  q.mode = mode;
+  q.tier = mode !== 'auto' ? mode : ['low', 'medium', 'high'].includes(G.settings.autoTier) ? G.settings.autoTier : isTouchFirst() ? 'high' : 'high';
+  if (q.tier === 'ultra' && !page.post.canUltra) q.tier = 'high';
+}
+
+// ───────────────────────────────────────────── the place ─────────────────────────────────────────────
+
+/** Level and realistic world of the chapter. The one that stands is played on: as it is when nothing happened in it yet (the title), else put back in order. */
+async function openPlace(chapter, say = noop) {
+  if (page.level && (!page.used || page.rewind())) { page.used = false; G.level = page.level; return page.level; }
+  closePlace();
+  const level = await buildLevel(chapter, { onProgress: (p) => say('Gelände und Wege …', p * 0.5) });
+  G.level = level;
+  say('Häuser, Bäume und Himmel …', 0.55);
+  await sleep(0);
+  const o = { quality: page.quality.state.tier, scene: G.scene, renderer: G.renderer };
+  try { page.world = await worldModule.createRealWorld(level, o); } catch (err) {
+    console.warn(`[kapitel1] world with every kind of house failed (${err?.message ?? err}), trying the plain ones`);
+    const props = chapter.props.map((p) => (p.type === 'house' ? { ...p, variant: (p.variant ?? 0) % 2 } : p));
+    page.world = await worldModule.createRealWorld(Object.create(level, { chapter: { value: { ...chapter, props } } }), o);
+  }
+  if (page.world.group && !page.world.group.parent) G.scene.add(page.world.group);
+  page.level = level; page.used = false; page.rewind = remember(level);
+  if (!G.scene.environment) { G.scene.environment = skyEnvironment(); G.scene.environmentIntensity = 0.45; }
+  wrapView(level);
+  linkFlames(level, page.world);
+  await page.press.all(true);                               // before the people come, or both lie there in full size for a moment
+  page.post.flames = page.world.flames ?? null;
+  (page.finish ??= createFinish({ post: page.post })).setActive(true);
+  page.post.setActive(true);
+  page.quality.apply();
+  page.mood.place(chapter, level);
+  say('Licht und Schatten …', 0.7);
+  await sleep(0);
+  return level;
+}
+
+function closePlace() {
+  if (!page.level) return;
+  page.finish?.setActive(false);
+  page.reach.off(); page.world?.dispose(); page.world = null;
+  page.level.dispose(); page.level = null; page.used = false;
+  page.warmed.clear();
+}
+
+/** Right before every picture: bodies follow their figures, and only the new world chooses what to draw. */
+function wrapView(level) {
+  const old = level.prepareView.bind(level);
+  let last = performance.now();
+  level.prepareView = (camera) => {
+    const now = performance.now(), dt = page.stepDt ?? Math.min(0.1, (now - last) / 1000);
+    last = now;
+    // The old place draws less of itself when many triangles were drawn last (props.js, relieve); ours must not count for that.
+    const { stats, quality } = G.renderer, drawn = stats.triangles;
+    stats.triangles = CALM[quality] ?? CALM.medium;
+    old(camera);
+    stats.triangles = drawn;
+    const calm = G.state === 'paused' || page.frozen ? 0 : dt;
+    updateBodies();
+    page.director.update(dt);
+    page.mood.update(calm, camera);
+    page.finish?.update(camera);
+    page.world?.update?.(calm, camera); page.reach.update(camera, page.world?.group);
+  };
+}
+
+// ───────────────────────────────────────────── the game's shell with other scenery ─────────────────────────────────────────────
+
+let setTier = noop;
+/** The renderer and the save keep to what this page decides. */
+function wrapEngine() {
+  const R = G.renderer, set = R.setQuality.bind(R);
+  setTier = set;
+  R.setQuality = noop;                                                     // the settings menu speaks to frontdoor.js, not to the renderer
+  const render = R.render;
+  R.render = (dt) => { if (page.frozen && !page.drawFrozen) return; render(dt); page.quality.frame(); };
+  G.events.on('actor:spawned', ({ actor }) => page.cast.dressActor(actor));
+  G.events.on('graphics:restored', () => {
+    if (page.quality.state.tier === 'ultra') { G.settings.quality = 'high'; G.save.saveSettings(); }       // most likely too much: the next start is a calmer one
+    window.__glutNote?.('Die Grafik wurde vom Gerät neu gestartet. Bitte lade die Seite neu – dein Spielstand ist gesichert.', true);
+  });
+}
+
+function shellBackdrop() {
+  const game = G.game;
+  /** The title is a view of the chapter's own place: Milo with his lantern at the road, the village below the evening sky. */
+  game.showBackdrop = async () => {
+    const token = ++game.token, chapter = getChapter(CHAPTER);
+    if (!game.title) {
+      game.loading = true;
+      const level = await openPlace(chapter, (text, share) => boot(text, 0.92 + share * 0.08));
+      if (token !== game.token) return;
+      G.level = level; G.chapter = null;
+      G.weather?.set?.('ash', 0.6);
+      page.mood.at('title');
+      game.title = page.door.backdrop(level);
+      await warmScene('title');
+      if (token !== game.token) return;
+      game.loading = false;
+    }
+    G.audio?.setMusic?.('title', { fade: 2 });
+    G.audio?.setAmbience?.('forest_night');
+    game.setState('title');
+    game.updateTitleCamera(0);
+    page.post.cut();
+  };
+}
+
+function shell() {
+  const game = G.game;
+  shellBackdrop();
+  game.updateTitleCamera = (rdt) => page.door.titleCamera(rdt);
+  game.titleFlow = () => page.door.titleFlow();
+  game.finishChapter = () => page.door.finish();
+  game.loadChapter = loadChapter;
+  const unload = game.unloadWorld.bind(game);
+  game.unloadWorld = () => {
+    // the land itself stays: openPlace() decides whether it is still as it was
+    const level = G.level;
+    if (level) level.dispose = noop;
+    page.cast.clear();
+    page.post.focus = null;
+    unload();
+    if (level) delete level.dispose;
+  };
+  const advance = game.advance.bind(game);
+  game.advance = (rdt) => {
+    if (page.frozen) { G.input.update(rdt); G.input.endFrame(); return; }
+    if (G.chapter && !game.loading) {
+      page.cast.update(); if (G.state === 'playing' && !G.combat.inCombat) page.press.one();
+      hold(!!page.cast.waiting && (G.state === 'playing' || G.state === 'cutscene'));
+      if (page.held) { G.input.update(rdt); G.input.endFrame(); G.ui.update(rdt); G.audio.update(rdt); return; }
+    }
+    advance(rdt);
+  };
+}
+/** Somebody who should be here now is still on the way: the world waits, and says so. */
+function hold(on) {
+  if (on === page.held) return;
+  page.held = on;
+  if (!on) { page.off?.(); page.notes.loading(null); return; }
+  const from = loadedBytes().loaded, show = ({ loaded, total }) => page.notes.loading(`die nächsten Figuren … ${mb(loaded - from)} MB`, total ? loaded / total : 0);
+  show(loadedBytes());
+  page.off = onLoadProgress(show);
+}
+
+/** Like Game.loadChapter, with the realistic place, its people and all their shaders behind the loading screen. */
+async function loadChapter(ref, { fromCheckpoint = false } = {}) {
+  const game = G.game, chapter = getChapter(ref), profile = G.profile, token = ++game.token, gone = () => token !== game.token;
+  if (!chapter) throw new Error(`Kapitel „${ref}“ wurde nicht gefunden.`);
+  game.loading = true; game.failing = null; game.ending = false; game.warp = 1; game.warpHold = 0;
+  game.setState('menu');
+  await G.ui.fade(true, FADE_OUT);
+  if (gone()) return;
+  G.ui.hidePause?.();
+  const label = `${chapter.subtitle} · ${chapter.title}`, say = (text, share) => { if (!gone()) G.ui.showLoading(text || label, share); };
+  say(label, 0);
+  await sleep(30);
+  if (fromCheckpoint && G.chapter === chapter) game.noteFound();
+  game.unloadWorld();
+  game.chapterRef = ref; game.chapterIndex = CHAPTER; profile.chapterIndex = CHAPTER;
+  const resume = fromCheckpoint && profile.checkpoint ? profile.checkpoint : null;
+  if (resume) { game.setFlags(resume.flags); profile.potions = Math.max(profile.potions ?? 0, resume.potions ?? 0); }
+  else profile.checkpoint = { id: null, beat: 0, flags: { ...profile.flags }, potions: profile.potions ?? 0, found: [], granted: [] };
+  G.flags = profile.flags;
+
+  // people first: they come over the network while the land is built
+  const beat = resume?.beat ?? 0, first = ['halfling', profile.classId, ...page.cast.at(beat)];
+  const people = bringPeople(first, say, gone);
+  const level = await openPlace(chapter, (text, share) => { if (!page.fetching) say(text, 0.1 + share * 0.6); });
+  if (gone()) return;
+  if (!(await people) || gone()) return;
+  page.used = true;
+  G.level = level; G.chapter = chapter; G.nextChapter = null;
+  page.mood.at('start', 0);
+  G.renderer.applyEnv(chapter.env, 0);
+  G.weather.set(chapter.env.weather, chapter.env.weatherIntensity);
+  game.spawnParty();
+  G.events.emit('chapter:loaded', { chapter });
+  G.script.start(chapter, { fromCheckpoint: !!resume });
+  for (const id of resume?.found ?? []) {
+    const obj = level.getObject(id), key = { chest: 'open', lorestone: 'read' }[obj?.type];
+    if (key) obj.setState({ [key]: true }, { instant: true });
+  }
+  G.cam.setTarget(G.player);
+  G.cam.snapBehind();
+  if (!resume || !game.run || game.run.chapter !== chapter.id) game.run = { chapter: chapter.id, time: 0, kills: 0, xp: 0, goldStart: profile.gold ?? 0, items: [], deaths: 0 };
+  G.save.saveProfile();
+  game.saveT = 0;
+  G.cam.update(0);
+  game.warming = true;
+  try {
+    const warm = await warmUp(chapter, { step: async (share) => { hideModels(); say('Gestalten erwachen …', 0.75 + share * 0.15); await sleep(0); return !gone(); } });
+    if (gone()) { warm.dispose(); return; }
+    game.warm = warm;
+    say('Gestalten erwachen …', 0.92);
+    await warmScene('play');
+  } catch (err) { game.report(err); } finally { if (!gone()) game.warming = false; }
+  if (gone()) return;
+  page.cast.plan(beat);
+  say(label, 1);
+  page.post.cut();
+  if (!game.manual) G.renderer.render(0);
+  await sleep(30);
+  if (gone()) return;
+  G.ui.hideLoading();
+  game.loading = false;
+  game.lastNow = performance.now();
+  game.setState('playing');
+  G.events.emit('chapter:start', { chapter });
+  if (!G.script.replayFadedOut) G.ui.fade(false, FADE_IN).catch(noop);
+}
+
+/** The game prepares the old figures of the chapter: their shapes are what moves the new ones, their looks are not needed. */
+function hideModels() { G.scene.getObjectByName('warmup')?.traverse((o) => { if (o.isMesh && o.isSkinnedMesh) o.layers.mask = 0; }); }
+
+/** Bodies that must be here before the curtain rises. A failure is told in German and tried again. */
+async function bringPeople(ids, say, gone) {
+  for (;;) {
+    page.fetching = true;
+    const before = loadedBytes(), off = onLoadProgress(({ loaded, total }) => { const n = loaded - before.loaded, all = total - before.total; if (all > 0 && page.fetching) say(`Figuren laden … ${mb(n)} von ${mb(all)} MB`, 0.1 + 0.6 * n / all); });
+    const missing = await page.cast.now(ids);
+    off(); page.fetching = false;
+    if (!missing.length) return true;
+    if (gone()) return false;
+    G.ui.hideLoading();
+    await page.door.retry('Die Figuren konnten nicht geladen werden. Bitte prüfe die Verbindung.');
+    if (gone()) return false;
+    say('Noch ein Versuch …', 0.1);
+  }
+}
+
+// ───────────────────────────────────────────── shaders ─────────────────────────────────────────────
+
+/** Everything drawn once behind the curtain. */
+async function warmShaders() {
+  const R = G.renderer, { cam } = G, was = G.game.warming;
+  G.game.warming = true;
+  try {
+    await R.warmUp();
+    if (!isUltra()) return;
+    const mode = cam.mode, { focus } = page.post;
+    for (const i of [0, 1]) { R.three.shadowMap.needsUpdate = true; R.render(0); if (i) await R.warmUp(); }
+    const who = G.player ?? G.halfling;
+    if (who) { cam.mode = 'cinematic'; page.post.focus = { subject: who, dist: 2, deep: 0.2, open: 1, near: true }; R.render(0); R.render(0); }
+    cam.mode = mode; page.post.focus = focus;
+  } finally { await page.press.all(); G.game.warming = was; page.post.cut(); }
+}
+async function warmScene(kind) {
+  if (kind === 'play') for (const id of ['wicht']) if (page.cast.at(0).includes(id)) page.cast.keep(id);
+  G.scene.updateMatrixWorld(true);
+  await page.press.all(true);
+  await warmShaders();
+  if (page.finish) await Promise.race([page.finish.ready, sleep(8000)]);
+  page.warmed.add(kind);
+}
+
+/** One action at a time; a failure is said, not swallowed. */
+async function run(job) {
+  if (page.busy) return;
+  page.busy = true;
+  try { await job(); } catch (err) { console.error('[kapitel1]', err); page.notes.note('Das hat nicht geklappt. Bitte lade die Seite neu.'); page.notes.curtain(false); } finally { page.busy = false; }
+}
+
+// ───────────────────────────────────────────── direct start and tools ─────────────────────────────────────────────
+
+/** Index of the beat with checkpoint `id`, or -1. */
+const checkpointBeat = (id) => getChapter(CHAPTER).script.findIndex((b) => b.do === 'checkpoint' && b.id === id);
+
+/** The step of the script that is on when somebody stands at a place for the first time. */
+const PLACE_BEAT = { start: 0, heuacker: 12, muehle: 12, weggabel: 16, bachbruecke: 16, suedtor: 20, dorfplatz: 27, lampenhaus: 34, kuemmelhof: 51, obstgarten: 59, hangweg: 68, feuerhuegel: 68, hillWest: 68, hillOst: 68, hillNord: 68, nordtor: 104, exit: 117 };
+const beatNear = (at) => { if (at in PLACE_BEAT) return PLACE_BEAT[at]; const m = /^(-?[\d.]+),(-?[\d.]+)$/.exec(at); if (!m) return null; let best = 9; for (const [id, p] of Object.entries(getChapter(CHAPTER).pois)) if (id in PLACE_BEAT && Math.hypot(p[0] - m[1], p[1] - m[2]) < 60) best = Math.max(best, PLACE_BEAT[id]); return best; };
+
+/** Start a fresh journey at a step of the script, a checkpoint, or simply stand somewhere. */
+async function begin({ hero, at = null, beat = null, difficulty = 'normal' }) {
+  const point = at ? checkpointBeat(at) : -1;
+  const n = beat ?? (point >= 0 ? point : at ? beatNear(at) : null);
+  if (n === null) { await G.game.newGame(hero, difficulty, CHAPTER); if (at) go(at); return; }
+  const load = G.game.loadChapter;
+  G.game.loadChapter = async () => {};
+  await G.game.newGame(hero, difficulty, CHAPTER);
+  G.game.loadChapter = load;
+  if (n > 0) G.profile.checkpoint = { id: null, beat: n, flags: { ...G.profile.flags }, potions: 3, found: [], granted: [] };
+  await G.game.loadChapter(CHAPTER, { fromCheckpoint: n > 0 });
+  if (at && point < 0) go(at);
+}
+/** Party to a poi or "x,z". The scene that runs there is ended first, or it would hold the camera. */
+function go(at, yaw) {
+  for (let i = 0; i < 20 && G.script.skip(); i++) { /* one after the other */ }
+  const p = /^-?[\d.]+,-?[\d.]+$/.test(at) ? { x: +at.split(',')[0], z: +at.split(',')[1] } : G.level.pos(at);
+  G.cam.endCinematic(); G.ui.cinematic?.(false);
+  G.game.teleportParty(p.x, p.z, yaw);
+  for (const a of [G.player, G.halfling]) { a.pos.y = G.level.heightAt(a.pos.x, a.pos.z); }
+  page.post.cut(); page.mood.cut();
+}
+
+main().catch((err) => { console.error('[kapitel1] boot', err); window.__glutFail?.(err?.message ?? String(err)); });

@@ -718,8 +718,94 @@ def box_uv(m, tex, layer, lean):
     return dict(pos=P.reshape(-1, 3), nor=m['nor'][m['tri']].reshape(-1, 3), uv=uv.reshape(-1, 2), tri=q, layer=layer)
 
 
+NEW = {   # grown trees: cards near (highest tier), near, middle distance; bark
+    'birch': (620, 300, 170, BIRCHBARK), 'apple': (430, 240, 130, BARK), 'pine': (560, 300, 150, PINEBARK), 'willow': (560, 330, 190, BARK)}
+
+
+def grown_wood(name, lod, H):
+    d = np.load(WORK + f'grow_{name}.npz')
+    k = 'f' if lod == 1 else 'm'
+    P, N, T, U = d[k + 'pos'], d[k + 'nor'], d[k + 'tri'], d[k + 'uv']
+    if lod == 0 and len(T) > 3200:                                                 # the thinnest limbs stay with the highest tier: the cards hide them
+        lab = components(T, len(P))
+        tl = lab[T[:, 0]]
+        X = P[T]
+        area = np.bincount(tl, np.linalg.norm(np.cross(X[:, 1] - X[:, 0], X[:, 2] - X[:, 0]), axis=1))
+        n = np.bincount(tl)
+        o = np.argsort(-area)
+        keep = np.zeros(len(area), bool)
+        keep[o[np.cumsum(n[o]) < 3200]] = True
+        T = T[keep[tl]]
+        used, T = np.unique(T, return_inverse=True)
+        P, N, U, T = P[used], N[used], U[used], T.reshape(-1, 3)
+    y = P[:, 1]
+    c = np.ones(3) * np.clip(1.08 - (.35 if name == 'birch' else .5) * y / H, .45, 1.1)[:, None]
+    if name == 'pine':                                                              # red and smooth in the upper half, grey and cracked below
+        up = np.clip((y - 5) / 4, 0, 1)[:, None]
+        c = c * (np.array([.92, .95, 1.0]) * (1 - up) + np.array([1.36, 1.10, .88]) * up)
+    if name == 'birch':
+        c = c * (1 - .62 * np.clip(1 - y / 1.1, 0, 1) ** 1.3)[:, None]              # the foot is black and torn
+    side = np.clip(N @ unit(np.array([.4, .5, -.8])) * 1.4 + .25, 0, 1) * np.clip(1.25 - y / (1.3 if name == 'birch' else 2.6), 0, 1)
+    mos = np.clip(side + noise(P, 1.6, 9) * .55 - .10, 0, 1)[:, None] * (.6 if name == 'birch' else 1)
+    c = (c * (1 - mos) + np.array([.62, .86, .30]) * (.32 if name == 'birch' else 1) * mos) * np.clip(.45 + y / .5, .45, 1)[:, None]
+    W = Mesh(1)
+    W.add(P, T, U * ((1, 1) if name in ('birch', 'pine') else (1 / 1.2, 1 / 1.2)), NEW[name][3], N=N, col=np.minimum(c, 1.95))
+    return W.done()
+
+
+def willow(atlas):
+    """Curtains of hanging twigs instead of round sprays."""
+    import world_trees as wt
+    T, leaf, wood = wt.load('willow')
+    rng = np.random.default_rng(5)
+    tiles = [atlas['willow0'], atlas['willow1']]
+    i = rng.choice(len(leaf['cc']), 40000, replace=False)
+    cc, cw = leaf['cc'][i], leaf['cw'][i]
+    H, R = cc[:, 1].max(), np.quantile(np.hypot(cc[:, 0], cc[:, 2]), .97)
+    out = {}
+    for lod, K in zip(('u', 0, 1), NEW['willow']):
+        lab, C = kmeans(cc * [1, .42, 1], cw, K, rng)
+        M = Mesh(1)
+        for k in range(K):
+            m = lab == k
+            if m.sum() < 4:
+                continue
+            q = cc[m]
+            mu = q.mean(0)
+            top = np.quantile(q[:, 1], .97) + .12
+            h = np.clip(np.quantile(q[:, 1], .97) - np.quantile(q[:, 1], .03), 1.0, 2.6) * rng.uniform(.95, 1.45)
+            h = min(h, top - .25)
+            w = np.clip(3.0 * np.sqrt(((q[:, [0, 2]] - mu[[0, 2]]) ** 2).mean()), .50, 1.0) * {'u': 1.0, 0: 1.12, 1: 1.3}[lod]
+            r = np.hypot(mu[0], mu[2]) / R
+            o = unit(np.array([mu[0], 0, mu[2]]) + 1e-4)
+            ao = (.42 + .62 * np.clip(r, 0, 1) ** 1.2) * (.80 + .25 * mu[1] / H)
+            hue = rng.uniform(.86, 1.14)
+            for c in range(2):
+                a = np.arctan2(o[0], o[2]) + (rng.uniform(-.35, .35) if c == 0 else rng.uniform(1.1, 1.9))
+                rt, f = np.array([np.cos(a), 0, -np.sin(a)]), np.array([np.sin(a), 0, np.cos(a)])
+                rect = tiles[rng.integers(2)]
+                sw = -1 if rng.random() < .5 else 1
+                n = 4 if lod == 'u' else 3
+                inn = w * rng.uniform(.45, .85) * np.clip(r * 2, .3, 1)                    # they spring from further inside and fall in an arch: no straight upper edge
+                P, uv, N, W = [], [], [], []
+                for j in range(n + 1):
+                    t = j / n
+                    for e in (-1, 1):
+                        arch = (1 - min(t / .38, 1)) ** 2
+                        P.append(np.array([mu[0], top - h * (t - .10 * arch) - .16 * w * abs(e) * arch, mu[2]]) - o * inn * arch * (1 + .3 * e) + rt * e * w * (.30 + .20 * min(t * 3, 1)) + f * (.10 * np.sin(t * 2.4) * w))
+                        uv.append((rect[0] + (e * sw * .5 + .5) * rect[2], rect[1] + t * rect[3] * .985 + .0008))
+                        N.append(unit(o * .9 + np.array([0, .55, 0]) + rt * e * .35))
+                        W.append(np.clip(.12 + .88 * t, 0, 1))
+                tr = [t2 for j in range(n) for t2 in ([j * 2, j * 2 + 1, j * 2 + 3], [j * 2, j * 2 + 3, j * 2 + 2])]
+                M.add(np.array(P), tr, np.array(uv), 0, N=np.array(N), col=np.ones((len(P), 3)) * ao * hue, wind=np.array(W))
+        out[lod] = dict(leaf=M.done(), solid=grown_wood('willow', lod, H))
+    return out
+
+
 def tree(name, atlas):
     import world_trees as wt
+    if name == 'willow':
+        return willow(atlas)
     T, leaf, wood = wt.load(name)
     S = T['scale']
     fir = name.startswith('fir')
@@ -736,8 +822,8 @@ def tree(name, atlas):
     Ry = (np.quantile(cc[:, 1], .98) - np.quantile(cc[:, 1], .02)) / 2
     out = {}
     # u: near trees of the highest tier, 0: near, 1: middle distance and shadows
-    for lod, K, seg, trunk, br in (('u', dict(fir_a=1150, fir_b=800, fir_c=420, broad=820, oak=780, elder=900)[name], 2, 5200, 4200),
-                                   (0, dict(fir_a=430, fir_b=330, fir_c=210, broad=260, oak=270, elder=290)[name], 2, 1700, 2100), (1, dict(fir_a=165, fir_b=135, fir_c=90, broad=165, oak=170, elder=185)[name], 1, 420, 330)):
+    for lod, K, seg, trunk, br in (('u', dict(fir_a=1150, fir_b=800, fir_c=420, broad=820, oak=780, elder=900).get(name) or NEW[name][0], 2, 5200, 4200),
+                                   (0, dict(fir_a=430, fir_b=330, fir_c=210, broad=260, oak=270, elder=290).get(name) or NEW[name][1], 2, 1700, 2100), (1, dict(fir_a=165, fir_b=135, fir_c=90, broad=165, oak=170, elder=185).get(name) or NEW[name][2], 1, 420, 330)):
         lab, C = kmeans(cc, cw, K, rng)
         M = Mesh(1)
         grow = {'u': .84, 0: 1.0, 1: 1.18 if fir else 1.0}[lod]
@@ -766,6 +852,10 @@ def tree(name, atlas):
                 ao = .40 + .66 * np.clip(depth, 0, 1.05) ** 1.4
                 ao *= .82 + .18 * np.clip((mu[1] - mid[1]) / Ry + .6, 0, 1)
                 shell_n = unit((mu - mid) / [Rxz, Ry, Rxz] + np.array([0, .25, 0]))
+            if name == 'pine':                                                      # single plates of needles, light above
+                o2 = unit(np.array([mu[0] - ax[0], .35, mu[2] - ax[2]]))
+                ao = .46 + .60 * np.clip(np.hypot(mu[0] - ax[0], mu[2] - ax[2]) / 1.8, 0, 1)
+                shell_n = unit(o2 * .7 + np.array([0, .8, 0]))
             hue = rng.uniform(.86, 1.14)
             for c in range(2):
                 if c == 0:
@@ -789,6 +879,9 @@ def tree(name, atlas):
                 dist = np.hypot(P2[:, 0], P2[:, 2]) / (Rxz * S)
                 wind = np.clip(.10 + .5 * dist * (P2[:, 1] / (H * S)) + .25 * (gy > 0), 0, 1)
                 M.add(P2, tr, uv, 0, N=nn, col=np.ones((len(P), 3)) * ao * hue, wind=wind)
+        if name in NEW:
+            out[lod] = dict(leaf=M.done(), solid=grown_wood(name, lod, H))
+            continue
         W = Mesh(1)
         for p in wood:
             thin = 'branches' in p['mat'] or p['mat'].endswith('_bark')
@@ -940,6 +1033,24 @@ def plants(A):
             q = 0 if k < 3 else .42
             card(M, A[key], w * (1 if k < 3 else .72), h * (1 if k < 3 else .68), np.sin(a) * q, np.cos(a) * q, a * (.5 if k < 3 else 1) + (0 if k < 3 else .4), (0 if k < 3 else .28), -.05, .5, 1, base=.38, up=.6)
         out[name] = dict(leaf=M.done())
+    for lod, m in (('', 3), ('_far', 2)):                                            # reeds: one shape, two pictures
+        M = Mesh(250)
+        for k in range(m):
+            card(M, A['reed0'], 1.9 * (1 if k % 2 else -1), 1.9, *(M.rng.uniform(-.12, .12, 2)), k * np.pi / m + M.rng.uniform(-.2, .2), M.rng.uniform(-.06, .06), -.05, .8, 2, base=.40)
+        out['reed' + lod] = dict(leaf=M.done())
+    M = Mesh(260)                                                                    # a swathe of cut hay, two metres long: a low back and loose stalks standing off it
+    r = A['straw']
+    gx, gz = np.meshgrid(np.linspace(-1, 1, 5), np.linspace(-1, 1, 7), indexing='ij')
+    gx, gz = gx.ravel(), gz.ravel()
+    hh = .20 * np.clip(1 - gz ** 2, 0, 1) ** .8 * (1 - .75 * np.abs(gx) ** 3) + .02 * np.sin(gx * 7) * (1 - gz ** 2)
+    P = np.stack([gx * 1.05, hh + .008, gz * .62], 1)
+    N = unit(np.stack([gx * .1, np.ones(35), gz * .8], 1))
+    T = [t for i in range(4) for j in range(6) for t in ([i * 7 + j, i * 7 + j + 1, i * 7 + j + 8], [i * 7 + j, i * 7 + j + 8, i * 7 + j + 7])]
+    M.add(P, T, np.stack([r[0] + (gx * .5 + .5) * r[2], r[1] + (gz * .5 + .5) * r[3]], 1), 0, N=N, col=np.ones((35, 3)) * (.45 + .60 * np.clip(hh / .16, 0, 1))[:, None], wind=0)
+    for k in range(5):
+        x = -.8 + .4 * k
+        card(M, [r[0], r[1], r[2], r[3] * .55], .9 * (1 if k % 2 else -1), .24, x, M.rng.uniform(-.2, .2), M.rng.uniform(-.7, .7), M.rng.uniform(-.7, .7), .06, .12, 1, base=.6)
+    out['swathe'] = dict(leaf=M.done())
     for k, key in enumerate(('weed0', 'weed1', 'dand0', 'dand1')):                  # rosettes: a shallow bowl of four leaves' height
         M = Mesh(240 + k)
         s = (.34, .28, .24, .2)[k]
@@ -1033,7 +1144,7 @@ def build():
     out['pebble'] = dict(solid=M.done())
     import pickle
     out.update(pickle.load(open(WORK + 'rocks.pkl', 'rb')))
-    for n in ('fir_a', 'fir_b', 'fir_c', 'broad', 'oak', 'elder'):
+    for n in ('fir_a', 'fir_b', 'fir_c', 'broad', 'oak', 'elder', 'birch', 'willow', 'apple', 'pine'):
         store = WORK + f'tree_{n}.pkl'                              # slow to thin out: kept until the file is deleted
         if os.path.exists(store):
             t = pickle.load(open(store, 'rb'))
@@ -1055,7 +1166,9 @@ FINE = lambda n: n.endswith('_u') or (n[:-2] in ('cliff0', 'cliff1', 'cliff2', '
 if __name__ == '__main__':
     m = build()
     forest = json.load(open(WORK + 'forest.json'))
-    st = write_glb(OUT + 'world.glb', {k: v for k, v in m.items() if not FINE(k)}, dict(forest=forest, tiles=json.load(open(WORK + 'plants.json'))))
+    YARD = lambda n: n[:5] in ('house', 'well', 'campf', 'wall0', 'wall1', 'wall2', 'ivy0', 'ivy1')               # only the small pilot scene stands these up
+    st = write_glb(OUT + 'world.glb', {k: v for k, v in m.items() if not FINE(k) and not YARD(k)}, dict(forest=forest, tiles=json.load(open(WORK + 'plants.json'))))
+    st.update(write_glb(OUT + 'yard.glb', {k: v for k, v in m.items() if YARD(k)}, {}))
     st.update(write_glb(os.path.join(HERE, '..', 'assets', 'ultra', 'world.glb'), {k: v for k, v in m.items() if FINE(k)}, {}))      # near details of the highest tier
     for k, v in st.items():
         print(k, v)

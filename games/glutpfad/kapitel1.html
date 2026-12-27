@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Glutpfad – Kapitel 1</title>
+<meta name="claude:search" content="Erstes Kapitel eines Fantasy-Actionspiels in realistischer 3D-Grafik, spielbar auf Handy, Tablet und Computer: drei Helden zur Wahl, ein Dorf in Asche, Kämpfe, Zwischenszenen, ein Endgegner. Third-Person, mit Spielstand, in deutscher Sprache.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#050404">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- preload:start (written by pilot/tools/files.mjs --write) -->
+<!-- preload:end -->
+<style>
+  #boot {
+    position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+    box-sizing: border-box; background: #050404; color: #e9dfc8; text-align: center;
+    padding: max(24px, var(--st, 0px)) max(24px, var(--sr, 0px)) max(24px, var(--sb, 0px)) max(24px, var(--sl, 0px));
+    font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  }
+  #boot[hidden] { display: none; }
+  #boot h1 { margin: 0 0 4px; font-size: 30px; font-weight: 600; letter-spacing: 0.08em; color: #f0d9a0; }
+  #boot h2 { margin: 0 0 16px; font-size: 15px; font-weight: 400; letter-spacing: 0.14em; color: #a89670; }
+  #boot p { margin: 0 auto; max-width: 34em; font-size: 16px; line-height: 1.5; color: #b3a892; }
+  #boot.is-error p { color: #e9dfc8; }
+  #boot-bar { width: min(300px, 60%); height: 4px; margin: 18px auto 0; background: rgba(201, 164, 92, 0.22); }
+  #boot-bar i { display: block; height: 100%; background: #c9a45c; transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.2s; }
+  #boot #boot-count { margin-top: 8px; min-height: 1.5em; font-size: 14px; color: #a89670; font-variant-numeric: tabular-nums; }
+  #boot.is-error #boot-bar, #boot.is-note #boot-bar, #boot.is-error #boot-count, #boot.is-note #boot-count { display: none; }
+  #boot button { margin-top: 20px; min-height: 48px; padding: 0 28px; font: inherit; font-size: 16px; color: #0b0a09; background: #c9a45c; border: 0; border-radius: 4px; cursor: pointer; }
+  #boot button[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" tabindex="-1" aria-label="Spielansicht"></canvas>
+  <div id="ui"></div>
+  <div id="pilot"></div>
+  <div id="boot" role="status" aria-live="polite">
+    <div>
+      <h1>Glutpfad</h1>
+      <h2>Kapitel 1 · Asche über Distelgrund</h2>
+      <p id="boot-text">Das Spiel wird geladen …</p>
+      <div id="boot-bar" aria-hidden="true"><i></i></div>
+      <p id="boot-count">&nbsp;</p>
+      <button id="boot-reload" type="button" hidden>Neu laden</button>
+    </div>
+  </div>
+</div>
+<script>
+  (function () {
+    var box = document.getElementById('boot'), text = document.getElementById('boot-text'), count = document.getElementById('boot-count');
+    var bar = document.querySelector('#boot-bar i'), reload = document.getElementById('boot-reload'), booted = false;
+    reload.addEventListener('click', function () { location.reload(); });
+    window.__pilotBoot = function (message, share, detail) {
+      if (booted || box.className === 'is-error') return;
+      text.textContent = message; count.textContent = detail || ' '; bar.style.transform = 'scaleX(' + Math.min(1, share || 0).toFixed(3) + ')';
+    };
+    window.__glutFail = function (message) {
+      box.hidden = false; box.className = 'is-error'; reload.hidden = false;
+      text.textContent = message || 'Das Spiel konnte nicht gestartet werden. Bitte lade die Seite neu.';
+    };
+    window.__glutReady = function () { booted = true; if (box.className !== 'is-error') box.hidden = true; };
+    window.__glutNote = function (message, withReload) {
+      if (message === null) { if (booted && box.className === 'is-note') { box.className = ''; box.hidden = true; } return; }
+      box.hidden = false; box.className = 'is-note'; reload.hidden = !withReload; text.textContent = message;
+    };
+    // Something did not arrive: say so and wait for the finger that asks for another try.
+    window.__pilotAgain = function (message) {
+      return new Promise(function (resolve) {
+        box.hidden = false; box.className = 'is-note'; reload.hidden = false; reload.textContent = 'Nochmal versuchen'; text.textContent = message;
+        var go = function (e) { e.stopImmediatePropagation(); reload.removeEventListener('click', go, true); reload.hidden = true; reload.textContent = 'Neu laden'; box.className = ''; resolve(); };
+        reload.addEventListener('click', go, true);
+      });
+    };
+    var home = new URL('.', document.baseURI).href;
+    function foreign(message, source) { return message === 'Script error.' || message.indexOf('ResizeObserver') >= 0 || !!source && source.indexOf(home) < 0; }
+    function failed(detail) { if (!booted) window.__glutFail('Das Spiel konnte nicht geladen werden' + (detail ? ' (' + detail + ')' : '') + '. Bitte lade die Seite neu.'); }
+    window.addEventListener('error', function (e) {
+      var el = e.target;
+      if (el && el.tagName === 'SCRIPT') { if (el.src.indexOf(home) === 0) failed('eine Datei fehlt'); }
+      else if (el && el.tagName === 'LINK' && el.rel === 'stylesheet') failed('eine Datei fehlt');
+      else if (e.message && !foreign(e.message, e.filename)) failed(e.message);
+    }, true);
+    var probe = document.createElement('canvas'), gl = null;
+    try { gl = probe.getContext('webgl2'); } catch (err) { gl = null; }
+    if (!gl) {
+      window.__glutNoWebGL = true;
+      window.__glutFail('Dieses Gerät oder dieser Browser unterstützt kein WebGL 2. Bitte versuche es mit einem aktuellen Browser.');
+    } else { var lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); }
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="pilot/kapitel1.css">
+<script type="module" src="src/core/stage.js"></script>
+<script type="module" src="pilot/src/game.js"></script>
+</body>
+</html>

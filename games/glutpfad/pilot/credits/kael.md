@@ -12,6 +12,6 @@ Gebaut mit `pilot/tools/build_kael.py` und `pilot/tools/charlib.py`. Verwendet w
 
 Nur für Prüfbilder, nicht im Spiel: Himmel `mud_road_puresky` (Poly Haven, CC0 1.0).
 
-Eigene Arbeit: Schnitt und Faltenwurf von Mantel und Hose, Kragen, Halstuch, Gürtel, Tasche, Stiefel, Schulterplatte, Panzerhandschuh mit Runen, Schwert, Augen, alle Bemalung, Glut am Saum. Haare, Brauen und Stoppeln: eigene Strähnen, Haar für Haar erzeugt und gerendert (`charlib.hair_strands`), keine fremden Haarbilder. Stoffsimulation des Mantels (`pilot/src/cloth.js`), feine Poren- und Gewebemuster und die Lichtrechnung für Haut, Haar und Stoff (`pilot/src/realMaterials.js`): eigener Code.
+Eigene Arbeit: Schnitt und Faltenwurf von Mantel und Hose, Kragen, Halstuch, Gürtel, Tasche, Stiefel, Schulterplatte, Panzerhandschuh mit Runen, Schwert, Augen, Zähne, Zunge, alle Bemalung, Glut am Saum. Haare, Brauen und Stoppeln: eigene Strähnen, Haar für Haar erzeugt und gerendert (`charlib.hair_strands`), keine fremden Haarbilder. Stoffsimulation des Mantels (`pilot/src/cloth.js`), feine Poren- und Gewebemuster und die Lichtrechnung für Haut, Haar und Stoff (`pilot/src/realMaterials.js`): eigener Code.
 
 Die Bewegungen stehen im eigenen Abschnitt „Bewegungen“; aus dem Paket `ara3d-data` stammen keine.

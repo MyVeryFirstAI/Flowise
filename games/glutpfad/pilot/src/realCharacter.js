@@ -5,6 +5,9 @@
 //   const body = dress(character)                put a body on an existing figure (null when its asset is missing)
 //   body.setActive(true | false)                 real look / old look, same figure, same moment
 //   createRealCharacter('human', opts)           buildCharacter() + dress(), same object shape
+//   body.act(name, opts)                         a deed of motion.js (lever, beam, lift, pile, hat, weep, sit, …)
+//   liftUp(holder, carried)                      one takes the other up in his arms; .end() sets him down
+// Bodies out of the picture sleep, far ones move at a lower rate (rest(), below); body.asleep tells.
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { buildCharacter } from '../../src/entities/characters.js';
@@ -21,6 +24,14 @@ export const BODIES = {
     coat: { front: { maxZ: 0.34, open: 0.2, roll: 0.8, follow: 0.72, drag: 0.075, most: 0.2 }, side: { maxZ: 0.42, open: 0.05, roll: 1.0, follow: 0.4, drag: 0.085, most: 0.14 }, back: { maxZ: 0.26, roll: 0.55, follow: 0.78, drag: 0.09, most: 0.1 } } },
   halfling: { file: 'pilot/assets/milo.glb', arms: 3, smile: 0.25 },
   wicht: { file: 'pilot/assets/wicht.glb', arms: 0, ash: true, tint: { leather: [1.0, 0.93, 0.82] } },
+  elf: { file: 'pilot/assets/sylwen.glb', arms: 3 },
+  dwarf: { file: 'pilot/assets/hilka.glb', arms: 5 },
+  villager_elder: { file: 'pilot/assets/veit.glb', arms: 3 },
+  villager_eldress: { file: 'pilot/assets/henna.glb', arms: 3 },
+  villager_f: { file: 'pilot/assets/grete.glb', arms: 3 },
+  villager_m: { file: 'pilot/assets/jost.glb', arms: 4 },
+  wicht_speer: { file: 'pilot/assets/speerwicht.glb', arms: 0, ash: true },
+  haeuptling: { file: 'pilot/assets/knacker.glb', arms: 0, ash: true },
 };
 
 const JOINTS = ['hips', 'spine', 'chest', 'neck', 'head', 'shoulderL', 'upperArmL', 'foreArmL', 'handL', 'shoulderR', 'upperArmR', 'foreArmR', 'handR',
@@ -38,7 +49,7 @@ const damp = (a, b, rate, dt) => b + (a - b) * Math.exp(-rate * dt);
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _n = new THREE.Vector3(), _axis = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
-const _m = new THREE.Matrix4();
+const _m = new THREE.Matrix4(), _q4 = new THREE.Matrix4();
 const A = new THREE.Vector3(), B = new THREE.Vector3(), H = new THREE.Vector3(), K = new THREE.Vector3(), T = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 
@@ -190,6 +201,11 @@ export class RealBody {
     /** World position the eyes rest on (close-up camera), or null. */
     this.lookAt = null;
     this.faces = this.meshes.filter((m) => m.morphTargetDictionary);
+    const knows = (n) => this.faces.some((m) => n in m.morphTargetDictionary);
+    this.talks = knows('mouthOpen'); this.wide = knows('mouthWide');
+    /** speech.js puts its Voice here: mouth, mood, small movements of the head. */
+    this.voice = null;
+    this.asleep = false;
     this.weapons = Object.values(rig.weapons).map((w) => {
       const to = this.bones[w.def.bone], homeFrom = rig.bones[w.def.home?.bone] ?? w.bone.parent;
       return { from: w.bone, to, home: to?.parent, at: to?.position.clone(), parent: homeFrom, homeFrom };
@@ -206,8 +222,9 @@ export class RealBody {
     this.loose = this.chains.filter((c) => !c.objs.some(taken));
     this.copiedLoose = this.copied.filter(([, to]) => !taken(to));
     this.motion = createMotion(this);
+    this.findBow();
     this.sockets = Object.entries(rig.sockets).map(([name, node]) => {
-      const mine = this.bones[`sock_${name}`] ?? (name.startsWith('tip_') ? this.bones.sock_weaponTip : null);
+      const mine = this.bones[`sock_${name}`] ?? (name.startsWith('tip_') && !rig.sockets.weaponTip ? this.bones.sock_weaponTip : null);
       const bone = this.bones[node.parent.name];
       return { node, oldParent: node.parent, oldPos: node.position.clone(), parent: mine?.parent ?? bone, pos: (mine?.position ?? node.position).clone() };
     }).filter((s) => s.parent);
@@ -218,6 +235,38 @@ export class RealBody {
     anim.addHook((a, dt) => { if (this.active) this.pending = Math.min(0.25, this.pending + dt); });
     bodies.add(this);
   }
+
+  /** Parts of a weapon that move by themselves (string, tips and arrow of a bow): offsets from their places at rest. */
+  findBow() {
+    const { rig, bones } = this;
+    this.parts = [];
+    for (const w of Object.values(rig.weapons)) {
+      const main = w.def.bone, home = rig.blueprint?.boneMap ?? {};
+      for (const [part, n] of Object.entries(w.def.subBones ?? {})) {
+        const from = rig.bones[n], to = bones[n];
+        if (n === main || !from || !to) continue;
+        const parent = home[from.parent?.name], at = home[n]?.pos;                                   // where the driver's part rests
+        this.parts.push({ part, from, to, rest: to.position.clone(), was: at && parent ? new THREE.Vector3(...at).sub(_v.set(...parent.pos)) : from.position.clone() });
+      }
+    }
+    const string = this.parts.find((p) => p.part === 'string'), w = string && this.weapons.find((e) => e.to === string.to.parent || e.from === string.from.parent);
+    this.bow = string && w ? { w, string } : null;
+    /** From the wrist to the finger tips that hold a string. */
+    this.fingers = (bones.sock_handR?.position.clone() ?? new THREE.Vector3(0, -0.07 * this.tpl.rest[4].y / 1.5, 0)).add(_v.set(0, -0.02, 0));
+  }
+  /** Where the string is held, in model space, for a left hand at q, p. */
+  nockPoint(q, p, out) {
+    const { w, string } = this.bow, nock = this.bones.sock_nock;
+    out.copy(string.from.position).sub(string.was).add(string.rest);
+    if (nock?.parent === string.to) out.add(nock.position);
+    return out.applyQuaternion(_q.copy(q).multiply(w.from.quaternion)).add(_v.copy(w.at).applyQuaternion(q)).add(p);
+  }
+  /** Finger tips of the right hand in the world (measuring). */
+  stringHand(out) { return out.copy(this.fingers).applyMatrix4(this.bones.handR.matrixWorld); }
+  /** A deed of motion.js; false when there is no motion or no such deed. */
+  act(name, o) { return !!this.motion?.act(name, o); }
+  /** Do something when this body has lived on for `seconds`. */
+  after(seconds, fn) { (this.dues ??= []).push([this.time + seconds, fn]); }
 
   makeChain(c) {
     const objs = c.bones.map((b) => this.bones[b]), n = objs.length, at = _v.set(0, 0, 0);
@@ -256,7 +305,9 @@ export class RealBody {
     const dt = this.pending, { q, driver, joints, tpl, anim } = this;
     this.pending = 0;
     this.time += dt;
+    if (this.dues?.length) { const due = this.dues.filter((d) => d[0] <= this.time); if (due.length) { this.dues = this.dues.filter((d) => d[0] > this.time); for (const d of due) d[1](); } }
     this.group.scale.copy(this.rig.group.scale);
+    if (this.held || this.heldW > 0) this.hangOn(dt);
     const cam = G.camera, at = this.character.group.position;
     const dist = cam ? Math.hypot(cam.position.x - at.x, cam.position.y - at.y, cam.position.z - at.z) : 0, near = dist < FAR;
     const motion = feature('motion') ? this.motion : null, cloth = feature('cloth') && near ? this.cloths : NONE;
@@ -284,6 +335,7 @@ export class RealBody {
       w.to.quaternion.copy(w.from.quaternion);
       w.to.scale.copy(w.from.scale);
     }
+    for (const p of this.parts) { p.to.position.copy(p.from.position).sub(p.was).add(p.rest); p.to.quaternion.copy(p.from.quaternion); p.to.scale.copy(p.from.scale); }
     for (const [from, to] of cloth.length ? this.copiedLoose : this.copied) to.quaternion.copy(from.quaternion);
     if (motion && near) motion.late(dt);
     if (near) {
@@ -301,6 +353,29 @@ export class RealBody {
     if (shade !== this.shaded) { this.shaded = shade; for (const m of this.meshes) m.receiveShadow = shade; }
     const cast = this.rig.mesh.castShadow;
     if (cast !== this.casting) { this.casting = cast; for (const m of this.meshes) m.castShadow = cast && m.userData.solid; }
+  }
+
+  /** Carried by another body: the figure stays where the game has it, only the picture of it hangs in his hands. */
+  hangOn(dt) {
+    let h = this.held; const g = this.group, own = this.character.group;
+    const jump = this.heldAtGame ? this.heldAtGame.distanceTo(own.position) : 0;
+    (this.heldAtGame ??= new THREE.Vector3()).copy(own.position);
+    if (jump > 1.2 && this.heldW > 0) { this.held = h = null; this.heldW = 0; this.motion?.act(null); }                              // a new shot: the game has put him elsewhere
+    this.heldW = clamp((this.heldW ?? 0) + (h ? dt / (h.up ?? 0.9) : -dt / 0.6), 0, 1);
+    const e = this.heldW * this.heldW * (3 - 2 * this.heldW), world = this.heldAt ??= new THREE.Vector3(), at = _hang.copy(world);
+    if (h) {
+      const { L, R } = { L: h.by.bones.handL, R: h.by.bones.handR };
+      L.getWorldPosition(_v); R.getWorldPosition(_v2); at.copy(_v).add(_v2).multiplyScalar(0.5);
+      _v3.set(0, 0, 1).applyQuaternion(h.by.character.group.quaternion); at.addScaledVector(_v3, 0.1);
+      at.y -= this.tpl.rest[2].y * 0.93;                                                                  // held under the arms
+      at.y = Math.max(at.y, own.position.y);
+      world.copy(at); this.heldYaw = h.by.character.group.rotation.y;
+    }
+    own.worldToLocal(at);                                                                               // set down where he was held, wherever he turns meanwhile
+    g.position.copy(at).multiplyScalar(e);
+    const turn = (this.heldYaw ?? 0) - own.rotation.y;
+    g.rotation.y = Math.atan2(Math.sin(turn), Math.cos(turn)) * e;
+    if (!h && this.heldW <= 0) { this.heldAtGame = null; g.position.set(0, 0, 0); g.rotation.y = 0; }
   }
 
   /** Small life on top of the clips: weight from one leg to the other, breath in the shoulders, arms clear of the coat. */
@@ -625,22 +700,30 @@ export class RealBody {
 
   /** Blinking, glances, and a face that takes part in the fight. */
   face(dt) {
-    const { anim, bones, faces, gaze } = this, name = anim.current ?? '', out = name === 'death';
-    if (faces.length) {
+    const { anim, bones, faces, gaze, voice } = this, name = anim.current ?? '', out = name === 'death';
+    if (voice) voice.update(dt, out);
+    if (faces.length || bones.jaw) {
       let shut = 0;
       if (this.blinkP >= 0) {
         this.blinkP += dt;
         shut = this.blinkP < 0.07 ? this.blinkP / 0.07 : 1 - (this.blinkP - 0.07) / 0.13;
-        if (this.blinkP > 0.2) { this.blinkP = -1; shut = 0; this.blinkT = Math.random() < 0.15 ? 0.15 : 1.8 + Math.random() * 4.5; }
+        if (this.blinkP > 0.2) { this.blinkP = -1; shut = 0; this.blinkT = Math.random() < 0.15 ? 0.15 : (1.8 + Math.random() * 4.5) * (voice?.mood.lids ?? 1); }
       } else if ((this.blinkT -= dt) <= 0) this.blinkP = 0;
       if (out && anim.time01 > 0.5) shut = 1;
-      const strike = /^(attack|heavy|special|taunt)/.test(name), hurt = /^(hit|stagger|death|blockhit)/.test(name);
+      const strike = /^(attack|heavy|special|taunt|roar)/.test(name), hurt = /^(hit|stagger|death|blockhit)/.test(name);
+      const m = voice?.mood, mouth = voice?.mouth, calm = !strike && !hurt;
       this.shut = shut;
-      this.set('blink', Math.max(shut, -0.55 * smooth(0.04, 0.3, gaze.y)), 1, dt);           // who looks up opens the lids
-      this.set('mouthOpen', strike ? 0.45 : hurt ? 0.6 : 0, 12, dt);
-      this.set('browDown', strike || name === 'block' ? 0.8 : hurt ? 0.5 : 0, 9, dt);
-      this.set('browUp', name === 'down' ? 0.7 : 0, 6, dt);
-      this.set('smile', !strike && !hurt && name !== 'down' ? (this.tpl.def.smile ?? 0) : 0, 3, dt);
+      this.set('blink', Math.max(shut, -0.55 * smooth(0.04, 0.3, gaze.y), calm ? (m?.lid ?? 0) * (1 - shut) : 0), 1, dt);           // who looks up opens the lids
+      const open = strike ? 0.45 : hurt ? 0.6 : 0;
+      this.set('mouthOpen', Math.max(open, mouth?.open ?? 0), mouth?.on ? 60 : 12, dt);
+      this.set('mouthWide', calm ? mouth?.wide ?? 0 : 0, mouth?.on ? 45 : 10, dt);
+      this.set('mouthRound', calm ? mouth?.round ?? 0 : 0, mouth?.on ? 45 : 10, dt);
+      this.set('browDown', strike || name === 'block' ? 0.8 : hurt ? 0.5 : m?.browDown ?? 0, 9, dt);
+      this.set('browUp', name === 'down' ? 0.7 : calm ? clamp((m?.browUp ?? 0) + (voice?.brow ?? 0), 0, 1) : 0, 8, dt);
+      const fear = this.motion?.fear ?? 0;
+      this.set('fear', name === 'down' ? 0.6 : Math.max(calm ? m?.fear ?? 0 : 0, fear * 0.7), 4, dt);
+      this.set('smile', calm && name !== 'down' ? clamp((this.tpl.def.smile ?? 0) * (m ? m.ease : 1) * (1 - fear) + (m?.smile ?? 0) + (this.wide ? 0 : (mouth?.wide ?? 0) * 0.3), -0.35, 1) : 0, mouth?.on ? 7 : 3, dt);
+      if (bones.jaw && !this.talks) bones.jaw.rotation.x = damp(bones.jaw.rotation.x, Math.max(open, mouth?.open ?? 0) * 0.3, 40, dt);
     }
     if (!bones.eyeL && !bones.eyeR) return;
     gaze.t -= dt;
@@ -654,6 +737,8 @@ export class RealBody {
     if (at && bones.head) {
       _m.copy(bones.head.matrixWorld).invert();
       _v.copy(at).applyMatrix4(_m).sub(bones.eyeL?.position ?? _v2.set(0, 0, 0));
+      const away = this.voice?.away;
+      if (away) { x += away.x * 0.8; y -= away.y * 0.8; }
       x += clamp(Math.atan2(_v.x, _v.z), -0.5, 0.5); y += clamp(Math.atan2(_v.y, Math.hypot(_v.x, _v.z)), -0.3, this.tpl.id === 'halfling' ? 0.2 : 0.3);
     }
     gaze.x = damp(gaze.x, x, 34, dt); gaze.y = damp(gaze.y, y, 34, dt);
@@ -709,8 +794,53 @@ export function undress(character) {
   character.real = null;
 }
 
+const _hang = new THREE.Vector3();
+const _frustum = new THREE.Frustum(), _ball = new THREE.Sphere();
+let count = 0, then = 0, acting = false;
+
+/** How many drawn frames a body may keep its pose: 0 = move now. Nobody notices a third of the frames missing at forty metres, or anything behind the camera. */
+function patience(b, cam) {
+  const at = b.character.group.position;
+  if (b.held || b.heldW > 0 || b.lookAt || !cam) return 0;
+  _ball.center.set(at.x, at.y + b.character.height * 0.5, at.z); _ball.radius = b.character.height * 0.9 + 1.4;                    // with room for its shadow and the turn of a head
+  const d = _ball.center.distanceTo(cam.position);
+  if (!_frustum.intersectsSphere(_ball) && d > 3.5) return d < 12 ? 12 : 30;
+  return d < 24 ? 0 : d < 40 ? 1 : d < 65 ? 2 : 4;
+}
+
+/** Called with every updateBodies(), before anybody moves. */
+export const everyFrame = new Set();
+
 /** All bodies follow their drivers. Once per drawn frame, after the simulation and before rendering. */
-export function updateBodies() { for (const b of bodies) if (b.active) b.update(); }
+export function updateBodies() {
+  const cam = G.camera, now = performance.now(), real = Math.min(0.1, (now - then) / 1000);
+  count++; then = now;
+  if (!acting && G.ui?.bark && G.events && G.script) { acting = true; import('./speech.js').then((m) => m.installActing()).catch((err) => console.warn('[pilot] nobody speaks:', err)); }
+  if (cam) { cam.updateMatrixWorld(); _frustum.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, _q4.copy(cam.matrixWorld).invert())); }
+  for (const fn of everyFrame) fn(real);
+  for (const b of bodies) {
+    if (!b.active) continue;
+    if (!b.pending && G.state === 'dialogue') b.pending = real;                                // the game stands still while people talk, but nobody turns to stone
+    const wait = patience(b, cam), sleeps = wait >= 12;
+    if (b.asleep && !sleeps) { b.motion?.reset(); b.pending = Math.min(b.pending || 1 / 60, 1 / 30); for (const c of b.cloths) c.solver.reset?.(); }          // seen again: at once in the right pose
+    b.asleep = sleeps;
+    if (wait && (b.skipped = (b.skipped ?? 0) + 1) <= wait) continue;
+    b.skipped = 0;
+    b.update();
+  }
+}
+
+/**
+ * One takes the other up in his arms (Milo to the fire bowl). Only the picture: both figures stay where the game has them.
+ * @param {object} holder, carried characters (actor.visual) @param {{up?:number}} [o] seconds until he hangs in the hands
+ * @returns {{end:() => void}|null} null when one of them wears no body
+ */
+export function liftUp(holder, carried, o = {}) {
+  const a = holder?.real, b = carried?.real;
+  if (!a?.active || !b?.active || !a.motion || !b.motion) return null;
+  a.motion.act('lift'); b.motion.act('lifted'); b.held = { by: a, up: 1.45, ...o };
+  return { end() { if (b.held?.by !== a) return; b.held = null; b.motion.act(null); a.motion.act('place', { dur: 1.2 }); } };
+}
 
 /** Same object as buildCharacter(id, opts), in the realistic look when its asset is loaded (see prepareCharacter). */
 export function createRealCharacter(id, opts = {}) {

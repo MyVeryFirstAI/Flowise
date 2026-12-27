@@ -262,6 +262,10 @@ export function createCloth(body, spec) {
         for (let q = 0; q < pairs; q++) { k1[q] = 1 - (1 - Math.min(ks[q], 0.98)) ** rel; k2[q] = 1 - (1 - Math.min(kc[q], 0.98)) ** rel; }
         for (let r = 1; r < rows; r++) pull[r] = 1 - Math.exp(-o.stiff * h * (r === 1 ? 14 : 5 * (1 - (r - 1) / (rows - 1)) ** 2 + 0.35));
       }
+      if (!closed) {                                                          // whoever bends down has the weight of the cloak on his back: its shape is only sewn for somebody who stands
+        const lean = clamp((e[5] / scale - 0.78) / 0.19, 0, 1);
+        for (let r = 1; r < rows; r++) pull[r] = 1 - Math.exp(-o.stiff * h * (r === 1 ? 14 * (0.25 + 0.75 * lean) : (5 * (1 - (r - 1) / (rows - 1)) ** 2 + 0.35) * lean));
+      }
       for (let s = 1; s <= steps; s++) step(h, s / steps, level > 1, 0.75 * blow, 0.05 * blow * Math.sin(t * 2.3), (0.35 + 0.25 * Math.sin(t * 0.9)) * blow);
       if (!(Math.abs(P[N * 3 - 1]) < 1e6)) { ready = false; reset(); }        // never let a broken number live on
       api.write();

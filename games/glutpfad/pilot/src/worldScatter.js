@@ -70,6 +70,14 @@ export class Crowd {
     if (tile) { this.u.array[this.n * 2] = tile[0]; this.u.array[this.n * 2 + 1] = tile[1]; }
     this.n++;
   }
+  /** Many ready copies at once: arrays of iA, iB (and iU), the first n of them. */
+  block(A, B, tiles, n) {
+    n = Math.min(n, this.cap - this.n);
+    if (n <= 0) return;
+    this.a.array.set(n * 4 === A.length ? A : A.subarray(0, n * 4), this.n * 4); this.b.array.set(n * 4 === B.length ? B : B.subarray(0, n * 4), this.n * 4);
+    if (tiles && this.u) this.u.array.set(n * 2 === tiles.length ? tiles : tiles.subarray(0, n * 2), this.n * 2);
+    this.n += n;
+  }
   end() {
     const { mesh, n } = this;
     for (const at of [this.a, this.b]) { at.clearUpdateRanges(); if (n) { at.addUpdateRange(0, n * 4); at.needsUpdate = true; } }
@@ -125,19 +133,101 @@ export class Merge {
   }
 }
 
+// ───────────────────────────────────────────── what grows and lies where ─────────────────────────────────────────────
+
+/** Index of every kind of tree (names of the models). */
+export const KINDS = ['fir_a', 'fir_b', 'fir_c', 'broad', 'oak', 'elder', 'birch', 'willow', 'apple', 'pine'];
+const [FIR, FIR2, FIR3, BROAD, OAK, ELDER, BIRCH, WILLOW, APPLE, PINE] = KINDS.keys();
+const TRUNK = { oak: 0.55, pine: 0.36, birch: 0.24, willow: 0.66 };      // radius of the colliders at scale 1 (src/world/props)
+const inside = (x, z, [ax, az, r]) => smooth(r, r * 0.72, Math.hypot(x - ax, z - az));
+const toLine = (x, z, list) => { let best = 1e9; for (let i = 1; i < list.length; i++) { const [ax, az] = list[i - 1], ex = list[i][0] - ax, ez = list[i][1] - az, t = clamp01(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)); best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t)); } return best; };
+
+/** What is particular about the country of chapter 1 (map coordinates). Everything else follows from the level itself. */
+const DISTELGRUND = {
+  stubble: [[156, 97, 25], [147, 92, 19], [170, 104, 15]],                // the hay field, abandoned in the middle of the harvest
+  heather: [[172, 462, 34], [158, 444, 22], [190, 446, 22], [174, 492, 24]],
+  paving: [[176, 236, 21], [181, 241, 15], [170, 230, 14]], street: { width: 2.3, from: [146, 201], to: [193, 279] },
+  orchard: [[110, 392, 34]], pines: [[204, 500, 60], [138, 500, 60], [170, 556, 70]],
+  /** Lines of sight that stay free of trees and cliffs: from, to, half width at both ends. */
+  views: [[[109.6, 396], [207, 291], 5, 13], [[172, 470], [176, 250], 9, 30], [[176, 214], [172, 462], 7, 16], [[157, 444], [172, 480], 6, 12]],
+  streams: [{ line: [[177, 157], [171, 161], [165, 160], [157, 159]], w: 1.5 }, { line: [[147, 159], [138, 160.5], [131, 160], [125, 163]], w: 2.6 }],
+  reeds: [[104, 166, 14], [98, 168, 14], [150, 158, 13], [152, 158, 13], [110, 164, 7], [118, 172, 5]],
+  /** Ground that people keep clear of ash. */
+  swept: [[196, 284, 9], [184, 240, 5]],
+};
+/** Description of the country around a level: masks as functions 0…1. */
+export function landOf(level) {
+  const def = level.chapter, pois = def.pois ?? {}, own = pois.heuacker && pois.feuerhuegel ? DISTELGRUND : {}, T = level.terrain, water = def.terrain?.water;
+  const most = (list) => (list?.length ? (x, z) => { let k = 0; for (const c of list) k = Math.max(k, inside(x, z, c)); return k; } : () => 0);
+  const path = def.terrain?.path ?? [], street = own.street;
+  const pools = (water?.pools ?? []).map((p) => ({ x: p.at[0], z: p.at[1], r: p.r, y: p.level ?? water.level ?? 0 })), views = own.views ?? [];
+  const props = (type) => (def.props ?? []).filter((p) => p.type === type);
+  const spots = (type) => props(type).map((p) => [...(typeof p.at === 'string' ? pois[p.at] : p.at), p.r ?? 8, p.density ?? 0.5]);
+  const flowers = spots('flowers'), graves = spots('graves'), fields = spots('grassfield'), bushes = spots('bushes');
+  const dense = (list, x, z) => { let k = 0; for (const [a, b, r, d] of list) k = Math.max(k, d * smooth(r, r * 0.6, Math.hypot(x - a, z - b))); return k; };
+  const stubble = most(own.stubble), square = most(own.paving);
+  return {
+    special: own !== undefined && !!own.stubble, pools, streams: own.streams ?? [], stubble, heather: most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept),
+    flowers: (x, z) => dense(flowers, x, z), meadow: (x, z) => dense(fields, x, z), bushes: (x, z) => dense(bushes, x, z), graves,
+    paving(x, z) {
+      let k = square(x, z);
+      if (street && z > street.from[1] - 3 && z < street.to[1] + 3) k = Math.max(k, smooth(street.width + 0.9, street.width - 0.5, T.pathDistance(x, z)) * smooth(street.from[1] - 2, street.from[1] + 4, z) * smooth(street.to[1] + 3, street.to[1] - 6, z));
+      return k;
+    },
+    /** 1 where nothing may stand in the way of a view. */
+    open(x, z) {
+      let k = 0;
+      for (const [a, b, ra, rb] of views) { const ex = b[0] - a[0], ez = b[1] - a[1], t = clamp01(((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez)), r = ra + (rb - ra) * t, d = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t); if (d < r + 2) k = Math.max(k, smooth(r + 2, r - 1, d)); }
+      return k;
+    },
+    /** Distance to running or standing water (0 = in it), only near the pools. */
+    toWater(x, z) { let d = 99; for (const p of pools) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r); for (const s of own.streams ?? []) d = Math.min(d, toLine(x, z, s.line) - s.w * 0.6); return Math.max(d, 0); },
+    /** Height of the water over a point, −99 where there is none. */
+    waterAt(x, z) {
+      let y = -99;
+      const h = T.heightAt(x, z);
+      for (const p of pools) if (h < p.y && Math.hypot(x - p.x, z - p.z) < p.r + 9) y = Math.max(y, p.y);
+      for (const s of own.streams ?? []) { const d = toLine(x, z, s.line) + (noise(x / 1.9, z / 1.9, 91) - 0.5) * s.w * 0.7, k = s.w - d; if (k > 0) y = Math.max(y, h + 0.07 * smooth(0, s.w * 0.55, k) - 0.01); }
+      return y;
+    },
+    /** What a tree of the level is: species of the nearest tree or wood that was asked for there. */
+    species: (() => {
+      const all = [...props('tree').map((p) => [p.at[0], p.at[1], 1.2, p.species ?? 'oak', 0]), ...props('forest').map((p) => [p.at[0], p.at[1], p.r, p.species ?? 'oak', 1])];
+      return (x, z) => { let best = null, most2 = 1e9; for (const [a, b, r, s, wide] of all) { const d = Math.hypot(x - a, z - b) / r + wide; if (d < most2 && d < 1.06 + wide) { most2 = d; best = s; } } return best; };
+    })(),
+    path,
+  };
+}
+
 // ───────────────────────────────────────────── the painted map ─────────────────────────────────────────────
 
-/** Two maps over the level: tMask (path, mud, forest litter, repeating noise) and tLit (light of windows, occlusion). */
-export function paintMaps(level, { lamps, houses, trees, dirt }) {
+const mapTexture = (data, w, h) => { const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
+/** Repeating noise, 48 periods of detail: a = the general one, r and g = two finer ones, b = scattered spots. */
+export function paintNoise(size = 256) {
+  const d = new Uint8Array(size * size * 4);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const u = i / size, v = j / size, k = (j * size + i) * 4, soft = (o, s) => clamp01(0.5 + (noise(u * o, v * o, s, o) * 0.55 + noise(u * o * 2, v * o * 2, s + 1, o * 2) * 0.28 + noise(u * o * 4, v * o * 4, s + 2, o * 4) * 0.17 - 0.5) * 1.9) * 255;
+    d[k] = soft(16, 80); d[k + 1] = soft(32, 84); d[k + 2] = lattice(i, j, 88) * 255; d[k + 3] = soft(8, 71);
+  }
+  return mapTexture(d, size, size);
+}
+
+/** Two maps over the level at half a metre: tMask (path, mud, forest litter, paving) and tLit (light of windows, occlusion,
+ *  open sky = where ash settles, field: above one half stubble, below it heather). The path is a distance, not a picture: its edge is cut in the shader. */
+export function paintMaps(level, { lamps, houses, trees, dirt, land }) {
   const [sx, sz] = level.size, res = 0.5, w = Math.round(sx / res), h = Math.round(sz / res);
-  const mask = new Uint8Array(w * h * 4), lit = new Uint8Array(w * h * 4), ao = new Float32Array(w * h).fill(1), warm = new Float32Array(w * h), T = level.terrain;
+  const mask = new Uint8Array(w * h * 4), lit = new Uint8Array(w * h * 4), ao = new Float32Array(w * h).fill(1), warm = new Float32Array(w * h), sky = new Float32Array(w * h).fill(1), bare = new Float32Array(w * h), T = level.terrain;
   const each = (x, z, r, fn) => {
     for (let j = Math.max(0, Math.floor((z - r) / res)); j <= Math.min(h - 1, (z + r) / res); j++) for (let i = Math.max(0, Math.floor((x - r) / res)); i <= Math.min(w - 1, (x + r) / res); i++) fn(j * w + i, (i + 0.5) * res, (j + 0.5) * res);
   };
-  for (const t of trees) each(t.x, t.z, 3.4 * t.s, (k, x, z) => { ao[k] *= 1 - (t.k < 3 ? 0.55 : 0.42) * smooth(3.4 * t.s, 0.2, Math.hypot(x - t.x, z - t.z)); });
-  for (const o of houses) each(o.x, o.z, 8, (k, x, z) => {
+  for (const t of trees) {
+    if (t.e > 16) continue;
+    const R = (t.k === WILLOW ? 4.6 : t.k === PINE || t.k === BIRCH ? 2.5 : 3.4) * t.s;
+    each(t.x, t.z, R, (k, x, z) => { const q = smooth(R, 0.2, Math.hypot(x - t.x, z - t.z)); ao[k] *= 1 - (t.k < 3 ? 0.55 : 0.42) * q; sky[k] *= 1 - 0.6 * q; });
+  }
+  for (const o of houses) each(o.x, o.z, Math.max(o.w, o.d) * 0.75 + 3, (k, x, z) => {
     const dx = x - o.x, dz = z - o.z, lx = dx * o.c - dz * o.q, lz = dx * o.q + dz * o.c, d = Math.hypot(Math.max(0, Math.abs(lx) - o.w / 2), Math.max(0, Math.abs(lz) - o.d / 2));
-    ao[k] *= 1 - 0.66 * smooth(2.4, 0, d);
+    ao[k] *= 1 - 0.66 * smooth(2.4, 0, d); sky[k] *= smooth(0.1, 0.9, d);
   });
   for (const c of level.props.colliders) {
     if (c.r !== undefined) { if (c.h !== 6) each(c.x, c.z, c.r + 0.9, (k, x, z) => { ao[k] *= 1 - 0.5 * smooth(c.r + 0.9, c.r * 0.7, Math.hypot(x - c.x, z - c.z)); }); } else if (c.h < 6) {
@@ -149,107 +239,203 @@ export function paintMaps(level, { lamps, houses, trees, dirt }) {
     const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz), f = l.nx === undefined ? 1 : clamp01(0.25 + (dx * l.nx + dz * l.nz) / (d + 0.3));
     warm[k] += l.k * f * f * smooth(l.r, 0, d) ** 1.5;
   });
+  for (const d of dirt) each(d.x, d.z, d.r * 1.3, (k, x, z) => { bare[k] = Math.max(bare[k], d.k * smooth(d.r, d.r * 0.45, Math.hypot(x - d.x, z - d.z) + (noise(x / 3.1, z / 3.1, 9) - 0.5) * d.r * 0.55)); });
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const x = (i + 0.5) * res, z = (j + 0.5) * res, k = j * w + i, u = (i + 0.5) / w, v = (j + 0.5) / h;
-    const e = T.edgeAt(x, z), pd = T.pathDistance(x, z);
+    const x = (i + 0.5) * res, z = (j + 0.5) * res, k = j * w + i, q = k * 4, e = T.edgeAt(x, z);
+    if (e > 19) { mask[q + 2] = 210; lit[q + 1] = clamp01(ao[k] * 0.7) * 255; lit[q + 2] = sky[k] * 210; lit[q + 3] = 128; continue; }      // the wooded slopes: nobody gets there
+    const pd = T.pathDistance(x, z), pave = land.paving(x, z);
     let path = smooth(2.5, 1.1, pd + (noise(x / 2.7, z / 2.7, 5) - 0.5) * 1.5) * 0.95;
-    for (const d of dirt) path = Math.max(path, d.k * smooth(d.r, d.r * 0.45, Math.hypot(x - d.x, z - d.z) + (noise(x / 3.1, z / 3.1, 9) - 0.5) * d.r * 0.55));
-    const rut = Math.exp(-(((Math.abs(pd + (noise(x / 9, z / 9, 21) - 0.5) * 0.5) - 0.78) / 0.24) ** 2)) * smooth(0.36, 0.62, noise(x / 5, z / 5, 31));
-    let mud = Math.max(rut * 0.74, smooth(0.66, 0.82, noise(x / 6, z / 6, 41)) * path * 0.75);
-    for (const o of houses) mud *= smooth(4.4, 6.2, Math.hypot(x - o.x, z - o.z));
-    const litter = smooth(-3.2, 2.2, e + (noise(x / 4, z / 4, 51) - 0.5) * 4) * (0.65 + 0.5 * noise(x / 7, z / 7, 61));
-    mask[k * 4] = path * 255; mask[k * 4 + 1] = clamp01(mud) * 255; mask[k * 4 + 2] = clamp01(litter) * 255;
-    mask[k * 4 + 3] = clamp01(0.5 + (noise(u * 8, v * 8, 71, 8) * 0.55 + noise(u * 16, v * 16, 72, 16) * 0.28 + noise(u * 34, v * 34, 73, 34) * 0.17 - 0.5) * 1.9) * 255;
-    lit[k * 4] = clamp01(warm[k]) * 255; lit[k * 4 + 1] = clamp01(ao[k] * (1 - 0.30 * smooth(0, 6, e))) * 255; lit[k * 4 + 3] = 255;
+    path = Math.max(path, bare[k]);
+    const rut = pd < 2.4 ? Math.exp(-(((Math.abs(pd + (noise(x / 9, z / 9, 21) - 0.5) * 0.5) - 0.78) / 0.24) ** 2)) * smooth(0.36, 0.62, noise(x / 5, z / 5, 31)) : 0;
+    let mud = Math.max(rut * 0.74, path > 0.05 ? smooth(0.60, 0.86, noise(x / 6, z / 6, 41)) * path * 0.80 : 0);
+    if (pave > 0) mud = Math.max(mud * (1 - 0.6 * pave), pave * smooth(0.70, 0.84, noise(x / 7.3, z / 7.3, 47)) * 0.72);
+    for (const o of houses) if (Math.abs(x - o.x) < 7 && Math.abs(z - o.z) < 7) mud *= smooth(4.4, 6.2, Math.hypot(x - o.x, z - o.z));
+    if (land.pools.length) { const d = land.toWater(x, z); if (d < 6) mud = Math.max(mud, 0.62 * smooth(3.4, 0.2, d + (noise(x / 3, z / 3, 45) - 0.5) * 2.4)); }
+    const stubble = land.stubble(x, z), heath = land.heather(x, z), litter = smooth(-3.2, 2.2, e + (noise(x / 4, z / 4, 51) - 0.5) * 4) * (0.65 + 0.5 * noise(x / 7, z / 7, 61)) * (1 - 0.8 * stubble);
+    mask[q] = path * 255; mask[q + 1] = clamp01(mud) * 255; mask[q + 2] = clamp01(litter) * 255;
+    mask[q + 3] = clamp01(pave * (0.55 + 0.9 * noise(x / 4.4, z / 4.4, 53))) * 255;
+    lit[q] = clamp01(warm[k]) * 255; lit[q + 1] = clamp01(ao[k] * (1 - 0.30 * smooth(0, 6, e))) * 255;
+    lit[q + 2] = clamp01(sky[k] * (1 - 0.55 * smooth(1.6, 0.5, pd)) * (1 - 0.8 * land.swept(x, z))) * 255;                 // walked and swept ground shows through
+    const f = stubble * smooth(0.18, 0.5, stubble + (noise(x / 3.7, z / 3.7, 57) - 0.5) * 0.5) - heath * smooth(0.2, 0.55, heath + (noise(x / 5, z / 5, 59) - 0.5) * 0.7);
+    lit[q + 3] = clamp01(0.5 + 0.5 * f) * 255;
   }
-  const tex = (data) => { const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
   const at = (data, c) => (x, z) => data[(Math.min(h - 1, Math.max(0, Math.floor(z / res))) * w + Math.min(w - 1, Math.max(0, Math.floor(x / res)))) * 4 + c] / 255;
-  return { mask: tex(mask), lit: tex(lit), path: at(mask, 0), mud: at(mask, 1), litter: at(mask, 2) };
+  return { mask: mapTexture(mask, w, h), lit: mapTexture(lit, w, h), path: at(mask, 0), mud: at(mask, 1), litter: at(mask, 2), pave: at(mask, 3), field: at(lit, 3) };
 }
 
 // ───────────────────────────────────────────── scatter ─────────────────────────────────────────────
 
-/** Distance to the nearest collider, for keeping plants out of things. */
+const farFrom = (c, x, z) => {
+  if (c.r !== undefined) return Math.hypot(x - c.x, z - c.z) - Math.min(c.r, c.h === 6 ? 0.5 : c.r);
+  const ex = c.x2 - c.x1, ez = c.z2 - c.z1, t = clamp01(((x - c.x1) * ex + (z - c.z1) * ez) / (ex * ex + ez * ez || 1));
+  return Math.hypot(x - c.x1 - ex * t, z - c.z1 - ez * t) - c.thick / 2;
+};
+/** Distance to the nearest collider, for keeping plants out of things. `clear.near(x, z, r)`: the same for a small place, fast. */
 export function clearance(level) {
-  const cs = level.props.colliders;
-  return (x, z) => {
-    let best = 99;
-    for (const c of cs) {
-      let d;
-      if (c.r !== undefined) d = Math.hypot(x - c.x, z - c.z) - Math.min(c.r, c.h === 6 ? 0.5 : c.r);
-      else { const ex = c.x2 - c.x1, ez = c.z2 - c.z1, t = clamp01(((x - c.x1) * ex + (z - c.z1) * ez) / (ex * ex + ez * ez || 1)); d = Math.hypot(x - c.x1 - ex * t, z - c.z1 - ez * t) - c.thick / 2; }
-      if (d < best) best = d;
-    }
-    return best;
-  };
+  const cs = level.props.colliders, of = (list) => (x, z) => { let best = 99; for (const c of list) { const d = farFrom(c, x, z); if (d < best) best = d; } return best; };
+  const clear = of(cs);
+  clear.near = (x, z, r) => of(cs.filter((c) => farFrom(c, x, z) < r));
+  return clear;
 }
 
-/** Trees: the ones of the level where they stand, and a real forest beyond the rim. k: 0, 1, 2 firs, 3 slender broadleaf, 4 low oak, 5 tall oak. */
-export function plantTrees(level, houses) {
-  const rnd = makeRandom(77), T = level.terrain, out = [], [sx, sz] = level.size;
-  const nearHouse = (x, z, r) => houses.some((o) => Math.hypot(x - o.x, z - o.z) < r);
+/** Trees: the ones of the level where they stand, in their kind, and a real wood beyond the rim, whose kinds change along the way. */
+export function plantTrees(level, houses, land) {
+  const rnd = makeRandom(77), T = level.terrain, out = [], [sx, sz] = level.size, pick = (...list) => { let r = rnd(); for (const [k, p] of list) { r -= p; if (r <= 0) return k; } return list[0][0]; };
   const put = (x, z, k, s) => out.push(item(x, T.heightAt(x, z) - 0.06, z, rnd() * 6.283, s, 0.86 + rnd() * 0.28, { k, e: T.edgeAt(x, z) }));
+  /** Size of a kind so that it is about as high as the others around it. */
+  const usual = [0.88, 0.88, 0.8, 0.92, 0.92, 0.92, 0.86, 0.92, 1.05, 0.80];
   for (const c of level.props.colliders) {
     if (c.h !== 6) continue;
-    const s = c.r / 0.62, fir = T.edgeAt(c.x, c.z) > 1.5 && noise(c.x / 14, c.z / 14, 3) > 0.42;
-    const r = rnd();
-    put(c.x, c.z, fir ? (r < 0.5 ? 0 : 1) : s > 1.02 ? (r < 0.5 ? 4 : 5) : r < 0.55 ? 3 : 5, (fir ? 0.86 : 0.92) * s * (0.92 + rnd() * 0.16));
+    const kind = land.species(c.x, c.z), v = 0.92 + rnd() * 0.16;
+    if (!land.special || !kind) {
+      const s = c.r / 0.62, fir = T.edgeAt(c.x, c.z) > 1.5 && noise(c.x / 14, c.z / 14, 3) > 0.42, r = rnd();
+      put(c.x, c.z, fir ? (r < 0.5 ? FIR : FIR2) : s > 1.02 ? (r < 0.5 ? OAK : ELDER) : r < 0.55 ? BROAD : ELDER, (fir ? 0.86 : 0.92) * s * v); continue;
+    }
+    const s = c.r / TRUNK[kind];
+    if (land.orchard(c.x, c.z) > 0.25 && T.edgeAt(c.x, c.z) < 1.5) put(c.x, c.z, APPLE, 1.12 * Math.sqrt(s) * v);
+    else if (kind === 'birch') put(c.x, c.z, BIRCH, 0.80 * s * v);
+    else if (kind === 'willow') put(c.x, c.z, WILLOW, 0.92 * Math.min(1.15, s) * v);
+    else if (kind === 'pine') put(c.x, c.z, rnd() < 0.82 ? PINE : FIR2, 0.76 * s * v);
+    else put(c.x, c.z, s > 1.02 ? pick([OAK, 0.55], [ELDER, 0.45]) : pick([BROAD, 0.45], [ELDER, 0.3], [OAK, 0.25]), 0.92 * s * v);
   }
-  const step = 3.3, fixed = out.length;
+  const step = 3.3, fixed = out.length, cells = new Map(), key = (x, z) => Math.floor(x / 6) + Math.floor(z / 6) * 1000;
+  for (const t of out) { const k = key(t.x, t.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
+  const near = (x, z, r) => { for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) for (const t of cells.get(key(x + i * 6, z + j * 6)) ?? []) if (Math.hypot(t.x - x, t.z - z) < r) return true; return false; };
   for (let j = 1; j * step < sz; j++) for (let i = 1; i * step < sx; i++) {
-    const x = (i + (rnd() - 0.5) * 0.9) * step, z = (j + (rnd() - 0.5) * 0.9) * step, e = T.edgeAt(x, z), r = rnd(), r2 = rnd();
-    if (e < 2.4 || e > 52 || x < 1 || z < 1 || x > sx - 1 || z > sz - 1 || nearHouse(x, z, 7.5) || T.normalAt(x, z, _n).y < 0.60) continue;
-    const dens = 0.30 + 0.95 * noise(x / 13, z / 13, 7) * smooth(1.5, 7, e);
-    if (r > dens) continue;
-    let ok = true;
-    for (let n = 0; n < fixed && ok; n++) if (Math.hypot(out[n].x - x, out[n].z - z) < 2.6) ok = false;
-    if (!ok) continue;
-    const fir = noise(x / 17, z / 17, 3) + (e > 12 ? 0.25 : 0) > 0.40;
-    put(x, z, fir ? (r2 < 0.42 ? 0 : r2 < 0.80 ? 1 : 2) : r2 < 0.50 ? 3 : r2 < 0.68 ? 4 : 5, fir ? 0.58 + rnd() * 0.60 : 0.66 + rnd() * 0.55);
+    const x = (i + (rnd() - 0.5) * 0.9) * step, z = (j + (rnd() - 0.5) * 0.9) * step, e = T.edgeAt(x, z), r = rnd(), open = rnd();
+    if (e < 2.0 || e > 46 || x < 1 || z < 1 || x > sx - 1 || z > sz - 1 || houses.some((o) => Math.hypot(x - o.x, z - o.z) < Math.max(o.w, o.d) * 0.6 + 3.6) || T.normalAt(x, z, _n).y < 0.56) continue;
+    const garden = land.orchard(x, z), pine = land.pines(x, z), wet = land.special ? land.toWater(x, z) : 99;
+    const dens = (0.30 + 0.95 * noise(x / 13, z / 13, 7) * smooth(1.5, 7, e)) * (garden > 0.3 && e < 12 ? 0.55 : 1);
+    if (r > dens || wet < 1.2 || land.open(x, z) > open || near(x, z, 2.6)) continue;
+    const zone = noise(x / 17, z / 17, 3), stand = noise(x / 11, z / 11, 27);
+    if (!land.special) { const fir = zone + (e > 12 ? 0.25 : 0) > 0.40; put(x, z, fir ? pick([FIR, 0.42], [FIR2, 0.38], [FIR3, 0.2]) : pick([BROAD, 0.5], [OAK, 0.18], [ELDER, 0.32]), fir ? 0.58 + rnd() * 0.60 : 0.66 + rnd() * 0.55); continue; }
+    let k;
+    if (garden > 0.3 && e < 11) k = pick([APPLE, 0.75], [BIRCH, 0.25]);
+    else if (pine > 0.1 || z > 425) k = pine > 0.1 && zone < 0.72 ? pick([PINE, 0.72], [FIR, 0.1], [FIR2, 0.1], [BIRCH, 0.08]) : pick([FIR, 0.3], [FIR2, 0.3], [PINE, 0.25], [BIRCH, 0.15]);
+    else if (wet < 13) k = pick([WILLOW, 0.45], [BROAD, 0.3], [ELDER, 0.25]);
+    else if (stand > 0.60) k = pick([BIRCH, 0.8], [BROAD, 0.2]);
+    else if (e > 14 && zone > 0.55) k = pick([FIR, 0.4], [FIR2, 0.4], [PINE, 0.2]);
+    else k = pick([BROAD, 0.42], [OAK, 0.22], [ELDER, 0.28], [BIRCH, 0.08]);
+    put(x, z, k, usual[k] * (k < 3 || k === PINE ? 0.66 + rnd() * 0.62 : 0.74 + rnd() * 0.52));
   }
   return out;
 }
 
-const CELL = 8;
-/** Ground cover: { grass: Map(cell → items), plants: items with kind }. */
-export function plantCover(level, maps, clear, houses) {
-  const rnd = makeRandom(991), T = level.terrain, [sx, sz] = level.size, cells = new Map(), plants = [], litter = [];
-  const step = 0.33;
-  const cellAt = (px, pz) => { const id = Math.floor(px / CELL) + Math.floor(pz / CELL) * 1000; if (!cells.has(id)) cells.set(id, { x: (Math.floor(px / CELL) + 0.5) * CELL, z: (Math.floor(pz / CELL) + 0.5) * CELL, y: T.heightAt(px, pz), list: [] }); return cells.get(id); };
-  const tuft = (x, z, v, s) => cellAt(x, z).list.push(item(x, T.heightAt(x, z) - 0.03, z, rnd() * 6.283, s, 0.85 + rnd() * 0.3, { r: 0.12 + rnd() * 0.45, v }));
-  for (let z = step; z < sz; z += step) for (let x = step; x < sx; x += step) {
-    const e = T.edgeAt(x, z);
-    if (e > 13) continue;
-    const px = x + (rnd() - 0.5) * step, pz = z + (rnd() - 0.5) * step, a = rnd(), b = rnd(), c = rnd(), d = rnd();
-    const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), clump = noise(px / 2.3, pz / 2.3, 13), patch = noise(px / 8, pz / 8, 14);
-    const keep = (1 - smooth(0.10, 0.80, p)) * (1 - m) * (1 - 0.72 * l) * (0.62 + 0.8 * smooth(0.25, 0.7, clump * 0.6 + patch * 0.4));
-    if (a > keep || clear(px, pz) < 0.12 || (e > 0 && T.normalAt(px, pz, _n).y < 0.76)) continue;
-    // species grow in their own patches: high grass, last year's grass, short turf where people walk, clover, fresh grass between
-    const high = noise(px / 11, pz / 11, 17), dry = noise(px / 9, pz / 9, 19), cl = noise(px / 3.4, pz / 3.4, 29), near = smooth(0.02, 0.30, p);
-    let v = 0;
-    if (near > 0.25 + 0.5 * c || patch < 0.26) v = 3; else if (cl > 0.77) v = 4; else if (high > 0.56 + 0.2 * (d - 0.5)) v = b < 0.45 ? 1 : 0; else if (dry > 0.67 + 0.3 * (d - 0.5)) v = 2; else if (d < 0.16) v = 3;
-    const s = (v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * near);
-    cellAt(px, pz).list.push(item(px, T.heightAt(px, pz) - 0.03, pz, c * 6.283, s, 0.78 + d * 0.40, { r: b * 0.999, v, far: v < 3 && a < 0.42 * keep }));
-  }
-  // single plants: kinds fern, bushA, bushB, weed0, weed1, dand0, dand1
-  const put = (kind, x, z, s, t = 1) => { plants.push(item(x, T.heightAt(x, z) - 0.03, z, rnd() * 6.283, s, t * (0.85 + rnd() * 0.3), { kind })); };
-  for (let z = 1; z < sz; z += 1.25) for (let x = 1; x < sx; x += 1.25) {
-    const px = x + (rnd() - 0.5) * 1.2, pz = z + (rnd() - 0.5) * 1.2, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd();
-    if (e > 24 || T.normalAt(px, pz, _n).y < 0.80 || clear(px, pz) < 0.55 || houses.some((o) => Math.hypot(px - o.x, pz - o.z) < 5)) continue;
-    const p = maps.path(px, pz), wood = noise(px / 6, pz / 6, 23);
-    if (e > -2.2 && p < 0.2) {
-      if (r < 0.34 * smooth(-2.2, 1.5, e) * smooth(0.32, 0.6, wood)) put('fern', px, pz, 0.7 + r2 * 0.65);
-      else if (e > -0.6 && r > 0.90 - 0.10 * wood) put(r2 < 0.6 ? 'bushA' : 'bushB', px, pz, 0.45 + rnd() * 0.55, 0.9);
+export const CELL = 8;
+/** Pictures on the shape of the grass tuft, in this order. */
+export const GRASS = ['grass0', 'grass1', 'grass2', 'grass3', 'clover', 'flower', 'nettle', 'bloom', 'heather', 'stubble'];
+const FLOWER = 5, NETTLE = 6, BLOOM = 7, HEATH = 8, STUB = 9;
+/** Grass thins out with distance: share of the reach up to which a tuft of rank r stands (the shader shrinks it by the same rule). */
+export const reachOf = (r) => 1 - 0.86 * r ** 0.42;
+
+/**
+ * Ground cover, made cell by cell when a cell comes near: `cover.at(i, j)` → { x, z, y, grass, far, tufts, plants, litter } or null.
+ * Every cell has its own seed: it comes out the same each time. grass/far: { A, B, U, W, n } sorted by reach, ready to be copied into a crowd.
+ */
+export function plantCover(level, maps, clear, houses, land, tileOf) {
+  const T = level.terrain, [sx, sz] = level.size, cells = new Map(), KEEP = 1000;
+  let made = 0;
+  const pack = (list) => {
+    list.sort((a, b) => a.r - b.r);
+    const n = list.length, A = new Float32Array(n * 4), B = new Float32Array(n * 4), U = new Float32Array(n * 2), W = new Float32Array(n), V = new Uint8Array(n);
+    list.forEach((g, i) => { A.set([g.x, g.y, g.z, g.s], i * 4); B.set([g.c, g.q, g.t, g.r], i * 4); U.set(tileOf[g.v], i * 2); W[i] = reachOf(g.r); V[i] = g.v; });
+    return { A, B, U, W, V, n };
+  };
+  function make(ci, cj) {
+    const X = ci * CELL, Z = cj * CELL, mx = X + CELL / 2, mz = Z + CELL / 2, e0 = T.edgeAt(mx, mz);
+    if (e0 > 13 + 6 || mx < 0 || mz < 0 || mx > sx || mz > sz) return null;
+    const rnd = makeRandom((ci * 73856093) ^ (cj * 19349663) ^ 991), free = clear.near(mx, mz, 8), near = [], far = [], plants = [], litter = [], swathes = [], step = 0.33;
+    const homes = houses.filter((o) => Math.hypot(mx - o.x, mz - o.z) < 16), low = land.pools.length > 0 && land.toWater(mx, mz) < 16, special = land.special;
+    const H = (x, z) => T.heightAt(x, z), dry = (x, z) => !low || land.waterAt(x, z) < H(x, z);
+    // slopes that look away from the low sun: what grows there must not shine while its ground lies in shade
+    const sunny = (x, z) => { if (e0 < -3) return 1; const n = T.normalAt(x, z, _n); return 0.52 + 0.48 * smooth(-0.10, 0.14, n.x * -0.36 + n.y * 0.165 + n.z * 0.92); };
+    const tuft = (x, z, v, s, r = 0.12 + rnd() * 0.45, t = 0.85 + rnd() * 0.3) => near.push(item(x, H(x, z) - 0.03, z, rnd() * 6.283, s, t, { r, v }));
+    for (let z = Z + step / 2; z < Z + CELL; z += step) for (let x = X + step / 2; x < X + CELL; x += step) {
+      const a = rnd(), b = rnd(), c = rnd(), d = rnd(), px = x + (rnd() - 0.5) * step, pz = z + (rnd() - 0.5) * step, e = T.edgeAt(px, pz);
+      if (e > 13) continue;
+      const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), pave = maps.pave(px, pz), field = maps.field(px, pz), clump = noise(px / 2.3, pz / 2.3, 13), patch = noise(px / 8, pz / 8, 14);
+      const stub = Math.max(0, field * 2 - 1), heath = Math.max(0, 1 - field * 2);
+      let keep = (1 - smooth(0.10, 0.80, p)) * (1 - m) * (1 - 0.72 * l) * (0.62 + 0.8 * smooth(0.25, 0.7, clump * 0.6 + patch * 0.4)) * (1 - 0.93 * smooth(0.12, 0.45, pave));
+      if (stub > 0.35) { if (a < 0.62 * (1 - smooth(0.2, 0.8, p)) && free(px, pz) > 0.15) tuft(px, pz, b < 0.86 ? STUB : 3, b < 0.86 ? 0.9 + 0.35 * c : 0.42 + 0.2 * c, d * 0.9); continue; }
+      if (heath > 0.2) keep *= 0.55 + 0.45 * (1 - heath);
+      if (a > keep || free(px, pz) < 0.12 || (e > 0 && T.normalAt(px, pz, _n).y < 0.76) || (low && !dry(px, pz))) continue;
+      // species grow in their own patches: high grass, last year's grass, short turf where people walk, clover, fresh grass between
+      const high = noise(px / 11, pz / 11, 17), old = noise(px / 9, pz / 9, 19), cl = noise(px / 3.4, pz / 3.4, 29), edge = smooth(0.02, 0.30, p);
+      let v = 0;
+      if (edge > 0.25 + 0.5 * c || patch < 0.26) v = 3; else if (cl > 0.77) v = 4; else if (high > 0.56 + 0.2 * (d - 0.5)) v = b < 0.45 ? 1 : 0; else if (old > 0.67 + 0.3 * (d - 0.5)) v = 2; else if (d < 0.16) v = 3;
+      if (heath > 0.2) { if (d < 0.75 * heath * smooth(0.30, 0.62, noise(px / 3.8, pz / 3.8, 33) * 0.6 + heath * 0.5)) v = HEATH; else if (v < 2 || v === 4) v = c < 0.6 ? 3 : 2; }
+      const s = (v === HEATH ? 0.62 + 0.45 * c : v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * edge);
+      (v < 3 && a < 0.42 * keep ? far : near).push(item(px, H(px, pz) - 0.03, pz, c * 6.283, s, (0.78 + d * 0.40) * sunny(px, pz), { r: b * 0.999, v }));
     }
-    if (e < 3 && p < 0.72 && r2 < 0.42) { const q = rnd(); put(q < 0.32 ? 'weed0' : q < 0.6 ? 'weed1' : q < 0.82 ? 'dand0' : 'dand1', px + rnd() - 0.5, pz + rnd() - 0.5, 0.75 + rnd() * 0.6, 1); }
+    // single plants: ferns, bushes, rosettes, reeds
+    const put = (kind, x, z, s, t = 1, y = -0.03) => plants.push(item(x, H(x, z) + y, z, rnd() * 6.283, s, t * (0.85 + rnd() * 0.3) * sunny(x, z), { kind }));
+    for (let z = Z + 0.6; z < Z + CELL; z += 1.25) for (let x = X + 0.6; x < X + CELL; x += 1.25) {
+      const px = x + (rnd() - 0.5) * 1.2, pz = z + (rnd() - 0.5) * 1.2, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd(), r3 = rnd(), q = rnd();
+      if (e > 19 || T.normalAt(px, pz, _n).y < 0.80 || free(px, pz) < 0.55 || homes.some((o) => Math.hypot(px - o.x, pz - o.z) < o.w * 0.75)) continue;
+      const p = maps.path(px, pz), wood = noise(px / 6, pz / 6, 23), stub = maps.field(px, pz) > 0.62, wet = low && !dry(px, pz), shrubs = special ? land.bushes(px, pz) : 0;
+      if (wet) continue;
+      if (e > -2.2 && p < 0.2 && !stub) {
+        if (r < 0.34 * smooth(-2.2, 1.5, e) * smooth(0.32, 0.6, wood)) put('fern', px, pz, 0.7 + r2 * 0.65);
+        else if (e > -0.6 && r > 0.90 - 0.10 * wood) put(r2 < 0.6 ? 'bushA' : 'bushB', px, pz, 0.45 + r3 * 0.55, 0.9);
+      }
+      if (shrubs > 0 && p < 0.12 && r > 1 - shrubs * 0.35) put(r2 < 0.45 ? 'bushA' : 'bushB', px, pz, 0.55 + r3 * 0.6, 0.95);
+      if (e < 3 && p < 0.72 && r2 < 0.42 && !stub && maps.pave(px, pz) < 0.10) put(q < 0.32 ? 'weed0' : q < 0.6 ? 'weed1' : q < 0.82 ? 'dand0' : 'dand1', px, pz, 0.75 + r3 * 0.6, 1);
+    }
+    if (low) for (let z = Z + 0.35; z < Z + CELL; z += 0.72) for (let x = X + 0.35; x < X + CELL; x += 0.72) {      // reeds stand in shallow water and on its edge; lilies lie on the quiet parts
+      const px = x + (rnd() - 0.5) * 0.7, pz = z + (rnd() - 0.5) * 0.7, r = rnd(), r2 = rnd(), r3 = rnd(), want = land.reeds(px, pz), h = H(px, pz), deep = Math.max(...land.pools.map((o) => (Math.hypot(px - o.x, pz - o.z) < o.r + 6 ? o.y - h : -9)));
+      if (free(px, pz) < 0.6 || deep < -0.55) continue;
+      const bed = noise(px / 3.1, pz / 3.1, 63), run = land.streams.some((s) => toLine(px, pz, s.line) < s.w * 0.9);
+      if (deep < 0.42 && !run && T.pathDistance(px, pz) > 3.4 && r < want * smooth(0.36, 0.60, bed) * 1.1) plants.push(item(px, Math.max(h, -0.75) - 0.04, pz, r2 * 6.28, 0.72 + 0.50 * r3, 0.85 + r2 * 0.3, { kind: bed > 0.56 ? 'reed1' : 'reed0' }));
+      else if (deep > 0.45 && !run && noise(px / 4, pz / 4, 67) > 0.56 && r < 0.42) litter.push(item(px, land.pools[0].y + 0.004, pz, r2 * 6.283, 0.75 + r3 * 0.6, 0.9 + r2 * 0.2, { k: 2 }));
+    }
+    // flowers in drifts, nettles by walls and fences, fallen leaves under trees and twigs anywhere
+    for (let z = Z + 0.45; z < Z + CELL; z += 0.9) for (let x = X + 0.45; x < X + CELL; x += 0.9) {
+      const px = x + rnd() - 0.5, pz = z + rnd() - 0.5, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd(), r3 = rnd();
+      if (e > 9 || T.normalAt(px, pz, _n).y < 0.86) continue;
+      const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), room = free(px, pz), pave = maps.pave(px, pz), field = maps.field(px, pz), wanted = special ? land.flowers(px, pz) : 0, wet = low && !dry(px, pz);
+      if (room > 0.3 && p < 0.25 && e < 2 && !wet && pave < 0.25 && field < 0.6) {
+        const drift = noise(px / 7, pz / 7, 37);
+        if (wanted > 0 && drift + wanted * 0.4 > 0.62 && r < 0.25 + 0.6 * wanted) { tuft(px, pz, BLOOM, 0.62 + r2 * 0.4, r3 * 0.5); if (wanted > 0.6 && r2 < 0.6) tuft(px + r3 - 0.5, pz + r - 0.5, r3 < 0.8 ? BLOOM : FLOWER, 0.55 + r2 * 0.5, r * 0.5); }
+        else if (drift > (special ? 0.72 : 0.66) && r < 0.3) tuft(px, pz, special && r2 < 0.5 ? BLOOM : FLOWER, 0.62 + r2 * 0.4, 0.12 + r3 * 0.45);
+        else if (room < 1.3 && room > 0.35 && r < 0.42) tuft(px, pz, NETTLE, 0.75 + r2 * 0.6, 0.12 + r3 * 0.45);
+      }
+      if (room > 0.35 && !wet && _n.y > 0.965) { const want = 0.05 + 0.75 * l + 0.10 * noise(px / 5, pz / 5, 43); if (r2 < want * 0.75 && m < 0.4) litter.push(item(px, H(px, pz) - 0.004, pz, rnd() * 6.283, 0.65 + r3 * 0.6, 0.75 + r * 0.4, { k: rnd() < 0.72 ? 0 : 1 })); }
+    }
+    // cut hay in rows across the field, left lying; where they start nobody has mown any more
+    if (special && land.stubble(mx, mz) > 0) for (let row = Math.floor((X * 0.82 - (Z + CELL) * 0.57) / 3.1); row <= Math.ceil(((X + CELL) * 0.82 - Z * 0.57) / 3.1); row++) for (let t = Math.floor((X * 0.57 + Z * 0.82) / 1.75) - 1; t <= ((X + CELL) * 0.57 + (Z + CELL) * 0.82) / 1.75; t++) {
+      const spot = (k) => { const u = row * 3.1 + (noise(k * 0.21, row * 7.3, 65) - 0.5) * 0.9, v = k * 1.75; return [u * 0.82 + v * 0.57, v * 0.82 - u * 0.57]; }, lies = (k) => { const [a, b] = spot(k); return land.stubble(a, b) >= 0.45 && noise(k * 0.16, row * 3.1, 69) >= 0.34 && maps.path(a, b) <= 0.30; };
+      const [x, z] = spot(t);
+      if (x < X || z < Z || x >= X + CELL || z >= Z + CELL || !lies(t) || free(x, z) < 0.9) continue;
+      const end = !lies(t - 1) || !lies(t + 1);                        // where a row stops it runs out in a small heap
+      const yaw = Math.atan2(-0.82, 0.57) + (noise(t * 0.3, row, 70) - 0.5) * 0.3 + (end ? (rnd() - 0.5) * 1.6 : 0) + (rnd() < 0.5 ? Math.PI : 0);
+      swathes.push(item(x, H(x, z) - 0.01, z, yaw, (end ? 0.62 : 0.95) + rnd() * 0.2, 0.88 + rnd() * 0.24));
+    }
+    made++;
+    return { i: ci, j: cj, x: mx, z: mz, y: H(mx, mz), grass: pack(near), far: pack(far), plants, litter, swathes, used: 0 };
   }
-  // flowers in drifts, nettles by walls and fences, fallen leaves under trees and twigs anywhere
-  for (let z = 1; z < sz; z += 0.9) for (let x = 1; x < sx; x += 0.9) {
-    const px = x + rnd() - 0.5, pz = z + rnd() - 0.5, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd();
-    if (e > 9 || T.normalAt(px, pz, _n).y < 0.86) continue;
-    const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), room = clear(px, pz);
-    if (room > 0.3 && p < 0.25 && e < 2) { const drift = noise(px / 7, pz / 7, 37); if (drift > 0.66 && r < 0.3) tuft(px, pz, 5, 0.62 + r2 * 0.4); else if (room < 1.3 && room > 0.35 && r < 0.42) tuft(px, pz, 6, 0.75 + r2 * 0.6); }
-    if (room > 0.35 && _n.y > 0.965) { const want = 0.05 + 0.75 * l + 0.10 * noise(px / 5, pz / 5, 43); if (r2 < want * 0.75 && m < 0.4) litter.push(item(px, T.heightAt(px, pz) - 0.004, pz, rnd() * 6.283, 0.65 + rnd() * 0.6, 0.75 + rnd() * 0.4, { k: rnd() < 0.72 ? 0 : 1 })); }
-  }
-  return { cells: [...cells.values()], plants, litter };
+  let turn = 0, todo = null;
+  return {
+    cells,
+    get made() { return made; },
+    turn() { turn++; },
+    /** Make one cell that is not there yet, the nearest along the way first; false when all are made. */
+    ahead(z) {
+      todo ??= Array.from({ length: Math.ceil(sx / CELL) * Math.ceil(sz / CELL) }, (_, k) => [k % Math.ceil(sx / CELL), Math.floor(k / Math.ceil(sx / CELL))]);
+      let best = -1, most = 1e9;
+      for (let k = 0; k < todo.length; k++) { const d = Math.abs((todo[k][1] + 0.5) * CELL - z); if (d < most) { most = d; best = k; } }
+      while (best >= 0) { const [i, j] = todo[best]; todo[best] = todo[todo.length - 1]; todo.pop(); if (cells.has(i + j * 1000)) return true; this.at(i, j, true); return true; }
+      return false;
+    },
+    /** @param {boolean} build make it if it is not there yet; undefined = not yet made */
+    at(i, j, build) {
+      const id = i + j * 1000;
+      let c = cells.get(id);
+      if (c === undefined && build) {
+        c = make(i, j); cells.set(id, c);
+        if (cells.size > KEEP) for (const [k, o] of cells) if (o && turn - o.used > 40) { cells.delete(k); if (cells.size <= KEEP * 0.8) break; }
+      }
+      if (c) c.used = turn;
+      return c;
+    },
+  };
 }

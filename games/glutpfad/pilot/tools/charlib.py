@@ -1276,6 +1276,8 @@ def write_glb(path, rig, parts, materials, extras=None, morph_eps=2e-5):
         pbr = {'baseColorFactor': [float(x) for x in m.get('factor', [1, 1, 1, 1])], 'metallicFactor': float(m.get('metallic', 1 if 'orm' in m else 0)),
                'roughnessFactor': float(m.get('roughness', 1 if 'orm' in m else 0.8))}
         g = {'name': name, 'pbrMetallicRoughness': pbr}
+        if 'like' in m:                                                        # same pictures as an earlier material, other name and extras
+            g = {**json.loads(json.dumps(mats[mat_ix[m['like']]])), 'name': name}
         if 'color' in m:
             t, n = texture(m['color'], fmt, q)
             pbr['baseColorTexture'] = {'index': t}
@@ -2322,3 +2324,50 @@ def hair_cards(name, material, locks, rects, weights, cols=3, bow=.16, round_=.8
     q = Part(name, material, pos, np.concatenate(nrm), np.concatenate(uv), tris, np.repeat(np.asarray(weights)[:1], len(pos), 0))
     q.hair = np.concatenate(hair)
     return q
+
+
+def mouth_parts(body, rig, mouth_f, head_f, delta, teeth, tongue, scale=1.0, fine=False, material='skin', drop=0.0, forward=0.0):
+    """Two bows of teeth and a tongue behind the closed lips, moving with the jaw of the morphs. teeth, tongue: cells (x, y, w, h) of the skin atlas,
+    painted by paint_mouth(). delta = {morph: offsets of all body vertices}. Returns Parts with .zone = teethU, teethL, tongue.
+    drop, forward (metres): moves the upper row down and both rows towards the lips, where the lining of the mouth hides them."""
+    HS_, out = scale, []
+    rim = np.intersect1d(body.f[mouth_f], body.f[head_f])             # line of the lips
+    c, half = body.v[rim].mean(0), np.abs(body.v[rim][:, 0]).max()
+    low = np.unique(body.f[base().faces_of('helper-lower-teeth')])
+    jaw = {k: d[low].mean(0) for k, d in delta.items()}
+    for nm, sg_ in (('teethU', 1), ('teethL', -1)):
+        u_ = np.linspace(-1, 1, 15 if fine else 9)
+        bow = [(u * half * .92, -.017 * HS_ - .024 * HS_ * abs(u) ** 2.4 - (.002 * HS_ if sg_ < 0 else 0)) for u in u_]
+        G = np.array([[V(x_, c[1] - (drop if sg_ > 0 else 0) + sg_ * h_ * HS_ + .0012 * HS_ * sg_ * abs(u) ** 2, c[2] + forward + z_ - b_ * HS_) for u, (x_, z_) in zip(u_, bow)] for h_, b_ in ((.0105, .003), (.0055, .0002), (-.0003, .0010))])
+        vv, uu = np.meshgrid([.02, .5, .98], (u_ + 1) / 2, indexing='ij')
+        p = grid_part(nm, material, G, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu * teeth[2] + teeth[0], vv * teeth[3] + teeth[1]], -1))
+        if p.nrm[:, 2].mean() < 0:
+            p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
+        p.morphs = {k: np.tile(d * .92, (len(p.pos), 1)) for k, d in jaw.items()} if sg_ < 0 else {}
+        p.zone = nm
+        out.append(p)
+    n_ = (6, 9) if fine else (4, 6)
+    th, al = np.meshgrid(np.linspace(.06, math.pi - .06, n_[0]), np.linspace(0, 2 * math.pi, n_[1], endpoint=False), indexing='ij')
+    G = np.stack([np.sin(th) * np.cos(al) * .0155, np.sin(th) * np.sin(al) * .0050 - .0095, -.040 - .018 * np.cos(th)], -1) * HS_ + c
+    uu, vv = np.meshgrid(np.linspace(0, 1, n_[1] + 1), np.linspace(0, 1, n_[0]))
+    p = grid_part('tongue', material, G, wrap=True, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu * tongue[2] + tongue[0], vv * tongue[3] + tongue[1]], -1))
+    if np.einsum('ij,ij->', p.nrm, p.pos - p.pos.mean(0)) < 0:
+        p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
+    p.morphs = {k: np.tile(d * .75, (len(p.pos), 1)) for k, d in jaw.items()}
+    p.zone = 'tongue'
+    return out + [p]
+
+
+def paint_mouth(size, teeth, tongue, tooth=(.70, .62, .50), gum=(.42, .17, .15), flesh=(.42, .185, .165)):
+    """Colours for mouth_parts(): yields (slice of the atlas, colour). Roughness .38, occlusion .5 suit them."""
+    for cell, kind in ((teeth, 't'), (tongue, 'g')):
+        x0, y0, w, h = [int(round(q * size)) for q in cell]
+        a, b = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
+        if kind == 't':                                               # b = 0 at the gum .. 1 at the biting edge
+            gap = np.abs(np.mod(a * 14, 1) - .5) * 2
+            g = smoothstep(.52, .40, b + .10 * gap ** 3)
+            c = lerp(np.array(tooth), np.array(tooth) * .55, (gap ** 7)[..., None]) * (.72 + .35 * b[..., None])
+            c = lerp(c, np.array(gum), g[..., None]) * (1 - .55 * np.abs(a - .5)[..., None] * 2)
+        else:
+            c = np.array(flesh) * (.75 + .5 * fbm(np.stack([a * 14, b * 14, a * 0], -1).reshape(-1, 3), 3, 4).reshape(h, w))[..., None]
+        yield np.s_[y0:y0 + h, x0:x0 + w], c

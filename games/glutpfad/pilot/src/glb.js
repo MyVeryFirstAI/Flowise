@@ -5,6 +5,8 @@
 import * as THREE from '../../src/three.js';
 import { GLTFLoader, clone } from '../vendor/GLTFLoader.js';
 import { SIZES } from './sizes.js';
+import { unpack } from './unpack.js';
+import { PACK } from './pack.js';
 import { isTouchFirst } from '../../src/core/stage.js';
 
 export { clone };
@@ -33,10 +35,19 @@ export function loadedBytes() {
 export function onLoadProgress(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 const tell = () => { if (listeners.size) { const p = loadedBytes(); for (const fn of listeners) fn(p); } };
 
+/** Pictures that lie together in one file (pack.js). Tools see the single files, which are newer while somebody works on them, unless &pack=1. */
+const query = new URLSearchParams(location.search), packed = PACK && (!query.get('hooks') || query.get('pack')) && !query.get('assets') ? PACK : null;
+let bundle = null;
+async function fromBundle([from, length], get) {
+  const all = await (bundle ??= fetchBytes(packed.file, get).catch((err) => { bundle = null; throw err; }));
+  return all.slice(from, from + length);
+}
+
 /** A mobile connection drops now and then: ask up to three times before giving up. */
 async function fetchBytes(path, get = fetch) {
+  if (packed?.list[path]) return fromBundle(packed.list[path], get);
   for (let i = 1; ; i++) {
-    try { return await fetchOnce(path, get); } catch (err) {
+    try { return await unpack(await fetchOnce(path, get)); } catch (err) {
       meter.delete(path); tell();
       if (i >= 3 || /HTTP 40[34]/.test(err.message)) throw err;
       await new Promise((done) => { setTimeout(done, 500 * i); });
@@ -136,6 +147,7 @@ let fine = false;
 export async function setFineTextures(on, most = 2048) {
   fine = on;
   for (const p of pictures) {
+    if (p.asleep) continue;                                 // setAsleep() brings it in the right size
     const want = on ? Math.max(p.normal, Math.min(most, p.fine)) : p.normal;
     if (fine !== on) return;                                // changed one's mind meanwhile
     if (want === p.now || (p.full && Math.min(want, p.full) === Math.min(p.now, p.full))) { p.now = want; continue; }
@@ -148,9 +160,32 @@ export async function setFineTextures(on, most = 2048) {
   }
 }
 
+/**
+ * Somebody has left the story (or comes back): his pictures and shapes leave the graphics card, the file stays in memory (a few MB).
+ * Nobody with this body may be visible meanwhile. @returns {Promise<void>} when he can be drawn again
+ */
+export async function setAsleep(path, asleep) {
+  const mine = pictures.filter((p) => p.file === path);
+  if (asleep) {
+    for (const p of mine) { p.asleep = true; for (const t of p.textures) t.dispose(); }
+    (await cache.get(path))?.scene.traverse((o) => o.geometry?.dispose());
+    return;
+  }
+  for (const p of mine) {
+    if (!p.asleep) continue;
+    const want = fine ? Math.max(p.normal, Math.min(2048, p.fine)) : p.normal, map = await decodeImage(await p.bytes(), p.type, want);
+    if (!p.asleep) { map.close?.(); continue; }
+    p.now = want; p.asleep = false;
+    p.textures[0].source.data = map;
+    for (const t of p.textures) t.needsUpdate = true;
+    freeAfterUpload(p.textures[0]);
+  }
+}
+export const isAsleep = (path) => pictures.some((p) => p.file === path && p.asleep);
+
 /** GLTFLoader plugin: pictures of a GLB without blob: URLs. */
 const plainImages = (parser) => {
-  const seen = new Map(), size = new Map(), known = new Map(), fine2k = new Set(), hero = /(kael|milo)/.test(parser.options.path + (parser.options.pilotFile ?? ''));
+  const seen = new Map(), size = new Map(), known = new Map(), fine2k = new Set(), hero = /(kael|milo|sylwen|hilka)/.test(parser.options.path + (parser.options.pilotFile ?? ''));
   const image = (t) => (t ? parser.json.textures[t.index]?.source ?? parser.json.textures[t.index]?.extensions?.EXT_texture_webp?.source : undefined);
   for (const m of parser.json.materials ?? []) {
     const pbr = m.pbrMetallicRoughness ?? {};
@@ -167,7 +202,7 @@ const plainImages = (parser) => {
           : fetchBytes((parser.options.path ?? '') + def.uri));
       const type = def.mimeType ?? TYPES[def.uri?.split('.').pop()], normal = size.get(index) ?? limit;
       const texture = new THREE.Texture(await decodeImage(await read(), type, normal));
-      const note = { bytes: read, type, normal, fine: fine2k.has(index) ? 4096 : 1024, now: normal, full: Math.max(texture.image.width, texture.image.height) < normal ? Math.max(texture.image.width, texture.image.height) : 0, textures: [texture] };
+      const note = { file: parser.options.pilotFile, asleep: false, bytes: read, type, normal, fine: fine2k.has(index) ? 4096 : 1024, now: normal, full: Math.max(texture.image.width, texture.image.height) < normal ? Math.max(texture.image.width, texture.image.height) : 0, textures: [texture] };
       known.set(index, note); pictures.push(note);
       texture.name = def.name ?? '';
       texture.flipY = false;

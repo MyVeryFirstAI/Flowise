@@ -325,17 +325,19 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x), smooth = (a, b, x) => { cons
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 /**
  * Colour table: scene light (log2, 16 stops) → screen. A film-like curve on the brightest channel keeps the hue; strong light
- * runs towards white; shadows get a breath of blue-green, lights of amber; greens a little less loud.
+ * runs towards white; shadows get a breath of blue-green, lights of amber; greens a little less loud. Pauses after every layer.
  */
-function gradeTable(look) {
-  const N = 33, data = new Uint16Array(N * N * N * 4), half = THREE.DataUtils.toHalfFloat;
+const GRADE = 33;
+function* gradeTable(look, data) {
+  const N = GRADE, half = THREE.DataUtils.toHalfFloat;
   // tone(x) = x^a / (x^(a d) b + c): slope a in the middle, meets grey and white where asked
   const a = 1.30 * look.contrast, d = 0.955, white = 11, mi = 0.18, mo = 0.178;
   const b = (-(mi ** a) + white ** a * mo) / ((white ** (a * d) - mi ** (a * d)) * mo), c = (white ** (a * d) * mi ** a - white ** a * mi ** (a * d) * mo) / ((white ** (a * d) - mi ** (a * d)) * mo);
   const tone = (x) => (x <= 0 ? 0 : Math.min(1, x ** a / (x ** (a * d) * b + c)));
   const axis = Float64Array.from({ length: N }, (_, i) => 2 ** (i / (N - 1) * 16 - 10)), rgb = [0, 0, 0];
   const srgb = (x) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
-  for (let k = 0, n = 0; k < N; k++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++, n += 4) {
+  for (let k = 0, n = 0; k < N; k++) {
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++, n += 4) {
     let r = axis[i] * look.gain, g = axis[j] * look.gain, bl = axis[k] * look.gain;
     let l = lum(r, g, bl);
     const sat = look.saturation; r = Math.max(0, l + (r - l) * sat); g = Math.max(0, l + (g - l) * sat); bl = Math.max(0, l + (bl - l) * sat);
@@ -351,9 +353,20 @@ function gradeTable(look) {
     for (let q = 0; q < 3; q++) { const x = rgb[q] * look.tint[q]; data[n + q] = half(srgb(clamp01(x + look.lift * (1 - x)))); }
     data[n + 3] = half(1);
   }
-  const tex = new THREE.Data3DTexture(data, N, N, N);
-  tex.format = THREE.RGBAFormat; tex.type = THREE.HalfFloatType; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  yield k;
+  }
+}
+function gradeTexture() {
+  const N = GRADE, tex = new THREE.Data3DTexture(new Uint16Array(N * N * N * 4), N, N, N);
+  tex.format = THREE.RGBAFormat; tex.type = THREE.HalfFloatType; tex.minFilter = tex.magFilter = THREE.LinearFilter;
   return tex;
+}
+
+/** The old look lies in no layer that is ever drawn: its shaders need not be built. @returns {() => void} undo */
+function skipHidden(scene) {
+  const list = [];
+  scene.traverse((o) => { if (o.isMesh && (o.layers.mask === 0 || o.layers.mask >>> 0 === 0x80000000)) { o.isMesh = false; list.push(o); } });
+  return () => { for (const o of list) o.isMesh = true; };
 }
 
 /** Halton points: eight even places within a pixel. */
@@ -416,7 +429,7 @@ export function installPost(R) {
 
   const T = {};                                            // targets by name
   const want = { bloom: true, bloomDiv: 4, samples: 0, sharpen: true };
-  let active = false, mine = false, width = 2, height = 2, built = '', deep = false, frame = 0, still = 0, rush = 0, table = null, tableKey = '';
+  let active = false, mine = false, width = 2, height = 2, built = '', deep = false, frame = 0, still = 0, rush = 0, table = null, tableKey = '', tableJob = null, graded = false;
   const prevVP = m4(), nowVP = m4(), jitVP = m4(), eye = new THREE.Vector3(1e9, 0, 0), turn = new THREE.Quaternion(), black = new THREE.Color(0, 0, 0), grey = new THREE.Color(), clear = new THREE.Color(), d = new THREE.Vector3();
 
   const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false, stencilBuffer: false, ...o });
@@ -459,23 +472,35 @@ export function installPost(R) {
 
   function draw(material, to) { quad.material = material; three.setRenderTarget(to); three.render(quadScene, quadCamera); }
 
-  /** Table for the present grading of the scene; computed once (about ten milliseconds) and again only when it changes. */
+  /** Table for the present grading of the scene. About ten milliseconds of work: at once for the first picture and at a cut, else (the light fades) in small portions over eleven pictures. */
   function grade() {
     const [more, flat] = light.live ? params.dusk : [1, 1], gain = params.gain * more, contrast = look.contrast / 1.08 * params.contrast * flat;
     const key = [contrast, look.saturation, look.lift, look.tint.x, look.tint.y, look.tint.z, params.split, gain, params.saturation].map((x) => x.toFixed(3)).join();
-    if (key === tableKey) return;
-    tableKey = key; table?.dispose();
-    table = gradeTable({ contrast, saturation: look.saturation * params.saturation, lift: look.lift * 0.4, tint: [look.tint.x, look.tint.y, look.tint.z], split: params.split, gain });
-    lastU.tGrade.value = table;
+    if (!table) { table = gradeTexture(); lastU.tGrade.value = table; tableKey = ''; }
+    if (!tableJob) {
+      if (key === tableKey) return;
+      tableKey = key;
+      tableJob = gradeTable({ contrast, saturation: look.saturation * params.saturation, lift: look.lift * 0.4, tint: [look.tint.x, look.tint.y, look.tint.z], split: params.split, gain }, table.image.data);
+    }
+    const now = still === 0 || !graded;
+    if (now && key !== tableKey) { tableJob = null; grade(); return; }           // a cut in the middle of a fade: only the new values count
+    for (let i = 0; now || i < 3; i++) if (tableJob.next().done) { tableJob = null; graded = true; table.needsUpdate = true; return; }
   }
 
   /** Flames, lantern and lit windows that make the haze glow. */
-  const lampList = [];
-  function lamps(U, camera) {
+  const lampList = [], glowing = new WeakMap();                 // flame → how far it shines (one that is lit just now grows)
+  function lamps(U, camera, time) {
     lampList.length = 0;
     const add = (x, y, z, c, power, soft) => { const dist = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z); if (power > 0 && dist < 60) lampList.push({ x, y, z, c, power, soft, score: power / (4 + dist * dist * 0.05) }); };
     const flick = WORLD.uFlick.value;
-    for (const s of WORLD.uFires.value) if (s.w > 0) add(s.x, s.y + 0.25, s.z, WORLD.uWarm.value, s.w * 13 * flick, s.w > 1 ? 0.30 : 0.16);        // the fire and the lit windows
+    const many = post.flames;
+    if (many?.length) for (let i = 0; i < many.length; i++) {
+      const s = many[i];
+      if (Math.abs(s.x - camera.position.x) > 60 || Math.abs(s.z - camera.position.z) > 60) continue;
+      const lit = s.lit ? Number(s.lit()) : 1, old = glowing.get(s) ?? lit, now = still ? old + (lit - old) * 0.04 : lit;
+      glowing.set(s, now);
+      if (now > 0.01) add(s.x, s.y + 0.25, s.z, WORLD.uWarm.value, Math.min(3.2, s.strength ?? 1) * now * 13 * (0.93 + 0.07 * Math.sin(time * 9 + i * 2.4)) * flick, (s.strength ?? 1) > 1 ? 0.30 : 0.16);
+    } else for (const s of WORLD.uFires.value) if (s.w > 0) add(s.x, s.y + 0.25, s.z, WORLD.uWarm.value, s.w * 13 * flick, s.w > 1 ? 0.30 : 0.16);        // the fire and the lit windows
     const l = G.halfling?.light;
     if (l?.visible && l.intensity > 0) { d.setFromMatrixPosition(l.matrixWorld); add(d.x, d.y, d.z, l.color, l.intensity * 0.35, 0.12); }
     lampList.sort((a, b) => b.score - a.score);
@@ -497,7 +522,7 @@ export function installPost(R) {
     eye.copy(camera.position); turn.copy(camera.quaternion);
     camera.updateMatrixWorld();
     const P = camera.projectionMatrix, e8 = P.elements[8], e9 = P.elements[9];
-    const close = G.cam?.mode === 'closeup', focus = close ? post.focus : null, U = light.uniforms;
+    const close = G.cam?.mode === 'closeup', focus = close || post.focus?.free || G.cam?.mode === 'cinematic' ? post.focus : null, U = light.uniforms;
     let jx = 0, jy = 0;
     if (light.live) light.before(camera, { subject: focus?.subject, close: close && (focus?.near ?? true) });
     if (deep) {
@@ -519,11 +544,11 @@ export function installPost(R) {
     let picture = T.scene.texture;
     if (deep) {
       three.setClearColor(clear, 1);
-      picture = compose(camera, f, jx, jy, focus);
+      picture = compose(camera, f, jx, jy, focus, time);
       P.elements[8] = e8; P.elements[9] = e9;
       prevVP.copy(nowVP);
-      still++;
     }
+    still++;
     const lensOn = deep && f.dof && focus;
     if (lensOn) {
       T.lens ??= target(Math.ceil(width / 2), Math.ceil(height / 2));
@@ -539,7 +564,7 @@ export function installPost(R) {
   }
 
   /** Depth, occlusion, haze and time. @returns {THREE.Texture} the finished picture in scene light */
-  function compose(camera, f, jx, jy, focus) {
+  function compose(camera, f, jx, jy, focus, time) {
     const n = camera.near, fr = camera.far, P = camera.projectionMatrix.elements, phase = f.taa ? frame % 32 : 0, U = light.uniforms;
     const nf = [n * fr, fr, fr - n], ray = [1 / P[0], 1 / P[5], P[8] / P[0], P[9] / P[5]], depth = T.scene.depthTexture;
     far.uniforms.tDepth.value = depth; far.uniforms.uNF.value.set(...nf);
@@ -560,7 +585,7 @@ export function installPost(R) {
       u.tFar.value = away.texture; u.tSun.value = light.atlas.depthTexture; u.uShadowed.value = light.cascaded ? 1 : 0; u.uCam.value.copy(camera.matrixWorld);
       u.uSunDir.value.copy(toSun); u.uFull.value.set(width, height); u.uRay.value.set(...ray); u.uPhase.value = phase; u.uFloor.value += (y - u.uFloor.value) * (still ? 0.03 : 1);
       u.uAir.value.set(params.haze, params.ground, params.hazeFall, params.hazeSky);
-      lamps(u, camera);
+      lamps(u, camera, time);
       draw(haze, T.haze);
       hazeBlur.uniforms.tSrc.value = T.haze.texture;
       draw(hazeBlur, T.haze2);
@@ -606,7 +631,7 @@ export function installPost(R) {
         Object.assign(game, { render,
           setSize(w, h) { width = Math.max(2, Math.floor(w)); height = Math.max(2, Math.floor(h)); },
           setOptions({ bloom = want.bloom, bloomDiv = want.bloomDiv, samples = want.samples, sharpen = want.sharpen }) { Object.assign(want, { bloom, bloomDiv, samples, sharpen }); },
-          compile(scene, camera) { build(); light.prepare(); three.setRenderTarget(T.scene); const linked = three.compileAsync(scene, camera); three.setRenderTarget(null); return linked; } });
+          compile(scene, camera) { build(); light.prepare(); three.setRenderTarget(T.scene); const back = skipHidden(scene), linked = three.compileAsync(scene, camera); back(); three.setRenderTarget(null); return linked; } });
         game.setSize(three.domElement.width, three.domElement.height);
       } else { Object.assign(game, own); drop(); }
     }
@@ -619,15 +644,30 @@ export function installPost(R) {
     depth: null,
     params, light,
     get canUltra() { return canUltra; },
-    /** What a close-up looks at: {subject, dist, deep, open, near}; set by closeup.js, null otherwise. */
+    /** What the lens is set to: {subject, dist, deep, open, near}; by closeup.js in a close-up, by director.js in cutscenes and talks (`free`: also outside of them). */
     focus: null,
     get active() { return active; },
     get gpuMs() { return clock.ms; },
+    /** Every flame of the place, [{x, y, z, strength, lit()}] (world.flames); without it the four fires of the ground's shader glow. */
+    flames: null,
     /** So many pictures more until a still view is finished. */
     get settle() { return mine && feature('taa') && canUltra ? 10 : 0; },
     setActive(on) { if (on === active) return; active = on; clock.ms = 0; hand(); },
     /** After every change of tier or of the game's options. */
     tier() { clock.ms = 0; hand(); },
+    /** Somebody new will appear later: link his shaders now without holding up the picture, then hand over his pictures one per frame. */
+    async warm(object, uploaded = null) {
+      if (!active) return;
+      build(); light.prepare();
+      const before = three.getRenderTarget();
+      three.setRenderTarget(T.scene);
+      const linked = three.compileAsync(object, G.camera, G.scene);
+      three.setRenderTarget(before);
+      await linked;
+      const pictures = new Map();                            // those of one source together: uploaded(list) hears when all of them are there
+      object.traverse((o) => { for (const m of [o.material ?? []].flat()) for (const key in m) if (m[key]?.isTexture) { const t = m[key]; if (!pictures.has(t.source)) pictures.set(t.source, new Set()); pictures.get(t.source).add(t); } });
+      for (const set of pictures.values()) { if (!object.parent) return; for (const t of set) three.initTexture(t); uploaded?.([...set]); await new Promise((done) => { setTimeout(done, 40); }); }
+    },
     /** The next picture has nothing to do with the last one. */
     cut() { still = 0; light.renew(); },
     targets: T,

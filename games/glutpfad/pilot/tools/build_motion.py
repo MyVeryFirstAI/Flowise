@@ -34,7 +34,7 @@ METRE = 0.0254 / 0.45
 CLIPS = {
     # Kael
     'idle':     dict(take='77_02', a=150, b=890, kind='loop', fade=110),
-    'ready':    dict(take='140_07', a=250, b=1130, kind='loop', fade=110),
+    'ready':    dict(take='140_07', a=250, b=1130, kind='loop', fade=110, soft=9),
     'walk0':    dict(take='16_15', a=139, b=279, kind='gait', sym=0.5),
     'walk1':    dict(take='16_22', a=176, b=293, kind='gait', sym=0.5),
     'jog':      dict(take='16_36', a=89, b=182, kind='gait', sym=0.5),
@@ -46,12 +46,12 @@ CLIPS = {
     'strike2':  dict(take='02_07', kind='shot', knots=[[0, 1400], [0.22, 1432], [0.3, 1444], [0.4, 1462], [0.48, 1474], [0.62, 1492], [1, 1520]], face=0),
     'strike3':  dict(take='02_07', kind='shot', knots=[[0, 790], [0.3, 852], [0.4, 868], [0.5, 890], [0.56, 902], [0.72, 930], [1, 962]], face=0),
     'heavy':    dict(take='79_01', kind='shot', knots=[[0, 262], [0.2, 296], [0.46, 324], [0.55, 333], [0.66, 347], [0.72, 356], [0.84, 372], [1, 420]], face=0),
-    'roll':     dict(take='127_23', kind='shot', knots=[[0, 88], [0.16, 103], [0.64, 160], [1, 208]], face=180, travel=1),
+    'roll':     dict(take='127_23', kind='shot', knots=[[0, 78], [0.09, 90], [0.2, 105], [0.64, 160], [1, 208]], face=180, travel=1),
     'rollback': dict(take='127_23', kind='shot', knots=[[0, 205], [0.5, 114], [0.68, 70], [0.8, 48], [1, 28]], face=0, travel=1),
     'fall':     dict(take='90_18', kind='shot', knots=[[0, 66], [0.6, 124], [0.75, 142], [1, 200]], face=0),
     # Milo
     'wary':     dict(take='77_02', a=150, b=890, kind='loop', fade=110, mirror=True),
-    'look':     dict(take='77_05', a=70, b=505, kind='loop', fade=60, mirror=True),
+    'look':     dict(take='77_05', a=70, b=505, kind='loop', fade=60, mirror=True, soft=21),
     'step':     dict(take='77_28', a=1299, b=1445, kind='gait', sym=0.35),
     'tread':    dict(take='77_30', a=384, b=492, kind='gait', sym=0.35),
     'creep':    dict(take='77_31', a=1211, b=1349, kind='gait', sym=0.35),
@@ -64,6 +64,44 @@ CLIPS = {
     'rush':     dict(take='127_30', a=52, b=125, kind='gait', sym=0.3, find=10),
     'claw':     dict(take='02_08', kind='shot', knots=[[0, 1040], [0.24, 1096], [0.3, 1118], [0.4, 1142], [0.48, 1160], [0.62, 1178], [1, 1240]], face=0),
     'crumple':  dict(take='140_01', kind='shot', knots=[[0, 545], [0.3, 400], [0.55, 250], [0.75, 140], [1, 30]], face=0, travel=0.6),
+    # Chapter 1: Sylwen
+    'grace':    dict(take='137_23', a=2960, b=4010, kind='loop', fade=110),
+    'stroll':   dict(take='82_09', a=859, b=1025, kind='gait', sym=0.5),
+    'trip':     dict(take='91_17', a=463, b=555, kind='gait', sym=0.5),
+    'sprint':   dict(take='09_01', a=13, b=101, kind='gait', sym=0.5),
+    'nock':     dict(take='79_86', kind='shot', knots=[[0, 306], [0.35, 340], [0.8, 396], [1, 420]], ref=450, face=-90),
+    'aim':      dict(take='79_86', a=412, b=492, kind='loop', fade=30, ref=450, face=-90, soft=41),
+    'loose':    dict(take='79_86', kind='shot', knots=[[0, 494], [0.12, 512], [0.5, 536], [1, 562]], ref=450, face=-90),
+    # Hilka, and the big one
+    'stout':    dict(take='137_41', a=240, b=1250, kind='loop', fade=110),
+    'trudge':   dict(take='17_09', a=262, b=442, kind='gait', sym=0.5),
+    'stomp':    dict(take='104_29', a=109, b=211, kind='gait', sym=0.5),
+    'chop':     dict(take='80_71', kind='shot', knots=[[0, 566], [0.3, 606], [0.46, 622], [0.56, 646], [0.72, 657], [1, 669]], face=0, soft=9),
+    'roar':     dict(take='79_46', kind='shot', knots=[[0, 590], [0.3, 664], [0.36, 685], [0.72, 737], [1, 800]], face=0),
+    # the village
+    'folded':   dict(take='111_28', a=1130, b=1640, kind='loop', fade=80),
+    'ease':     dict(take='137_36', a=790, b=1190, kind='loop', fade=90, soft=21),       # arms hang, one leg at ease
+    'shift':    dict(take='137_26', a=1190, b=1570, kind='loop', fade=80, soft=21),      # one hand on the hip, one leg at ease
+    'elder':    dict(take='142_07', a=7222, b=7352, kind='gait', sym=0.35),
+    'amble':    dict(take='104_19', a=316, b=462, kind='gait', sym=0.5),
+    # speaking hands (the upper half is laid over whatever the legs do)
+    'talk1':    dict(take='19_08', a=120, b=660, kind='loop', fade=60, soft=19, fps=24),
+    'talk2':    dict(take='19_08', a=1410, b=2010, kind='loop', fade=60, soft=19, fps=24),
+    'talk3':    dict(take='80_48', a=390, b=960, kind='loop', fade=60, soft=23, fps=24),
+    'talk4':    dict(take='80_14', a=1040, b=1500, kind='loop', fade=60, soft=19, fps=24),
+    # deeds
+    'throw':    dict(take='113_24', kind='shot', knots=[[0, 742], [0.25, 794], [0.38, 838], [0.47, 862], [0.6, 880], [1, 940]], face=0, soft=7),
+    'lever':    dict(take='82_16', kind='shot', knots=[[0, 1206], [0.1, 1228], [0.42, 1264], [0.58, 1277], [1, 1300]], face=0, soft=15),
+    'haul':     dict(take='81_07', kind='shot', knots=[[0, 210], [0.25, 316], [0.55, 560], [1, 760]], face=0, travel=1, len=1.4, fps=36, soft=9),
+    'lift':     dict(take='26_11', kind='shot', knots=[[0, 170], [0.25, 262], [0.7, 406], [1, 453]], face=0, len=1.2, fps=36),
+    'raise':    dict(take='79_93', kind='shot', knots=[[0, 270], [0.75, 396], [1, 430]], face=0),
+    'hold':     dict(take='79_93', a=392, b=452, kind='loop', fade=20, soft=21),
+    'pick':     dict(take='69_74', kind='shot', knots=[[0, 262], [0.45, 355], [1, 470]], face=0, travel=1, len=1.2, fps=36),
+    'place':    dict(take='69_74', kind='shot', knots=[[0, 690], [0.5, 800], [1, 930]], face=0, travel=1, len=1.2, fps=36),
+    'hat':      dict(take='79_28', kind='shot', knots=[[0, 108], [0.3, 146], [0.7, 262], [1, 330]], face=0, mirror=True, len=1.2, fps=36),
+    'weep':     dict(take='79_72', a=250, b=620, kind='loop', fade=60),
+    'sit':      dict(take='82_05', a=1180, b=1560, kind='loop', fade=50),
+    'drink':    dict(take='79_38', kind='shot', knots=[[0, 94], [0.3, 230], [0.5, 320], [0.72, 376], [1, 480]], face=0, len=1.2, fps=36, soft=13),
 }
 
 
@@ -114,6 +152,12 @@ def smooth(v, k):
     ker = np.hanning(k + 2)[1:-1]; ker /= ker.sum()
     p = np.pad(v, [(k // 2, k - 1 - k // 2)] + [(0, 0)] * (v.ndim - 1), mode='edge')
     return np.apply_along_axis(lambda c: np.convolve(c, ker, 'valid'), 0, p)
+
+
+def soften(c, k):
+    """Rotations averaged over k recorded frames: takes flicks of the markers out of a take that should be calm."""
+    if k > 1: c.Q = smooth(continuous(c.Q).reshape(len(c.Q), -1), k).reshape(c.Q.shape); c.Q /= np.linalg.norm(c.Q, axis=-1, keepdims=True)
+    return c
 
 
 def continuous(q):
@@ -330,10 +374,10 @@ def finish(c, con, part, meta, loc, way=None, wide=None):
 
 def loop(o):
     take = Take.get(o['take']); a, b, f = o['a'], o['b'], o['fade']
-    c = take.cut(a, b)
+    c = soften(take.cut(a, b), o.get('soft', 1))
     if o.get('mirror'): c = c.mirror()
-    head = np.mean(np.unwrap(yaw_of(c.Q[:, 0])))
-    c = c.turned(-head)
+    head = np.mean(np.unwrap(yaw_of(c.Q[:, 0]))) if 'ref' not in o else float(yaw_of(take.Q[o['ref'] - 1, 0]))
+    c = c.turned(-head + np.radians(o.get('face', 0)))
     mid = np.mean(c.feet[:, :, [0, 2]], (0, 1)); c = c.moved(mid[None])
     n = b - a + 1 - f
     w = np.zeros(n); k = np.arange(f) / f; w[:f] = 1 - k * k * (3 - 2 * k)
@@ -348,7 +392,7 @@ def loop(o):
 def shot(o):
     take = Take.get(o['take']); kn = np.array(o['knots'], float)
     lo, hi = int(min(kn[:, 1])), int(max(kn[:, 1]))
-    c = take.cut(lo, hi)
+    c = soften(take.cut(lo, hi), o.get('soft', 1))
     if o.get('mirror'): c = c.mirror()
     fps = o.get('fps', 60); n = max(12, int(round(o.get('len', 0.7) * fps)))
     u = np.linspace(0, 1, n)
@@ -356,7 +400,7 @@ def shot(o):
     t = smooth(t[:, None], max(3, n // 12))[:, 0]                # … without kinks
     t[0], t[-1] = kn[0, 1] - lo, kn[-1, 1] - lo
     c = c.at(t)
-    c = c.turned(-float(yaw_of(c.Q[0, 0])) + np.radians(o['face']))
+    c = c.turned(-float(yaw_of(c.Q[0, 0] if 'ref' not in o else take.Q[o['ref'] - 1, 0])) + np.radians(o['face']))
     mid = np.mean(c.feet[0][:, [0, 2]], 0) if not o.get('hips') else c.hip[0, [0, 2]]
     c = c.moved(mid[None])
     con = contact(c.feet, c.toes, fps, 0)

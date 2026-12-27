@@ -42,25 +42,48 @@ export function serve(mounts = {}) {
   return new Promise((resolve) => server.listen(Number(process.env.PILOT_PORT ?? 0), () => resolve({ base: `http://localhost:${server.address().port}/`, asked, stop: () => server.close() })));
 }
 
-/** @param {{viewport?:object, mobile?:boolean, dpr?:number, query?:object, wait?:boolean}} o `query.assets` may be a folder on disk */
+/** Both pages. @param {{file?:string, viewport?:object, mobile?:boolean, dpr?:number, query?:object, wait?:boolean}} o `file`: pilot.html or kapitel1.html; `query.assets` may be a folder on disk */
 export async function openPilot(o = {}) {
   const query = { hooks: 1, touch: o.mobile ? 1 : 0, ...o.query }, mounts = {};
   if (query.assets && path.isAbsolute(query.assets)) { mounts.testassets = query.assets; query.assets = 'testassets'; }
   const server = await serve(mounts), browser = await chromium.launch();
   const context = await browser.newContext({ viewport: o.viewport ?? DESKTOP, deviceScaleFactor: o.dpr ?? 1, ...(o.mobile ? { hasTouch: true, isMobile: true } : {}) });
   if (o.route) await o.route(context, server);
+  if (o.storage) await context.addInitScript((kept) => { try { for (const [k, v] of Object.entries(kept)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v); } catch { /* none */ } }, o.storage);
   const page = await context.newPage(), errors = [], warnings = [];
   page.on('console', (m) => { const t = m.text(); if (NOISE.test(t)) return; if (m.type() === 'error') errors.push(t); else if (m.type() === 'warning') warnings.push(t); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ''}`));
   const close = async () => { await browser.close(); server.stop(); };
   try {
-    await page.goto(`${server.base}pilot.html?${new URLSearchParams(query)}`, { waitUntil: 'load' });
+    await page.goto(`${server.base}${o.file ?? 'pilot.html'}?${new URLSearchParams(query)}`, { waitUntil: 'load' });
     if (o.wait !== false) {
       await page.waitForFunction(() => window.__pilot?.pilot.ready || document.getElementById('boot')?.className === 'is-error', null, { timeout: o.timeout ?? 170000 });
       const failed = await page.evaluate(() => (window.__pilot?.pilot.ready ? null : document.getElementById('boot-text')?.textContent));
       if (failed) throw new Error(`page did not start: ${failed}`);
       await page.evaluate(() => { const { G } = window.__pilot; G.game.autoPause = false; G.game.manual = true; });
     }
-  } catch (err) { console.error(errors.slice(0, 4).join('\n').slice(0, 4000)); await close(); throw err; }
+  } catch (err) { console.error(`the page says: ${await page.evaluate(() => [...document.querySelectorAll('#boot-text, #boot-detail, #ui .k1-retry')].map((e) => e.textContent).join(' ')).catch(() => '?')}`, warnings.slice(0, 6).join('\n').slice(0, 1500)); console.error(errors.slice(0, 4).join('\n').slice(0, 4000)); await close(); throw err; }
   return { page, browser, context, server, errors, warnings, close };
 }
+
+/** Route for openPilot(): counts what WebGL is asked to keep, textures and render targets, in bytes (window.__gpu). */
+export const GPU_LEDGER = (context) => context.addInitScript(() => {
+  Object.defineProperty(navigator, 'deviceMemory', { value: 6 });          // a phone of the middle: only with 8 GB (or on a computer) every picture comes in full size
+  const G2 = WebGL2RenderingContext.prototype, size = { [0x8814]: 16, [0x881a]: 8, [0x8058]: 4, [0x8c43]: 4, [0x822e]: 4, [0x8229]: 1, [0x81a6]: 4, [0x81a5]: 2, [0x8cac]: 4, [0x88f0]: 4, [0x8c3a]: 4, [0x822b]: 2, [0x822d]: 2, [0x93b0]: 1, [0x93d0]: 1 };
+  const kept = new WeakMap(), M = window.__gpu = { bytes: 0, peak: 0, log: [], live: new Map() };
+  let unit = 0; const bound = new Map();
+  const wrap = (name, f) => { const old = G2[name]; G2[name] = function (...a) { const r = old.apply(this, a); try { f(this, a); } catch { /* only counting */ } return r; }; };
+  const set = (o, n, label = '') => { if (!o) return; if (n) M.live.set(o, [n, label]); else M.live.delete(o); M.bytes += n - (kept.get(o) ?? 0); if (M.bytes > M.peak) M.peak = M.bytes; M.log.push([n, kept.get(o) ?? 0]); kept.set(o, n); };
+  const at = (target) => bound.get(`${unit}:${target >= 0x8515 && target <= 0x851a ? 0x8513 : target}`);
+  wrap('activeTexture', (gl, [u]) => { unit = u; });
+  wrap('bindTexture', (gl, [t, x]) => bound.set(`${unit}:${t}`, x));
+  wrap('texStorage2D', (gl, [t, l, f, w, h]) => set(at(t), w * h * (size[f] ?? 4) * (l > 1 ? 1.333 : 1) * (t === 0x8513 ? 6 : 1), `${w}×${h} ${f.toString(16)}${l > 1 ? ' mips' : ''}`));
+  wrap('texStorage3D', (gl, [t, l, f, w, h, d]) => set(at(t), w * h * d * (size[f] ?? 4) * (l > 1 ? 1.333 : 1), `${w}×${h}×${d} ${f.toString(16)}${l > 1 ? ' mips' : ''}`));
+  wrap('texImage2D', (gl, a) => { const [t, l, f] = a; if (l || a.length < 9 || !a[3]) return; set(at(t), a[3] * a[4] * (size[f] ?? 4) * (t >= 0x8515 && t <= 0x851a ? 6 : 1), `${a[3]}×${a[4]} ${f.toString(16)} plain`); });
+  wrap('deleteTexture', (gl, [x]) => set(x, 0));
+  let rb = null;
+  wrap('bindRenderbuffer', (gl, [, x]) => { rb = x; });
+  wrap('renderbufferStorage', (gl, [, f, w, h]) => set(rb, w * h * (size[f] ?? 4), `buffer ${w}×${h} ${f.toString(16)}`));
+  wrap('renderbufferStorageMultisample', (gl, [, n, f, w, h]) => set(rb, w * h * n * (size[f] ?? 4), `buffer ${w}×${h}×${n} ${f.toString(16)}`));
+  wrap('deleteRenderbuffer', (gl, [x]) => set(x, 0));
+});

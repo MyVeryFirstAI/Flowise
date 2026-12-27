@@ -15,12 +15,24 @@ TREES = {
     'broad': dict(file=NATURE5 + 'tree_small_02/1k/tree_small_02_1k.gltf', node='', scale=2.05, r=0.40, leaf='leaves', seed=7),
     'oak': dict(file=NATURE2 + 'island_tree_02/1k/island_tree_02_1k.gltf', node='', scale=2.35, r=0.42, leaf='leaves', seed=11),
     'elder': dict(file=NATURE2 + 'island_tree_01/1k/island_tree_01_1k.gltf', node='', scale=2.55, r=0.44, leaf='leaves', seed=13),
+    # grown by world_grow.py, in game metres
+    'birch': dict(grown=1, scale=1.0, r=0.80, seed=17), 'willow': dict(grown=1, scale=1.0, r=1.0, seed=19),
+    'apple': dict(grown=1, scale=1.0, r=0.60, seed=23), 'pine': dict(grown=1, scale=1.0, r=0.72, seed=29),
 }
+ISLAND = NATURE2 + 'island_tree_02/1k/textures/island_tree_02_branches_diff_1k.jpg'
+BARKS = dict(birch='grow_bark_birch.png', willow=ISLAND, apple=ISLAND, pine='polyhaven-textures-wood-3/pine_bark/1k/pine_bark_diff_1k.jpg')
 
 
 def load(name):
     """Leaf primitive with per-component data and the list of wood primitives (cached)."""
     T = TREES[name]
+    if T.get('grown'):
+        d = np.load(WORK + f'grow_{name}.npz')
+        bark = WORK + BARKS[name] if BARKS[name].startswith('grow') else CC0 + BARKS[name]
+        leaf = dict(node=name, mat='leaves', pos=d['lpos'], nor=d['lnor'], uv=d['luv'], tri=d['ltri'], tex=dict(diff=WORK + f'grow_leaf_{name}.png'), lab=d['llab'])
+        weigh(leaf)
+        return T, leaf, [dict(node=name, mat='wood', pos=d['wpos'], nor=d['wnor'], uv=d['wuv'], tri=d['wtri'], tex=dict(diff=bark)),
+                         dict(node=name, mat='wood', pos=d['tpos'], nor=d['tnor'], uv=d['tuv'], tri=d['ttri'], tex=dict(diff=CC0 + ISLAND))]
     f = WORK + name + '_scan.npz'
     pr = [p for p in read_gltf(T['file']) if T['node'] in p['node']]
     leaf = [p for p in pr if T['leaf'] in p['mat']][0]
@@ -31,6 +43,13 @@ def load(name):
         lab = components(leaf['tri'], len(leaf['pos']))
         np.savez(f, lab=lab)
     leaf['lab'] = lab
+    weigh(leaf)
+    return T, leaf, wood
+
+
+def weigh(leaf):
+    """Area and centre of every leaf."""
+    lab = leaf['lab']
     n = lab.max() + 1
     a = leaf['pos'][leaf['tri']]
     area = np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1) / 2
@@ -39,7 +58,6 @@ def load(name):
     leaf['cw'] = w
     leaf['cc'] = np.stack([np.bincount(tl, area * a.mean(1)[:, k], n) / w for k in range(3)], 1)
     leaf['tl'] = tl
-    return T, leaf, wood
 
 
 def axis_of(wood, y):
@@ -113,7 +131,7 @@ def sprays(name, count, px=512):
         for p in wood:
             cen = p['pos'][p['tri']].mean(1) - c
             thin = (cen ** 2).sum(1) < (r * 0.95) ** 2
-            if 'branch' in p['mat'] or 'bark' in p['mat']:
+            if 'branch' in p['mat'] or 'bark' in p['mat'] or p['mat'] == 'wood':
                 if thin.any():
                     ws.append(subset(p, thin))
         prims = [dict(lp)] + ws
@@ -156,6 +174,6 @@ if __name__ == '__main__':
     os.makedirs(WORK, exist_ok=True)
     for n in names:
         if what == 'sprays':
-            sprays(n, dict(fir_a=3, fir_b=1, fir_c=0, broad=3, oak=2, elder=2)[n])
+            sprays(n, dict(fir_a=3, fir_b=1, fir_c=0, broad=3, oak=2, elder=2, birch=2, willow=0, apple=2, pine=2)[n])
         elif what == 'impostors':
-            impostors(n, *dict(fir_a=(3, 192, 512), fir_b=(3, 208, 512), fir_c=(2, 240, 512), broad=(2, 304, 512), oak=(2, 432, 512), elder=(2, 432, 512))[n])
+            impostors(n, *dict(fir_a=(3, 192, 512), fir_b=(3, 208, 512), fir_c=(2, 240, 512), broad=(2, 304, 512), oak=(2, 432, 512), elder=(2, 432, 512), birch=(3, 256, 512), willow=(2, 512, 512), apple=(2, 512, 512), pine=(3, 208, 512))[n])

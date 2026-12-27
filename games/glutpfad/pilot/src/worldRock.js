@@ -24,7 +24,7 @@ export function walkRim(level) {
   let x = sx / 2, z = sz / 2;
   while (E(x, z) < RIM && x < sx - 1) x += 0.25;
   const x0 = x, z0 = z;
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 9000; i++) {
     let [gx, gz] = grad(x, z);
     const off = (RIM - E(x, z)) * 0.6;
     x += gx * off; z += gz * off; [gx, gz] = grad(x, z);
@@ -35,12 +35,23 @@ export function walkRim(level) {
   return out;
 }
 
+/** The scans were cut off straight at both sides: bend the ends back into the hillside, so that no cut edge shows. Once per part, for every degree of detail alike. */
+export function roundEnds(parts) {
+  for (const k in parts) {
+    const o = parts[k].solid; if (!o || o.round || !(WALLS.includes(k.slice(0, -2)) || k.slice(0, -2) in FACES)) continue;
+    let w = 0; o.round = true;
+    for (let i = 0; i < o.pos.length; i += 3) w = Math.max(w, Math.abs(o.pos[i]));
+    for (let i = 0; i < o.pos.length; i += 3) { const q = Math.max(0, (Math.abs(o.pos[i]) / w - 0.52) / 0.48); o.pos[i + 2] -= 0.62 * w * q * q; }
+  }
+}
+
 /** What stands along the rim: { cliffs: [{part, item}], scree: items, ledges: places for plants }. */
-export function planRock(level, parts, clear) {
-  const rim = walkRim(level), T = level.terrain, rnd = makeRandom(404), size = {}, cliffs = [], scree = [], ledges = [], n = rim.length;
+export function planRock(level, parts, clear, { rocky = () => true, blocked = () => false, seed = 404 } = {}) {
+  const rim = walkRim(level), T = level.terrain, rnd = makeRandom(seed), size = {}, cliffs = [], scree = [], ledges = [], n = rim.length;
+  roundEnds(parts);
   for (const k of [...WALLS, ...Object.keys(FACES)]) size[k] = measure(parts[`${k}_1`].solid);
   // only long walls: a short steep bank stays earth
-  const steep = rim.map((_, i) => { let m = 99; for (let k = -5; k <= 5; k++) m = Math.min(m, rim[(i + k + n) % n].rise); return m > 4.6; });
+  const steep = rim.map((_, i) => { let m = 99; for (let k = -5; k <= 5; k++) m = Math.min(m, rim[(i + k + n) % n].rise); return m > 4.6 && rocky(rim[i].x, rim[i].z, i * STEP) && !blocked(rim[i].x + rim[i].ox * 3, rim[i].z + rim[i].oz * 3); });
   const foot = (i, half) => { let y = 1e9; for (let k = -2; k <= 2; k++) { const p = rim[(i + Math.round(half * k * 0.45) + n * 2) % n]; for (const q of [RIM - 0.4, RIM - 1.2]) y = Math.min(y, T.heightAt(p.x - p.ox * q, p.z - p.oz * q)); } return y; };
   /** How far a piece moves back from the rim: as deep as possible, but in front of the real slope, its low rocks no further than the edge of the walkable ground. */
   const settle = (name, p, y, yaw, s, start) => {
@@ -79,7 +90,7 @@ export function planRock(level, parts, clear) {
     last2 = last; last = k;
     const m = size[WALLS[k]], s = Math.min(1.75, Math.max(0.72, (p.rise + 1.2 + rnd() * 2.4) / m.h)), half = Math.round(m.w * s / STEP), at = (i + Math.round(half * 0.7)) % n, mid = rim[at];
     // the lowest rocks may reach to the edge of the walkable ground, no further
-    const y = foot(at, half) - 0.7 - rnd() * 0.5, yaw = yawOf(mid, (rnd() - 0.5) * 0.34), back = settle(WALLS[k], mid, y, yaw, s, m.front * s - (RIM - 0.55) + rnd() * 0.5);
+    const y = foot(at, half) - 0.7 - rnd() * 0.5, ends = (steep[(i + Math.round(half * 1.45)) % n] ? 0 : 0.26) - (steep[(i - 2 + n) % n] ? 0 : 0.26), yaw = yawOf(mid, (rnd() - 0.5) * 0.34 + ends), back = settle(WALLS[k], mid, y, yaw, s, m.front * s - (RIM - 0.55) + rnd() * 0.5);
     cliffs.push({ part: WALLS[k], item: item(mid.x + mid.ox * back, sunk(m, mid, back, y, yaw, s), mid.z + mid.oz * back, yaw, s, 0.86 + rnd() * 0.24, { r: m.w * s, h: m.h * s }) });
     if (!steep[(i - 2 + n) % n]) outcrop(i, 0.85 + rnd() * 0.3, rnd() * 0.8);
     const qi = (i + Math.round(half * 1.45)) % n;
@@ -88,8 +99,8 @@ export function planRock(level, parts, clear) {
   }
   for (let i = 0; i < n; i++) {
     const p = rim[i];
-    if (p.rise < 4) continue;
-    for (let q = 0; q < 2; q++) {
+    if (p.rise < 4 || blocked(p.x, p.z)) continue;
+    for (let q = 0; q < (steep[i] ? 2 : 1); q++) {
       const a = rnd(), b = rnd(), heap = noise(i / 14, 3, 8), at = -RIM + 0.45 + 2.6 * b * b, x = p.x + p.ox * at, z = p.z + p.oz * at;
       if (a > 0.10 + 0.55 * heap * heap || clear(x, z) < 0.3 || T.heightAt(x, z) - T.heightAt(p.x - p.ox * RIM, p.z - p.oz * RIM) > 1.5) continue;
       const big = rnd() ** 3, s = 0.16 + 0.75 * big + 0.3 * heap;

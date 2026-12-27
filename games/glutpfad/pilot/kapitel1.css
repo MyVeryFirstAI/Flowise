@@ -1,0 +1,52 @@
+/* What the realistic chapter adds to the game's own look (styles.css): notes, faces, title line, closing screen.
+   Everything lies in #stage, which may be turned: container units only. */
+#pilot { position: absolute; inset: 0; z-index: 20; pointer-events: none; font: 15px/1.35 var(--gp-sans); color: var(--gp-parch); -webkit-tap-highlight-color: transparent; }
+#pilot [hidden] { display: none !important; }
+#pilot button { pointer-events: auto; margin: 0; min-height: 44px; padding: 0 18px; border: 1px solid var(--gp-gold-dim); border-radius: 22px; font: inherit; color: var(--gp-parch); background: none; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
+#pilot button:focus-visible { outline: 2px solid var(--gp-gold-bright); outline-offset: 2px; }
+#pilot .k1-yes { border: 0; background: linear-gradient(180deg, #d9b469, #b58c42); color: #14100a; font-weight: 650; }
+.k1-curtain { position: absolute; inset: 0; background: #050404; opacity: 0; transition: opacity 0.22s; }
+.k1-curtain.is-on { opacity: 1; pointer-events: auto; }
+.k1-note { position: absolute; left: 50%; top: calc(var(--st) + 62px); z-index: 3; max-width: min(78cqw, 34em); padding: 11px 18px; border-radius: 10px; background: rgba(12, 10, 8, 0.93); border: 1px solid var(--gp-gold-dim);
+  opacity: 0; transform: translate(-50%, -8px); transition: opacity 0.25s, transform 0.25s; text-align: center; }
+.k1-note.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#pilot .k1-note:not(.is-on) button { pointer-events: none; }
+.k1-ask { display: flex; justify-content: center; gap: 10px; margin-top: 10px; }
+.k1-wait { position: absolute; left: 50%; bottom: calc(var(--sb) + 14px); z-index: 2; transform: translateX(-50%); white-space: nowrap; padding: 8px 16px 12px; border-radius: 8px; overflow: hidden; background: rgba(12, 10, 8, 0.9); font-size: 14px; font-variant-numeric: tabular-nums; }
+.k1-wait i { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--gp-gold); transform-origin: 0 50%; transform: scaleX(0); }
+
+/* faces */
+.k1-face { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; animation: gp-fade-in 0.25s ease both; }
+.has-face > :not(.k1-face) { display: none !important; }
+#ui .gp-dlg__portrait.has-face { width: 4.3em; height: 4.3em; overflow: hidden; border-color: var(--gp-gold); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 3px 12px rgba(0, 0, 0, 0.6); }
+#ui .gp-milo__portrait.has-face { width: 3em; height: 3em; }
+#ui .k1-select .gp-class > .gp-class__portrait:not(.is-real) { display: none; }
+#ui .gp-class > .gp-class__portrait.is-real { opacity: 1; filter: brightness(1.22) saturate(1.05); height: 79%; right: -3%; width: auto; object-fit: contain; -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 26%); mask-image: linear-gradient(90deg, transparent 0%, #000 26%); }
+
+/* title */
+.k1-lead { margin: -0.6em 0 0; font: 400 1.12em/1.3 var(--gp-serif); letter-spacing: 0.12em; color: var(--gp-parch); text-shadow: 0 1px 2px #000, 0 0 10px rgba(0, 0, 0, 0.9), 0 0 18px rgba(0, 0, 0, 0.7); }
+#ui .gp-title { background: linear-gradient(90deg, rgba(4, 3, 3, 0) 34%, rgba(4, 3, 3, 0.5) 72%, rgba(4, 3, 3, 0.62) 100%), linear-gradient(0deg, rgba(4, 3, 3, 0.55), rgba(4, 3, 3, 0) 30%); align-items: flex-end; }
+#ui .gp-title .gp-title__inner { width: min(46cqw, 26em); margin-right: 3cqw; }
+#ui .gp-title .gp-title__minor { transform: none; }
+#ui .gp-title .gp-title__menu { flex-direction: column; align-items: stretch; min-width: 15em; gap: 0.6em; }
+
+/* questions and the closing screen */
+.k1-panel { max-width: min(90cqw, 44em); text-align: center; }
+.k1-answers { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 0.8em; margin-top: 1em; }
+.k1-answers .gp-button { flex-direction: column; }
+.k1-small { display: block; margin-top: 0.15em; font: 400 12px/1.2 var(--gp-sans); letter-spacing: 0; text-transform: none; opacity: 0.8; }
+.k1-end { align-items: center; justify-content: center; text-align: center; background: radial-gradient(ellipse at 50% 46%, rgba(16, 8, 4, 0.72), rgba(5, 3, 2, 0.92) 78%); animation-duration: 1.2s; }
+.k1-end__inner { display: flex; flex-direction: column; align-items: center; gap: 0.7em; width: min(100%, 44em); }
+.k1-end__title { margin: 0; font: 500 clamp(1.7em, 6.6cqh, 2.6em)/1.1 var(--gp-serif); letter-spacing: 0.06em; color: var(--gp-gold-bright); text-shadow: 0 0 24px rgba(255, 140, 50, 0.45); }
+.k1-end__text { margin: 0; max-width: 34em; font: 400 1.1em/1.45 var(--gp-serif); color: var(--gp-parch); }
+#ui .k1-end__stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.k1-end__menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7em; }
+.k1-end__note { max-width: 40em; }
+.k1-hint { margin: -0.2em 0 0; }
+.k1-hint:empty { display: none; }
+@media (max-height: 430px) { .k1-end__inner { gap: 0.45em; font-size: 0.92em; } .k1-end__text { max-width: 42em; line-height: 1.3; } .k1-end__note { max-width: 60em; font-size: 0.86em; } }
+.k1-graphics .gp-seg { flex-wrap: nowrap; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.k1-graphics .gp-seg__opt { padding-left: 0.45em; padding-right: 0.45em; min-width: 0; letter-spacing: 0; }
+#ui .gp-title__hint { left: 50%; }
+/* when a finished journey leaves nothing to go on with, a new one is the first choice again */
+#ui .gp-title__menu > .gp-button[hidden]:first-child ~ .k1-fresh { background: linear-gradient(180deg, #8c3a18, #5a1f0c); border-color: var(--gp-gold); }

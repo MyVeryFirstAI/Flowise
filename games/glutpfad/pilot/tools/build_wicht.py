@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""The Fahlwicht for the graphics pilot -> pilot/assets/wicht.glb.      <venv>/bin/python -I -B build_wicht.py [ultra] [fast] [geo [name ...]] [out.glb]
+"""Fahlwicht and Speerwicht -> pilot/assets/wicht.glb, speerwicht.glb.      <venv>/bin/python -I -B build_wicht.py [ultra] [fast] [geo [name ...]] [out.glb]
   fast = small textures into the scratch folder, geo = clay pictures of the geometry
 
 A gaunt creature of cold ash that puts out hearths. Anatomy: MakeHuman body -> other proportions and a bent back (free-form warp along the
 bones) -> own sculpture on the subdivided mesh (ribs, collarbones, sockets, tendons), baked into normal and AO maps of the light game mesh.
 Stages: shape() -> sculpt() -> game mesh -> claws, teeth, eyes -> rags (cloth simulation) -> snuff hook, candle stubs -> textures -> GLB.
 Materials: leather_ash (body, claws, teeth; emissive = cold light in the deepest cracks; not 'skin', whose shader lets red blood light through),
-cloth_rags, metal_hook, glow_eyes."""
+cloth_rags, metal_hook, glow_eyes, metal_gear.
+
+One file, several Fahlwichte: three sets of rags (shawl; hood; bare back with a load of stolen lamps) and the crown of the Anführer lie in it as
+meshes of their own with the materials cloth_rags_a, cloth_rags_b, metal_gear_c, metal_gear_elite (extras `variant`, all but the first `hidden`);
+foes.js shows what the seed of a figure asks for. The Speerwicht is the same sculpture on other bones (warp()): longer legs, straight back, a
+lamp cage over the head, spear and a bundle of spears; his file holds geometry only and borrows the pictures of wicht.glb (extras `maps`)."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from charlib import *
+from foe_gear import Gear, lathe, paint_gear as paint_foe_gear
+import foe_gear
 
 ULTRA = 'ultra' in sys.argv                     # denser mesh and finer textures of the same figure -> pilot/assets/ultra/wicht.glb
 OUT = os.path.join(GAME, 'pilot/assets/ultra/wicht.glb' if ULTRA else 'pilot/assets/wicht.glb')
+beside = lambda path: os.path.join(os.path.dirname(path), os.path.basename(path).replace('wicht', 'speerwicht') if 'wicht' in os.path.basename(path) else 'speer_' + os.path.basename(path))
 TMP = os.path.join(SCRATCH, 'wicht') + '/'
 HEIGHT = 1.15
 FAST, GEO = 'fast' in sys.argv, 'geo' in sys.argv
@@ -922,6 +930,34 @@ for nm, s_, a_, b_, t0, t1 in (('armwrap', 'L', 'foreArm', 'hand', .30, .70), ('
                    for x in np.linspace(0, 2 * math.pi, 10, endpoint=False)] for r in range(5)])
     add(nm, 'cloth_rags', G, body_w(G.reshape(-1, 3)), wrap=True, kind='bandage')
 
+# hood: the same kind of sack, pulled over the head like a cowl (second set of rags)
+SK_HEAD = bent[bfv][M_HEAD[bfv] > .9]
+HTOP, HMID = SK_HEAD[np.argmax(SK_HEAD[:, 1])], (SK_HEAD.max(0) + SK_HEAD.min(0)) / 2 + V(0, .012, -.012)
+G = np.zeros((nr, nc, 3))
+a_h = np.radians(np.linspace(-41, -319, nc))
+for c in range(nc):
+    d = V(math.sin(a_h[c]), 0, math.cos(a_h[c]))
+    front = 1 - smoothstep(.72, 1.35, abs(((a_h[c] + 2 * math.pi) + math.pi) % (2 * math.pi) - math.pi))                 # near the opening the edge stands forward like a brow
+    for r in range(nr):
+        if r < 4:
+            el = math.radians((88.6, 52, 14, -26)[r])
+            u = d * math.cos(el) + V(0, math.sin(el), 0)
+            q = SKIN.out(HMID, u, .35)
+            G[r, c] = q + u * (.016 + .010 * (r > 0)) + V(0, .006, .034 * front * (r in (1, 2)) + .015 * front * (r == 3))
+        else:
+            t = (r - 3.4) / (nr - 1 - 3.4)
+            q = NCK + d * (np.interp(abs(a_h[c] + math.pi), [0, 1.2, 2.4], [.054, .062, .066]) + (.045 + .5 * long_[c]) * t) * V(1.18, 1, 1)
+            base_y = SKIN.bvh.ray_cast((q[0], NCK[1] + .03, q[2]), (0, -1, 0))[0]
+            G[r, c] = V(q[0], min(max(base_y[1] if base_y is not None else -9, NCK[1] - .13 * t) + .016, NCK[1] + .030), q[2])
+G = smooth_grid(G, 1, .5)
+pin_h = lambda v: 1 - smoothstep(.012, .040, nearest(v, np.concatenate([catmull(G[0], 60), catmull(G[1], 120)]))[1][:, 0])
+hd_v, hd_f, G = cloth('hood', G, False, pin_h, 'h2', frames=55, grow=.07, stiff=14, bend=.6, mass=.3, damp=7, collide_dist=.007, thickness=.004)
+w = soft(rig.transfer(G.reshape(-1, 3), mid_v, skin_f, w_mid), grid_faces(nc, nr), 6)
+p = add('hood', 'cloth_rags', G, w / w.sum(1, keepdims=True), kind='shawl')
+if np.einsum('ij,ij', p.nrm, p.pos - HMID) < 0:
+    p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
+HOOD = parts.pop('hood')                                       # wears the picture of the shawl, takes no place in the atlas
+
 # trophies: snuffed candle stubs on a string at the left hip, on the joint the game lets swing
 LP = P['lanternPivot'].copy()
 hook_at = CLOTH.out(hip_c + V(0, Y_ROPE - .004, 0), norm(V(1, 0, .55)))
@@ -939,6 +975,9 @@ if GEO and 'shape' in sys.argv:
     u_, inv_ = np.unique(hi_f, return_inverse=True)
     its = [dict(v=hi_v[u_], f=inv_.reshape(-1, 4), color=(.62, .62, .62), rough=.6)]
     KC = dict(wax=(.6, .55, .42), rope=(.42, .36, .27), loin=(.16, .14, .13), skirt=(.22, .19, .17), over=(.3, .26, .22), shawl=(.24, .21, .19), claw=(.12, .11, .11), tooth=(.4, .38, .33), eye=(.3, .6, .9), wood=(.35, .25, .17), binding=(.3, .27, .22), iron=(.3, .3, .32), cup=(.38, .36, .34))
+    if 'hood' in sys.argv:
+        parts.pop('shawl'), parts.pop('cord')
+        parts['hood'] = HOOD
     its += [dict(v=p.pos, f=p.tris, nrm=p.nrm, color=KC.get(p.kind, (.2, .17, .15)), rough=.85) for p in parts.values()] if 'bare' not in sys.argv else []
     if 'fine' in sys.argv:
         its = [i for i in its if i.get('rough') != .85] + [dict(v=v_, f=f_, color=(.24, .21, .19), rough=.9) for v_, f_ in HIGH] + [dict(v=p.pos, f=p.tris, color=KC.get(p.kind, (.2, .17, .15)), rough=.8) for p in parts.values() if p.kind not in ('skirt', 'over', 'shawl', 'loin')]
@@ -990,12 +1029,72 @@ for p in RAGS:
     p.kind = 'loin' if p.name == 'loin' else p.kind
 pack_parts(RAGS, .004, {'loin': .55, 'belt': 1.0, 'cord': .8, 'knot': .8, 'shawl': 1.15, 'legwrap': 1.0})
 pack_parts(GEAR, .005, {'cup': 1.0, 'stub0': 1.3, 'stub1': 1.3, 'stub2': 1.3, 'handle': .85})
+HOOD.uv = parts['shawl'].uv.copy()
 log('triangles', {p.name: len(p.tris) for p in skin_parts}, 'claws', sum(len(p.tris) for p in claws), 'teeth', sum(len(p.tris) for p in teeth), 'rags', {p.name: len(p.tris) for p in RAGS},
     'gear', sum(len(p.tris) for p in GEAR), 'eyes', 2 * len(parts['eyeL'].tris),
     'ALL', sum(len(p.tris) for p in skin_parts + list(parts.values())))
 
+
+
+# ==== Speerwicht: the same sculpture on other bones ===========================================================================================
+#            along the bone, across, absolute turn about X (degrees, + = forward)
+LANKY = {'hips': (1.10, .92, -2), 'spine': (1.24, .90, -7), 'chest': (1.20, .92, -17), 'neck': (1.25, .85, -20), 'head': (.90, .88, -4), 'shoulder': (1.0, .95, -15),
+         'upperArm': (1.12, .92, -9), 'foreArm': (1.12, .92, -9), 'hand': (.98, .98, -9), 'thigh': (1.40, .95, 0), 'shin': (1.42, .92, 0), 'foot': (1.0, 1.0, 0)}
+
+
+def warp():
+    """-> rig of the Speerwicht and the function that carries points, normals and morphs of the Fahlwicht over to it."""
+    import copy
+    keep, rig.body = rig.body, None
+    r2 = copy.deepcopy(rig)
+    rig.body = keep
+    r2.src = json.load(open(os.path.join(TOOLS, 'rig-wicht_speer.json')))
+    names, par = list(rig.names), rig.parent
+    child = {'hips': 'spine', 'spine': 'chest', 'chest': 'neck', 'neck': 'head', 'shoulderL': 'upperArmL', 'upperArmL': 'foreArmL', 'foreArmL': 'handL', 'thighL': 'shinL', 'shinL': 'footL',
+             'shoulderR': 'upperArmR', 'upperArmR': 'foreArmR', 'foreArmR': 'handR', 'thighR': 'shinR', 'shinR': 'footR'}
+    S, Q, N = {}, {}, {}
+    for n in names:
+        key = n[:-1] if n[-1] in 'LR' and n[:-1] in LANKY else n
+        if key in LANKY:
+            al, ac, deg = LANKY[key]
+            d = norm(rig.J[child[n]] - rig.J[n]) if n in child else V(0, 1, 0)
+            S[n], Q[n] = np.eye(3) * ac + (al - ac) * np.outer(d, d), rot_axis(V(1, 0, 0), math.radians(deg))
+        elif par[n]:
+            S[n], Q[n] = S[par[n]], Q[par[n]]
+        else:
+            S[n], Q[n] = np.eye(3), np.eye(3)
+        N[n] = rig.J[n].copy() if not par[n] else N[par[n]] + Q[par[n]] @ S[par[n]] @ (rig.J[n] - rig.J[par[n]])
+    dy = rig.J['footL'][1] - N['footL'][1]
+    for n in names:
+        if par[n]:
+            N[n] = N[n] + V(0, dy, 0)
+        r2.J[n], r2.R[n] = N[n], rig.R[n] @ Q[n].T
+    M = np.stack([Q[n] @ S[n] for n in names])
+    A0, A1 = np.stack([rig.J[n] for n in names]), np.stack([N[n] for n in names])
+    r2.drop = 0.0
+    r2._place()
+    r2.drop = r2.J['footL'][1] - r2.P['footL'][1]
+    r2._place()
+
+    def carry(p):
+        full = np.pad(p.w, ((0, 0), (0, len(names) - p.w.shape[1]))) if p.w.shape[1] < len(names) else p.w
+        W = full.astype(float)
+        W = W / W.sum(1, keepdims=True)
+        X = np.einsum('ni,ijk->njk', W, M)
+        t = W @ A1 - np.einsum('ni,ij->nj', W, np.einsum('ijk,ik->ij', M, A0))
+        q = Part(p.name, p.material, np.einsum('njk,nk->nj', X, p.pos) + t, norm(np.einsum('njk,nk->nj', np.linalg.inv(X).transpose(0, 2, 1), p.nrm)), p.uv, p.tris, full,
+                 {k: np.einsum('njk,nk->nj', X, d) for k, d in p.morphs.items()})
+        q.kind = getattr(p, 'kind', p.name)
+        return q
+    return r2, carry
+
+
+RIG2, CARRY = warp()
 if ULTRA and 'full' not in sys.argv:             # same atlas and skeleton as the basic file: only the denser body, put in its place by realMaterials.js on the top tier
-    write_glb(next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT), rig, [Part.join('m_body', 'leather_ash', skin_parts + claws + teeth)], {'leather_ash': dict(roughness=.8)})
+    out = next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT)
+    dense = Part.join('m_body', 'leather_ash', skin_parts + claws + teeth)
+    write_glb(out, rig, [dense], {'leather_ash': dict(roughness=.8)})
+    write_glb(beside(out), RIG2, [CARRY(dense)], {'leather_ash': dict(roughness=.8)})
     sys.exit()
 
 def uv_metres(p):
@@ -1021,7 +1120,9 @@ def bake_skin():
     n = bake(skin_parts[:2], (hi_v, hi_f), BS, ao=False, extrusion=.007, ray=.016)['normal']
     cl = joined([p for p in claws + teeth])
     a = bake(skin_parts, None, BS // 2, normal=False, ao_samples=48, ao_dist=.11, occluders=[(rj.pos, rj.tris), (cl.pos, cl.tris)])['ao']
-    return {'n': n, 'ao': a}
+    br_ = joined([p for p in RAGS if p.name not in ('shawl', 'cord')])                             # not every one of them wears the shawl: only a hint of its shade stays
+    b_ = bake(skin_parts, None, BS // 2, normal=False, ao_samples=48, ao_dist=.11, occluders=[(br_.pos, br_.tris), (cl.pos, cl.tris)])['ao']
+    return {'n': n, 'ao': a * .15 + b_ * .85}
 
 
 def bake_rags():
@@ -1035,7 +1136,7 @@ def bake_rags():
     return {'n': n, 'ao': a}
 
 
-bs = cached(f'wicht_bake_skin{BS}', [sj.pos, sj.uv, sj.nrm, hi_v[::97], rj.pos, 1], bake_skin)
+bs = cached(f'wicht_bake_skin{BS}', [sj.pos, sj.uv, sj.nrm, hi_v[::97], rj.pos, 2], bake_skin)
 br = cached(f'wicht_bake_rags{RS}', [rj.pos, rj.uv, rj.nrm, HIGH[1][0], HIGH[3][0], 1], bake_rags)
 bg = cached(f'wicht_bake_gear{GS}', [gj.pos, gj.uv, 1], lambda: {'ao': bake(GEAR, None, GS, normal=False, ao_samples=24, ao_dist=.06)['ao']})
 up2 = lambda a, n: np.asarray(Image.fromarray(np.clip(a, 0, 1).astype(np.float32)).resize((n, n), Image.BICUBIC))
@@ -1477,16 +1578,219 @@ rig.socket('lantern', 'lanternPivot', P['lanternPivot'] + V(0, -.10, 0))
 top_ = bent[bfv][np.argmax(bent[bfv][:, 1])]
 rig.socket('head', 'head', rig.to_rest('head', top_ + V(0, .02, 0)))
 
+# ==== load of stolen lamps, crown of the Anführer, gear of the Speerwicht: one atlas, painted by foe_gear.py ================================================
+OUT_ = Surface(sj.pos, sj.tris)
+LOAD, ELITE, SPEAR = Gear(rig), Gear(rig), Gear(RIG2)
+rg = np.random.default_rng(41)
+bw_ = lambda c: rig.transfer(np.asarray(c, float)[None], sj.pos, sj.tris, sj.w)[0]
+# --- third set: two lanterns, a sheaf of candles, ropes over the shoulders
+C0, dv = lerp(J['chest'], J['neck'], .30), norm(V(0, .35, -1))
+bk = OUT_.out(C0, dv, .4)
+LOAD.lantern('la', bk + V(.062, .100, -.030), .30, 'chest', 2, rest=False)
+LOAD.lantern('lb', bk + V(-.066, .070, -.040), .25, 'chest', 5, rest=False)
+for i in range(7):
+    c = bk + V(-.055 + .018 * i + rg.normal(0, .003), -.020 + .012 * (i % 2), -.040 - .018 * (i % 3))
+    r_, L_ = rg.uniform(.0095, .0125), rg.uniform(.13, .19)
+    t_ = norm(V(-.05 + .3 * (i - 3) * .05, 1, -.10) + rg.normal(0, .05, 3))
+    LOAD.add(f'cs{i}', lathe([(.001, -.07), (r_, -.068), (r_ * .95, L_ * .5), (r_ * 1.05, L_), (r_ * .4, L_ + .002), (.0015, L_ + .004), (.0012, L_ + .020)], 6, c, t_), 'wax', 'chest', rest=False, density=.9)
+LOAD.add('tie', tube([bk + V(math.sin(a) * .085, .015, -.045 + math.cos(a) * .050) for a in np.linspace(0, 2 * math.pi, 13)], .0060, 5, up=(0, 1, 0)), 'rope', 'chest', rest=False)
+for sx in (1, -1):
+    pt = []
+    for t in np.linspace(0, 1, 9):
+        a = math.pi * (1 - t)                                                           # from the back over the shoulder to the breast and under the arm
+        o = lerp(J['neck'], J['chest'], .25) + V(sx * lerp(.075, .082, t), -.010, 0)
+        pt.append(OUT_.out(o, norm(V(sx * .15, math.sin(a) * 1.0 + .02, -math.cos(a) * -1 if False else math.cos(a) * 1.0)), .3))
+    pt = np.array(pt)
+    pt = pt + norm(pt - J['chest']) * .006
+    G = tube(pt, .0062, 5, up=(sx, 0, 0))
+    LOAD.add(f'strap{sx}', G, 'rope', 'chest', w=np.repeat(np.array([bw_(c) for c in pt]), 5, 0), rest=False)
+# --- crown: a ring of twisted wire, ribs and long shards of lamp glass standing on it, a drop of glass on the breast
+hc = HMID + V(0, .030, -.004)
+ring = np.array([OUT_.out(hc, V(math.sin(a), .10 * math.cos(a), math.cos(a)), .3) + V(math.sin(a), 0, math.cos(a)) * .005 for a in np.linspace(0, 2 * math.pi, 17)])
+for k in (0, 1):
+    ELITE.add(f'wire{k}', tube(ring + V(0, .006 * k, 0) + .0022 * np.array([[math.sin(i * 2.4 + k * 3), math.cos(i * 2.4 + k * 3), 0] for i in range(17)]), .0052, 5, up=(0, 1, 0)), 'iron', 'head', rest=False)
+for i, a in enumerate(np.radians([0, 32, -30, 66, -64, 104, -100, 145, -142, 180])):
+    d = V(math.sin(a), 0, math.cos(a))
+    b_ = OUT_.out(hc, d, .3) + d * .004
+    L_ = (.150 if i == 0 else rg.uniform(.085, .135)) * (1 if abs(a) < 1.9 else .8)
+    if i % 2 == 0:
+        sd = np.cross(V(0, 1, 0), d)
+        ELITE.shard(f'pane{i}', b_ + sd * .019 - V(0, .012, 0), b_ - sd * .019 - V(0, .012, 0), b_ + d * .030 + sd * rg.uniform(-.01, .01) + V(0, L_, 0), .006, 'glass', 'head', rest=False)
+    else:
+        q = catmull([b_ - V(0, .015, 0), b_ + d * .020 + V(0, L_ * .4, 0), b_ + d * .030 + V(0, L_ * .8, 0), b_ + d * .010 + V(0, L_ * 1.12, 0)], 7)
+        ELITE.add(f'rib{i}', tube(q, [(.0095, .006), (.0085, .0050), (.0080, .0048), (.0075, .0045), (.0065, .0040), (.0050, .0032), (.0010, .0010)], 6, up=d), 'bone', 'head', rest=False)
+for i, (x, L_) in enumerate(((.55, .115), (.80, .135), (1.02, .105))):                                              # three ribs over the left shoulder
+    a0 = OUT_.out(J['upperArmL'], norm(V(.55, 1, -.55 + .55 * i)), .3)
+    d = norm(V(.9, .45, -.35 + .35 * i))
+    q = catmull([a0 - V(.030, .004, 0), a0 + V(.006, .012, 0), a0 + d * .055 + V(0, .012, 0), a0 + d * L_ - V(0, .022, 0)], 7)
+    ELITE.add(f'srib{i}', tube(q, [(.007, .010), (.007, .010), (.0065, .0095), (.006, .0085), (.005, .007), (.004, .005), (.001, .001)], 6, up=(0, 1, 0)), 'bone', 'upperArmL', rest=False)
+br_ = OUT_.out(lerp(J['chest'], J['neck'], .35), norm(V(0, -.15, 1)), .3) + V(0, 0, .008)
+ELITE.shard('drop', br_ + V(.020, .018, 0), br_ + V(-.020, .018, .002), br_ + V(.002, -.060, .006), .012, 'glass', 'chest', rest=False)
+nk = [OUT_.out(lerp(J['chest'], J['neck'], .72) + V(0, .01 - .03 * math.cos(a), 0), V(math.sin(a), 0, math.cos(a)), .3) + V(math.sin(a), 0, math.cos(a)) * .006 for a in np.linspace(.35, 2 * math.pi - .35, 11)]
+ELITE.chain('neck', np.array([br_ + V(.012, .022, 0)] + nk + [br_ + V(-.012, .022, 0)]), .030, .0026, 'chest', bw_, rest=False, seg=4)
+
+# --- Speerwicht
+skin2 = [CARRY(p) for p in skin_parts]
+s2 = Part.join('x', '', skin2)
+OUT2 = Surface(s2.pos, s2.tris)
+J2, P2 = RIG2.J, RIG2.P
+gp = P2['handR'] + (grip_c - P['handR'])
+i_ = RIG2.names.index('w_snuffhook')
+for d_ in (RIG2.J, RIG2.R, RIG2.P, RIG2.parent):
+    d_.pop('w_snuffhook')
+RIG2.names.pop(i_)
+drop_col = lambda p: (setattr(p, 'w', np.delete(p.w, i_, 1)), p)[1]
+RIG2.add_bone_rest('w_snuffpole', 'handR', gp)
+RIG2.R['w_snuffpole'] = RIG2.R['handR']
+RIG2.add_bone_rest('w_polepack', 'chest', RIG2.to_rest('chest', OUT2.out(lerp(J2['chest'], J2['neck'], .35), V(0, .1, -1), .4) + V(0, -.02, -.030)))
+RIG2._place()
+RP = quat_mat(RIG2.src['weapons']['snuffpole']['quat'])
+sp = lambda name, G, kind, **k: SPEAR.add(name, np.asarray(G) @ RP.T + P2['w_snuffpole'], kind, 'w_snuffpole', **k)
+ys = np.linspace(-.616, .735, 9)
+wob = np.stack([.005 * np.sin(ys * 7), ys, .006 * np.sin(ys * 5 + 1)], 1)
+sp('shaft', tube(wob, [.006, .0135, .0140, .0130, .0125, .0125, .0130, .0135, .0120], 7), 'wood')
+for i, y in enumerate((-.13, .11)):
+    sp(f'bind{i}', tube(np.array([[0, y, 0], [0, y + .006, 0], [0, y + .045, 0], [0, y + .050, 0]]) + [.0, 0, .004], [.012, .0165, .0165, .012], 8), 'binding')
+sp('foot', lathe([(.001, -.665), (.007, -.655), (.0165, -.600), (.0175, -.570), (.012, -.565)], 7), 'iron')
+sp('socket', lathe([(.012, .660), (.0190, .665), (.0195, .690), (.0165, .700), (.0160, .770), (.0205, .778), (.0205, .795), (.010, .800)], 8), 'iron')
+sp('cone', lathe([(.012, .690), (.0165, .700), (.030, .720), (.054, .755), (.057, .762), (.051, .762), (.028, .732), (.012, .725)][::1], 11, (0, .0, 0)), 'brass')
+blade = []
+for y, wx, wz in ((.785, .010, .010), (.815, .020, .008), (.850, .030, .0075), (.930, .023, .0065), (1.02, .012, .005), (1.085, .0008, .0008)):
+    blade.append([V(wx, y, 0), V(0, y, wz), V(-wx, y, 0), V(0, y, -wz)])
+sp('blade', np.array(blade), 'iron')
+sp('hook', tube(catmull([(.018, .800, 0), (.048, .800, 0), (.075, .760, 0), (.070, .715, 0), (.055, .700, 0)], 8), [.0075, .0080, .0080, .0070, .0065, .0055, .0040, .0006], 5, up=(0, 0, 1)), 'iron')
+# spare spears on the back
+PQ = quat_mat(RIG2.src['weapons']['polepack']['quat'])
+pk = lambda name, G, kind, **k: SPEAR.add(name, np.asarray(G) @ PQ.T + P2['w_polepack'], kind, 'w_polepack', **k)
+for i in range(3):
+    x, lean = (i - 1) * .034, (i - 1) * .20 + .10
+    b_, e_ = V(x - lean * .25, -.42, .030 + .016 * (i % 2)), V(x + lean * .62, .60 + .05 * (i % 2), .045)
+    pk(f'pole{i}', tube([b_, lerp(b_, e_, .01), lerp(b_, e_, .5) + V(.004, 0, .004), lerp(b_, e_, .99), e_], [.004, .0125, .0115, .0115, .004], 6), 'wood', density=.8)
+    d = norm(e_ - b_)
+    u = norm(np.cross(d, V(0, 0, 1)))
+    bl_ = []
+    for t_, wx, wz in ((-.012, .012, .010), (.020, .020, .008), (.055, .025, .007), (.150, .010, .005), (.215, .0008, .0008)):
+        q = e_ + d * t_
+        bl_.append([q + u * wx, q + V(0, 0, wz), q - u * wx, q - V(0, 0, wz)])
+    pk(f'tip{i}', np.array(bl_), 'iron')
+for i, y in enumerate((-.16, .13)):
+    pk(f'band{i}', tube([V(math.sin(a) * .070, y + .01 * math.sin(2 * a), .034 + math.cos(a) * .030) for a in np.linspace(0, 2 * math.pi, 11)], .0085, 5, up=(0, 1, 0)), 'leather')
+# strap over the right shoulder
+pt = []
+for t in np.linspace(0, 1, 11):
+    a = lerp(-.55, 2 * math.pi * .56, t)
+    o = lerp(J2['chest'], J2['neck'], .30)
+    d = norm(V(-.62 * math.cos(a) + .1, .72 * math.cos(a), math.sin(a)))
+    pt.append(OUT2.out(o, d, .4) + d * .006)
+pt = np.array(pt)
+w2 = lambda c: RIG2.transfer(np.asarray(c, float)[None], s2.pos, s2.tris, np.delete(s2.w, i_, 1))[0]
+w2_ = np.array([np.r_[w2(c), np.zeros(len(RIG2.names) - len(w2(c)))] for c in pt])
+SPEAR.add('strap', tube(pt, np.array([[.0115, .0035]] * len(pt)), 6, up=(1, 0, 0)), 'leather', 'chest', w=np.repeat(w2_, 6, 0), rest=False)
+# the lamp cage over his head
+hv2 = s2.pos[s2.w[:, rig.names.index('head')] > .9]
+hc2, hr = (hv2.max(0) + hv2.min(0)) / 2, max(np.ptp(hv2[:, 0]), np.ptp(hv2[:, 2])) / 2
+yb_, yt_, tilt = hv2[:, 1].min() + .012, hv2[:, 1].max() + .012, rot_axis(V(1, 0, 0), .05) @ rot_axis(V(0, 0, 1), -.06)
+cg = lambda G: (np.asarray(G) - hc2) @ tilt.T + hc2
+r0, r1 = hr * 1.06, hr * 1.22
+at_ = V(hc2[0], 0, hc2[2] + .004)
+SPEAR.add('cbase', cg(lathe([(r0 * .80, yb_ - .010), (r0 * 1.02, yb_ - .014), (r0 * 1.10, yb_ - .004), (r0 * 1.06, yb_ + .010), (r0 * .92, yb_ + .012), (r0 * .84, yb_ + .002)], 12, at_)), 'dark', 'head', rest=False)
+SPEAR.add('croof', cg(lathe([(r1 * .20, yt_ - .004), (r1 * 1.02, yt_ - .012), (r1 * 1.16, yt_ - .016), (r1 * 1.18, yt_ - .006), (r1 * .86, yt_ + .030), (r1 * .46, yt_ + .062), (r1 * .34, yt_ + .066), (r1 * .32, yt_ + .092), (r1 * .46, yt_ + .100), (r1 * .30, yt_ + .122), (.001, yt_ + .130)], 12, at_)), 'brass', 'head', rest=False)
+SPEAR.add('cring', cg(tube([V(0, yt_ + .150 + .024 * math.sin(a), .024 * math.cos(a)) + at_ for a in np.linspace(0, 2 * math.pi, 9)], .0045, 5, up=(1, 0, 0))), 'iron', 'head', rest=False, density=.7)
+for i in range(7):
+    a = (i + .5) / 7 * 2 * math.pi                                                       # no rod in front of the face
+    d = V(math.sin(a), 0, math.cos(a))
+    if i in (0, 6) and False:
+        continue
+    bow = {2: 1.16, 5: .97}.get(i, 1.06)
+    SPEAR.add(f'crod{i}', cg(tube([at_ + d * r0 * 1.0 + V(0, yb_, 0), at_ + d * (r0 + r1) / 2 * bow + V(0, (yb_ + yt_) / 2, 0), at_ + d * r1 * 1.0 + V(0, yt_ - .008, 0)], .0058, 5)), 'iron', 'head', rest=False, density=.7)
+    a2 = a + 2 * math.pi / 7
+    e = V(math.sin(a2), 0, math.cos(a2))
+    if i in (1, 2, 4, 5):
+        lo_side = i % 2 == 1
+        y0, y1 = (yb_ + .008, lerp(yb_, yt_, rg.uniform(.45, .75))) if lo_side else (yt_ - .012, lerp(yt_, yb_, rg.uniform(.4, .7)))
+        k0 = (r0 if lo_side else r1) * .98
+        SPEAR.shard(f'cpane{i}', cg(at_ + d * k0 + V(0, y0, 0)), cg(at_ + e * k0 + V(0, y0, 0)), cg(at_ + lerp(d, e, rg.uniform(.3, .7)) * (r0 + r1) / 2 + V(0, y1, 0)), .005, 'glass', 'head', rest=False)
+ALLG = Gear(rig)
+ALLG.parts = LOAD.parts + ELITE.parts + SPEAR.parts
+ALLG.pack(.0035)
+log('gear triangles', {n: sum(len(p.tris) for p in g.parts) for n, g in (('load', LOAD), ('elite', ELITE), ('spear', SPEAR))})
+agj = [joined(g.parts) for g in (LOAD, ELITE, SPEAR)]
+if GEO and 'foes' in sys.argv:                                  # clay picture of all the kinds side by side
+    KG = {'glass': (.4, .7, .75), 'wax': (.7, .65, .5), 'brass': (.6, .45, .2), 'bone': (.7, .66, .55), 'wood': (.35, .25, .17), 'rope': (.42, .36, .27), 'leather': (.2, .14, .1)}
+    sh = lambda ps, dx, c=None: [dict(v=q.pos + V(dx, 0, 0), f=q.tris, nrm=q.nrm, color=c or KG.get(q.kind, (.24, .24, .26)), rough=.85) for q in ps]
+    eyes_ = [parts['eyeL'], parts['eyeR']]
+    com = [q for q in RAGS if q.name not in ('shawl', 'cord')]
+    its = []
+    for k, ex in enumerate(([(parts['shawl'], (.24, .21, .19)), (parts['cord'], (.4, .35, .28))], [(HOOD, (.26, .22, .19))], [(q, None) for q in LOAD.parts], [(parts['shawl'], (.24, .21, .19))] + [(q, None) for q in ELITE.parts])):
+        x = (k - 2) * .72
+        its += sh(skin_parts + claws + teeth, x, (.55, .54, .53)) + sh(com, x, (.22, .19, .17)) + sh(GEAR, x) + sh(eyes_, x, (.3, .7, 1))
+        for q, c in ex:
+            its += sh([q], x, c)
+    its += sh([CARRY(q) for q in skin_parts + claws + teeth], 1.55, (.55, .54, .53)) + sh([CARRY(q) for q in com if q.name != 'armwrap'], 1.55, (.22, .19, .17)) + sh(SPEAR.parts, 1.55) + sh([CARRY(q) for q in eyes_], 1.55, (.3, .7, 1))
+    for n, v in {'front': ([0, .8, 6.5], [0, .72, 0], 30), 'back': ([1.2, 1.1, -6.3], [0, .72, 0], 30), 'near': ([1.55, 1.25, 1.75], [1.52, 1.12, 0], 28), 'nearb': ([-1.0, 1.05, 2.1], [-.75, .85, 0], 28), 'nearc': ([.1, .95, 2.0], [.3, .92, 0], 24), 'nearld': ([-.1, 1.2, -1.9], [.05, .85, 0], 28)}.items():
+        render(its, TMP + f'foes_{n}.png', v, (1500, 560) if n in ('front', 'back') else (700, 560), 8)
+    sys.exit()
+
+
+def bake_foe():
+    a_ = np.ones((GS, GS), np.float32)
+    for g_, q, oc in ((LOAD, agj[0], sj), (ELITE, agj[1], sj), (SPEAR, agj[2], s2)):
+        b_ = bake(g_.parts, None, GS, normal=False, ao_samples=24, ao_dist=.06, occluders=[(oc.pos, oc.tris)])['ao']
+        m = mask_of(g_.parts, GS, 1.0)
+        a_[m] = b_[m]
+    return {'ao': a_}
+
+
+bf2 = cached(f'wicht_bake_foe{GS}', [np.concatenate([q.pos for q in agj]), np.concatenate([q.uv for q in agj])], bake_foe)
+fc_, fn_, fo_, fe_ = paint_foe_gear(ALLG.parts, GS, fill_ao(bf2['ao'], mask_of(ALLG.parts, GS, .3), .15, .95))
+
 half = lambda a_, s_: np.asarray(to_img(a_).resize((s_, s_), Image.LANCZOS), np.float32) / 255
-mesh = [Part.join('m_body', 'leather_ash', skin_parts + claws + teeth), Part.join('m_rags', 'cloth_rags', RAGS), Part.join('m_gear', 'metal_hook', GEAR), Part.join('m_eyes', 'glow_eyes', [parts['eyeL'], parts['eyeR']])]
+SHAWL = ('shawl', 'cord')
+RAG_A, RAG_0 = [p for p in RAGS if p.name in SHAWL], [p for p in RAGS if p.name not in SHAWL]
+eyes_ = [parts['eyeL'], parts['eyeR']]
+mesh = [Part.join('m_body', 'leather_ash', skin_parts + claws + teeth), Part.join('m_rags', 'cloth_rags', RAG_0), Part.join('m_rags_a', 'cloth_rags_a', RAG_A), Part.join('m_rags_b', 'cloth_rags_b', [HOOD]),
+        Part.join('m_gear', 'metal_hook', GEAR), Part.join('m_load', 'metal_gear_c', LOAD.parts), Part.join('m_elite', 'metal_gear_elite', ELITE.parts), Part.join('m_eyes', 'glow_eyes', eyes_)]
+mr_ = uv_metres(next(p for p in RAGS if p.name == 'shawl'))
 MATS = {
-    'leather_ash': dict(color=tex_s['c'], normal=tex_s['n'], orm=half(tex_s['o'], BS // 2), emissive=half(tex_s['e'], BS // 2), emissiveFactor=[1, 1, 1], emissiveStrength=2.1, metallic=0, extras={'metres': uv_metres(skin_parts[0]), 'ultra': 'pilot/assets/ultra/wicht.glb'}, quality=89, normalQuality=84, ormQuality=80),
-    'cloth_rags': dict(extras={'metres': uv_metres(next(p for p in RAGS if p.name == 'shawl'))}, color=np.concatenate([rc_, ra_[..., None]], -1), normal=rn_, orm=half(ro_, RS // 2), metallic=0, alphaMode='MASK', alphaCutoff=.5, doubleSided=True, quality=88, normalQuality=80, ormQuality=78),
+    'leather_ash': dict(color=tex_s['c'], normal=tex_s['n'], orm=half(tex_s['o'], BS // 2), emissive=half(tex_s['e'], BS // 2), emissiveFactor=[1, 1, 1], emissiveStrength=2.1, metallic=0, extras={'metres': uv_metres(skin_parts[0]), 'ultra': 'pilot/assets/ultra/wicht.glb', 'varied': True}, quality=89, normalQuality=84, ormQuality=80),
+    'cloth_rags': dict(extras={'metres': mr_}, color=np.concatenate([rc_, ra_[..., None]], -1), normal=rn_, orm=half(ro_, RS // 2), metallic=0, alphaMode='MASK', alphaCutoff=.5, doubleSided=True, quality=88, normalQuality=80, ormQuality=78),
+    'cloth_rags_a': dict(like='cloth_rags', extras={'metres': mr_, 'variant': 'a'}),
+    'cloth_rags_b': dict(like='cloth_rags', extras={'metres': mr_, 'variant': 'b', 'hidden': True}),
     'metal_hook': dict(extras={'metres': uv_metres(joined(GEAR))}, color=gc_, normal=gn_, orm=half(go_, GS // 2), quality=90, normalQuality=88),
+    'metal_gear_c': dict(extras={'metres': uv_metres(agj[0]), 'variant': 'c', 'hidden': True}, color=fc_, normal=fn_, orm=half(fo_, GS // 2), emissive=half(fe_, GS // 4), emissiveFactor=[1, 1, 1], emissiveStrength=1.3, quality=87, normalQuality=84),
+    'metal_gear_elite': dict(like='metal_gear_c', extras={'metres': uv_metres(agj[1]), 'variant': 'elite', 'hidden': True}, emissiveStrength=1.3),
     'glow_eyes': dict(color=ec_, emissive=ee_, emissiveFactor=[1, 1, 1], emissiveStrength=2.2, roughness=.12, metallic=0, quality=88)}
 out = next((x for x in sys.argv[1:] if x.endswith('.glb')), TMP + 'fast.glb' if FAST else OUT)
 dims = {'height': HEIGHT, 'hipsY': float(P['hips'][1]), 'thighY': float(P['thighL'][1]), 'shinY': float(P['shinL'][1]), 'ankleY': float(P['footL'][1]), 'shoulderY': float(P['upperArmL'][1])}
 info = write_glb(out, rig, mesh, MATS, extras={'dims': dims})
+
+# ---- Speerwicht
+from_ = {'maps': 'pilot/assets/wicht.glb'}
+RIG2.sockets = []
+sk2 = lambda n, bone, pos: RIG2.socket(n, bone, pos, RIG2.rig_socket_rot(n))
+RIG2.socket('weaponTip', 'w_snuffpole', P2['w_snuffpole'] + RP @ V(0, 1.06, 0))
+sk2('handR', 'handR', P2['w_snuffpole'])
+sk2('handL', 'handL', P2['handL'] + (P2['w_snuffpole'] - P2['handR']) * [-1, 1, 1])
+rc2 = lambda q: RIG2.to_rest('chest', q)
+sk2('chest', 'chest', rc2(OUT2.out(J2['chest'] + V(0, .02, 0), V(0, 0, 1)) + V(0, 0, .01)))
+sk2('back', 'chest', P2['w_polepack'])
+RIG2.socket('head', 'head', RIG2.to_rest('head', hc2 * [1, 0, 1] + V(0, yt_ + .15, 0)))
+for s, x in (('L', 1), ('R', -1)):
+    sk2('arm' + s, 'foreArm' + s, P2['foreArm' + s] + V(x * .03, -.08, 0))
+    sk2('hip' + s, 'hips', P2['hips'] + V(x * .08, 0, 0))
+RIG2.socket('lantern', 'lanternPivot', P2['lanternPivot'] + V(0, -.05, 0))
+grow_w = lambda p: (setattr(p, 'w', np.pad(p.w, ((0, 0), (0, len(RIG2.names) - p.w.shape[1])))), p)[1]
+mv2 = lambda ps: [grow_w(drop_col(CARRY(p))) for p in ps]
+cage_rag = [p for p in RAG_0 if p.name != 'armwrap']
+mesh2 = [Part.join('m_body', 'leather_ash', mv2(skin_parts + claws + teeth)), Part.join('m_rags', 'cloth_rags', mv2(cage_rag)), Part.join('m_gear', 'metal_gear_c', SPEAR.parts), Part.join('m_eyes', 'glow_eyes', mv2(eyes_))]
+full_ = dict(metallic=1, roughness=1)
+MAT2 = {'leather_ash': dict(metallic=0, roughness=1, emissiveFactor=[1, 1, 1], emissiveStrength=2.1, extras={**from_, 'metres': uv_metres(skin_parts[0]), 'ultra': 'pilot/assets/ultra/speerwicht.glb', 'varied': True}),
+        'cloth_rags': dict(metallic=0, roughness=1, alphaMode='MASK', alphaCutoff=.5, doubleSided=True, extras={**from_, 'metres': mr_}),
+        'metal_gear_c': dict(**full_, emissiveFactor=[1, 1, 1], emissiveStrength=1.3, extras={**from_, 'metres': uv_metres(agj[2])}),
+        'glow_eyes': dict(emissiveFactor=[1, 1, 1], emissiveStrength=2.2, roughness=.12, metallic=0, extras=from_)}
+hgt = float(yt_ + .13)
+write_glb(beside(out), RIG2, mesh2, MAT2, extras={'dims': {'height': hgt, 'hipsY': float(P2['hips'][1]), 'thighY': float(P2['thighL'][1]), 'shinY': float(P2['shinL'][1]), 'ankleY': float(P2['footL'][1]), 'shoulderY': float(P2['upperArmL'][1])}})
+save_img(np.concatenate([fc_, fn_], 1), TMP + 'tex_foe.jpg')
 save_img(tex_s['c'], TMP + 'tex_skin.jpg')
 save_img(tex_s['e'], TMP + 'tex_glow.jpg')
 save_img(np.concatenate([rc_ * ra_[..., None], rn_], 1), TMP + 'tex_rags.jpg')

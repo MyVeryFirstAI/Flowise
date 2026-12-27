@@ -563,8 +563,8 @@ parts, NB = {}, len(rig.names)
 
 
 # ultra: extra points (rows, columns) for everything round and soft
-DENSE = dict(scarf=(2, 1), scarf_end=(2, 2), roll=(1, 2), band=(1, 2), puttee=(1, 2), belt=(1, 2), strap=(1, 2), pouch=(1, 2), flap=(2, 2), brass=(1, 2), lcap=(1, 2), lfoot=(1, 2), sepal=(2, 1), vial=(1, 2), loop=(1, 1),
-             button=(1, 1), clasp=(1, 2), grip=(1, 2), calyx=(1, 2), floret=(1, 2), leaf=(2, 2), binding=(2, 1), wick=(1, 2))
+DENSE = dict(scarf=(2, 1), scarf_end=(2, 1), roll=(1, 2), band=(1, 2), puttee=(1, 1), belt=(1, 2), strap=(1, 2), pouch=(1, 2), flap=(2, 2), brass=(1, 2), lcap=(1, 2), lfoot=(1, 2), sepal=(1, 1), vial=(1, 1), loop=(1, 1),
+             button=(1, 1), clasp=(1, 2), grip=(1, 2), calyx=(1, 1), floret=(1, 1), leaf=(1, 2), binding=(2, 1), wick=(1, 1))
 
 
 def denser(grid, w, kind, wrap):
@@ -1108,7 +1108,8 @@ hv_all = vertex_normals(body.v, body.f[bf])
 EX = EXU
 MORPH = {'blink': {EX + 'eye-left-closure': 1, EX + 'eye-right-closure': 1}, 'browUp': {EX + 'eyebrows-left-up': .9, EX + 'eyebrows-right-up': 1},
          'browDown': {EX + 'eyebrows-left-down': 1, EX + 'eyebrows-right-down': .9}, 'smile': {EX + 'mouth-corner-puller': .9, EX + 'mouth-elevation': .25},
-         'mouthOpen': {EX + 'mouth-open': .62, EX + 'mouth-part-later': .15},
+         'mouthOpen': {EX + 'mouth-open': .62, EX + 'mouth-part-later': .15}, 'mouthWide': {EX + 'mouth-retraction': .75, EX + 'mouth-part-later': .55, EX + 'mouth-open': .10},
+         'mouthRound': {EX + 'mouth-pursing': .75, EX + 'mouth-protusion': .45, EX + 'mouth-open': .34},
          'fear': {EX + 'eyebrows-left-inner-up': 1.0, EX + 'eyebrows-right-inner-up': 1.1, EX + 'eye-left-opened-up': .75, EX + 'eye-right-opened-up': .8, EX + 'mouth-depression-retraction': .55, EX + 'mouth-open': .14, EX + 'neck-platysma': .5}}
 DELTA = {k: body.morph_delta(t) for k, t in MORPH.items()}
 DELTA['blink'] = DELTA['blink'] * .86                # the lids already hang a little
@@ -1169,10 +1170,22 @@ def hair_height(p):
     return (p[..., 1] - EY) / HS - np.interp(az, *HAIRLINE)
 
 
+def decimate_open(p, ratio, protect=None, keep=1.0):
+    """decimate_part with the mouth held open: closed lips touch, and a point of the lower lip would take over the morphs of the upper one."""
+    if 'mouthOpen' not in (p.morphs or {}):
+        return decimate_part(p, ratio, protect, keep)
+    rest = p.pos.copy()
+    p.pos = rest + p.morphs['mouthOpen']
+    p.morphs = {**p.morphs, '_rest': rest - p.pos}
+    q = decimate_part(p, ratio, protect, keep)
+    q.pos = q.pos + q.morphs.pop('_rest')
+    return q
+
+
 skin_parts, skin_src = [], []
 ZONES = [('head', head_f, 'head', False), ('mouth', mouth_f, 'mouth', False), ('neck', NECK_F, 'neck', False)] + [(k, f, k[:-1], k[-1] == 'R') for k, f in LIMB.items()]
-RATIO = {'hand': .42, 'fore': 1.0, 'foot': .52, 'shin': .6, 'mouth': .5, 'neck': .9} if ULTRA else {'hand': .195, 'fore': .40, 'foot': .28, 'shin': .30, 'mouth': .24, 'neck': .4}
-HEAD_TRIS = 3800 if ULTRA else 2870
+RATIO = {'hand': .32, 'fore': .8, 'foot': .43, 'shin': .6, 'mouth': .5, 'neck': .9} if ULTRA else {'hand': .195, 'fore': .40, 'foot': .26, 'shin': .30, 'mouth': .24, 'neck': .4}
+HEAD_TRIS = 3600 if ULTRA else 2870
 for name, fs, zone, right in ZONES:
     rim_ = boundary(body.f[fs], len(body.v))
     p = Part.from_faces(name, 'skin', body.v, body.f[fs], B.fuv[fs], B.uv, w_body, normals=hv_all, morphs=DELTA if zone in ('head', 'mouth') else None)
@@ -1187,18 +1200,18 @@ for name, fs, zone, right in ZONES:
         front = np.maximum(front, .7 * (np.abs(fx) > .070) * (np.abs(fy) < .06))
         front = np.maximum(front, np.clip(1 - smoothstep(-.105, -.09, fy), 0, 1) * (fz > 0) * .6)
         front = np.maximum(front, rim_[p.src])
-        p = decimate_part(p, 1 - (.62 if ULTRA else .90) * (1 - front[p.tris].mean()), front, 1.0)
+        p = decimate_open(p, 1 - (.62 if ULTRA else .90) * (1 - front[p.tris].mean()), front, 1.0)
         if len(p.tris) > HEAD_TRIS:
-            p = decimate_part(p, HEAD_TRIS / len(p.tris), rim_[p.src].astype(float))
+            p = decimate_open(p, HEAD_TRIS / len(p.tris), rim_[p.src].astype(float))
     elif zone == 'foot':                         # toes and the inner edge stay dense, the sole does not
         k = np.maximum(smoothstep(.10, .16, p.pos[:, 2]) * (p.pos[:, 1] > .012) * .7, .55 * (1 - smoothstep(-.005, .03, p.pos[:, 2])) * (p.pos[:, 1] > .008))
-        p = decimate_part(p, RATIO[zone], np.maximum(k, rim_[p.src]))
+        p = decimate_open(p, RATIO[zone], np.maximum(k, rim_[p.src]))
     elif RATIO[zone] < 1:
         tips_ = rim_[p.src].astype(float)
         if zone == 'hand':                       # finger tips and knuckles
             tips_ = np.maximum(tips_, .55 * smoothstep(2.35, 2.75, arm_param(p.pos, name[-1])[0]))
         lips_ = np.maximum(smoothstep(-.022 * HS, -.012 * HS, p.pos[:, 2] - p.pos[:, 2].max()), rim_[p.src]) if name == 'mouth' else tips_
-        p = decimate_part(p, RATIO[zone], lips_)
+        p = decimate_open(p, RATIO[zone], lips_)
     p.zone = name
     skin_parts.append(p)
 TCELL, GCELL = (.806, .952, .090, .044), (.902, .952, .090, .044)
@@ -1209,7 +1222,7 @@ JAWD = {k: d[np.unique(body.f[B.faces_of('helper-lower-teeth')])].mean(0) for k,
 for nm, sg_ in (('teethU', 1), ('teethL', -1)):  # two bows of teeth, well behind the closed lips
     u_ = np.linspace(-1, 1, 15 if ULTRA else 9)
     bow = [(u * mw_ * .92, -.017 * HS - .024 * HS * abs(u) ** 2.4 - (.002 * HS if sg_ < 0 else 0)) for u in u_]
-    G = np.array([[V(x_, MC[1] + sg_ * h_ * HS + .0012 * HS * sg_ * abs(u) ** 2, MC[2] + z_ - b_ * HS) for u, (x_, z_) in zip(u_, bow)] for h_, b_ in ((.0105, .003), (.0055, .0002), (-.0003, .0010))])
+    G = np.array([[V(x_, MC[1] - (.0025 * HS if sg_ > 0 else 0) + sg_ * h_ * HS + .0012 * HS * sg_ * abs(u) ** 2, MC[2] + .005 * HS + z_ - b_ * HS) for u, (x_, z_) in zip(u_, bow)] for h_, b_ in ((.0105, .003), (.0055, .0002), (-.0003, .0010))])
     vv_, uu_ = np.meshgrid([.02, .5, .98], (u_ + 1) / 2, indexing='ij')
     p = grid_part(nm, 'skin', G, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu_ * TCELL[2] + TCELL[0], vv_ * TCELL[3] + TCELL[1]], -1))
     if p.nrm[:, 2].mean() < 0:
@@ -1294,44 +1307,90 @@ def thin(q):
     return f
 
 
-# Cropped hair as overlapping layers of strand cards. Every card shows some thirty fine tapering strands; the skin below is painted in the same colour, so that a gap reads as depth.
-DN = 1.0 if ULTRA else .70                       # share of the cards
+# Loose curls as overlapping layers of strand cards, inside first. Every card shows some two hundred fine hairs in curling strands (charlib.hair_strands);
+# the skin below is painted in the same colour, so that a gap reads as depth.
 SG = 1 if ULTRA else 0                           # one more bend per card
-cards, kinds, depth = [], [], []
+few = lambda a_, b_: a_ if ULTRA else b_         # value of the rich figure, value of the basic one
+LH, LB = .335, .215                              # length of the lanes of the hair and of the beard in the atlas
+LASH, BROW = (.0, .70, .30, .30), (.32, .72, .14, .15)
+_h = lambda i, **k: dict(dict(cell=(.125 * i, 0, .125, LH), width=(.45, .75), length=(.62, 1.0), root=.10, frizz=.022, depth=.32), **k)
+_b = lambda i, **k: dict(dict(cell=(.125 * i, LH + .005, .125, LB), width=(.60, 1.0), length=(.50, 1.0), root=.12, frizz=.035, depth=.32), **k)
+LANES = {'dense0': _h(0, clumps=6, hairs=44, stray=22, tight=.35, spread=1.0, wave=.05, drift=.5), 'dense1': _h(1, clumps=5, hairs=50, stray=22, tight=.42, spread=1.0, wave=.07, drift=.6, curl=.010),
+         'lock0': _h(2, clumps=4, hairs=50, stray=16, tight=.56, spread=.86, curl=.026, turns=1.1, wave=.06, drift=.6), 'lock1': _h(3, clumps=3, hairs=56, stray=16, tight=.60, spread=.80, curl=.036, turns=1.3, wave=.07, drift=.6),
+         'lock2': _h(4, clumps=4, hairs=46, stray=18, tight=.52, spread=.86, curl=.030, turns=1.6, wave=.08, drift=.7), 'lock3': _h(5, clumps=2, hairs=64, stray=14, tight=.62, spread=.70, curl=.050, turns=1.4, wave=.06, drift=.5),
+         'thin0': _h(6, clumps=3, hairs=9, stray=14, tight=.4, spread=1.0, curl=.04, turns=1.5, wave=.12, drift=.9, frizz=.05), 'thin1': _h(7, clumps=1, hairs=6, stray=13, tight=.3, spread=1.0, curl=.05, turns=1.4, wave=.16, drift=1.0, frizz=.06),
+         'bd0': _b(0, clumps=7, hairs=26, stray=22, tight=.35, spread=1.1, curl=.012, wave=.06, drift=.5), 'bd1': _b(1, clumps=6, hairs=30, stray=22, tight=.42, spread=1.1, curl=.018, turns=1.0, wave=.07, drift=.6),
+         'bk0': _b(2, clumps=4, hairs=32, stray=16, tight=.58, spread=.95, curl=.034, turns=1.2, wave=.07, drift=.6), 'bk1': _b(3, clumps=3, hairs=38, stray=16, tight=.60, spread=.85, curl=.045, turns=1.4, wave=.08, drift=.6),
+         'bk2': _b(4, clumps=5, hairs=26, stray=18, tight=.50, spread=1.0, curl=.028, turns=1.5, wave=.09, drift=.8), 'bthin': _b(5, clumps=2, hairs=6, stray=13, tight=.4, spread=1.0, curl=.05, turns=1.3, wave=.12, drift=1.0),
+         'baby0': _b(6, clumps=0, hairs=0, stray=30, length=(.35, 1.0), wave=.10, drift=.5, root=.30), 'baby1': _b(7, clumps=0, hairs=0, stray=17, length=(.35, 1.0), wave=.16, drift=.8, root=.35),
+         'brow': dict(cell=BROW, clumps=4, hairs=5, stray=9, length=(.6, 1.0), tight=.3, spread=.9, wave=.08, drift=.5, width=(.6, 1.0), frizz=.015, root=.3, depth=.2)}
 ear_zone = lambda P_, ry, rz: (np.abs(P_[..., 0]) > .055 * HS) & ((((P_[..., 1] - EAR[1] + .004) / ry) ** 2 + ((P_[..., 2] - EAR[2]) / rz) ** 2) < HS * HS)
 old_at = lambda q: smoothstep(.045, .062, np.abs(q[..., 0]) / HS) * (1 - smoothstep(.030, .060, (q[..., 1] - EY) / HS)) * smoothstep(-.06, .0, (q[..., 2] - HC[2]) / HS)      # grey at the temples
-side_ = lambda q: np.maximum(smoothstep(.060, .015, (q[..., 1] - EY) / HS), .8 * smoothstep(.030, .058, (q[..., 2] - HC[2]) / HS))                      # clipped short at the sides and the nape
+side_ = lambda q: np.maximum(smoothstep(.060, .015, (q[..., 1] - EY) / HS), .55 * smoothstep(.030, .058, (q[..., 2] - HC[2]) / HS))                      # clipped short at the sides and the nape
 some = lambda q, k: q[r_.random(len(q)) < k(q)]
+in_face = lambda P_: ((np.abs(P_[..., 0]) < .062 * HS) & (P_[..., 1] < EY + .044 * HS) & (P_[..., 2] > HC[2] + .03 * HS)).any()
+on_brow = lambda P_: ((np.abs(P_[..., 0]) < .066 * HS) & (P_[..., 1] < EY + .052 * HS) & (P_[..., 2] > HC[2] + .036 * HS)).any()      # no broad sheet lies over the edge of the forehead
 
 
-def layer(roots, length, lift, width, segs, twist, gap, pick, flow=comb, wild=.0):
-    f = flow if not wild else (lambda p, n, t: norm(flow(p, n, t)) + r_.normal(0, wild, 3))
+def flat_(q):
+    """Nothing stands on end at the crown."""
+    a_, n_ = SCALP.near(q['p'][-1])
+    return np.dot(q['p'][-1] - a_, n_) < .020 * HS and np.dot(norm(q['p'][-1] - q['p'][0]), SCALP.near(q['p'][0])[1]) < .62
+
+
+def round_off(locks, centre, lean, share=.75):
+    """Light as from a full head of hair, not from single leaves."""
+    for q in locks:
+        o_ = norm(norm(q['p'] - centre) + lean * norm(q['n']))
+        q['n'] = norm(share * o_ + (1 - share) * norm(q['n']))
+    return locks
+
+
+def curl(q, size, turns):
+    """Bend a lock into a loose corkscrew that opens towards the tip."""
+    t, ph, k = np.linspace(0, 1, len(q['p'])), r_.uniform(0, 6.283), r_.uniform(.8, 1.25) * turns
+    a_ = size * r_.uniform(.7, 1.3) * smoothstep(.08, .55, t)
+    q['p'] = q['p'] + norm(q['s']) * (a_ * (np.sin(2 * math.pi * k * t + ph) - math.sin(ph) * .5))[:, None] + q['n'] * (a_ * .8 * (np.cos(2 * math.pi * k * t + ph) + .75))[:, None]
+    return q
+
+
+def layer(roots, length, lift, width, lanes, depth, segs, grey=.22, flow=comb, side=.38, dense=.12, bend=0.0, turns=1.1, **kw):
     n_ = len(roots)
-    cs = grow_hair(SCALP, roots, f, r_.uniform(*length, n_) * HS * (1 - .38 * side_(roots)), r_.uniform(*lift, n_) * HS * (1 - .55 * side_(roots)), r_.uniform(*width, n_) * HS, segs=segs, rng_=r_, twist=twist, min_gap=gap * HS)
-    for c in cs:                                 # light as from a full head of hair, not from single leaves
-        o_ = norm(norm(c[0] - HC) + .35 * norm(c[2]))
-        c[2][:] = norm(.8 * o_ + .2 * norm(c[2]))
-    return cs, [pick(q) for q in roots]
+    sd_ = side_(roots)
+    c = grow_locks(SCALP, roots, flow, r_.uniform(*length, n_) * HS * (1 - side * sd_), r_.uniform(*lift, n_) * HS * (1 - .55 * sd_), r_.uniform(*width, n_) * HS * (1 - .25 * sd_), layer=np.clip(depth + r_.normal(0, .06, n_), 0, 1),
+                   segs=segs, rng_=r_, grey=np.clip(grey * old_at(roots) + r_.normal(.02, .05, n_), 0, 1), **kw)
+    for q in c:
+        q['from'] = dense                        # how closed the hair is at the root
+        if bend:
+            curl(q, bend * HS, turns)
+    rc = [lane_rect(LANES[lanes[int(r_.integers(len(lanes)))]]['cell'], r_, .003) for _ in c]
+    ok = [flat_(q) and not in_face(q['p']) and not (width[1] > .020 and any(on_brow(q['p'][1:] + q['s'][1:] * k) for k in (-.8, .8))) and not any(ear_zone(q['p'][1:] + q['s'][1:] * k, .020, .014).any() for k in (-.6, 0, .6)) for q in c]
+    return round_off([q for q, o in zip(c, ok) if o], HC, .35), [q for q, o in zip(rc, ok) if o]
 
 
-grey = lambda k, a: lambda q: (k, float(np.clip(a * old_at(q) + r_.normal(.02, .05), 0, 1)))
-R1 = some(cand[poisson(cand, .0118 * HS / math.sqrt(DN), int(420 * DN))], lambda q: .35 + .65 * thin(q))
-R2 = some(cand[poisson(cand[::-1], .0122 * HS / math.sqrt(DN), int(380 * DN))], lambda q: thin(q) ** 1.5)
-R3 = some(cand[2::3][poisson(cand[2::3], .0200 * HS / math.sqrt(DN), int(150 * DN))], lambda q: thin(q))
-for di, (R_, a_) in enumerate(((R1, dict(length=(.022, .038), lift=(.0015, .0045), width=(.024, .031), segs=2 + SG, twist=.10, gap=.0010, pick=grey('d', .22))),
-               (R2, dict(length=(.024, .046), lift=(.0045, .0095), width=(.020, .028), segs=2 + SG, twist=.30, gap=.0022, pick=grey('c', .30), wild=.22)),
-               (R3, dict(length=(.024, .048), lift=(.0050, .0090), width=(.018, .026), segs=2 + SG, twist=.55, gap=.0030, pick=grey('s', .25), wild=.40)))):
-    c_, k_ = layer(R_, **a_)
-    cards, kinds, depth = cards + c_, kinds + k_, depth + [di] * len(c_)
-ed_ = cand[(hair_height(cand) < .011)]
-R4 = ed_[poisson(ed_, .0078 * HS / math.sqrt(DN), int(120 * DN))]                    # thin short hairs soften the hairline all around
-fwd = lambda p, n, t: comb(p, n, t) if p[2] < HC[2] + .02 * HS else V(p[0] * 4 / HS, .35, -.9)
-c4, k4 = layer(R4, (.012, .020), (.0015, .004), (.016, .024), 2, .2, .0008, lambda q: ('s', .25 * float(old_at(q))), flow=fwd)
-cards, kinds, depth = cards + c4, kinds + k4, depth + [0] * len(c4)
-in_face = lambda P_: ((np.abs(P_[..., 0]) < .062 * HS) & (P_[..., 1] < EY + .034 * HS) & (P_[..., 2] > HC[2] + .03 * HS)).any()
-flat_ = lambda c: np.dot(c[0][-1] - SCALP.near(c[0][-1])[0], SCALP.near(c[0][-1])[1]) < .020 * HS and np.dot(norm(c[0][-1] - c[0][0]), SCALP.near(c[0][0])[1]) < .62      # nothing stands on end at the crown
-ok_ = [flat_(c) and not in_face(c[0]) and not ear_zone(c[0][1:], .017, .012).any() for c in cards]
-cards, kinds, depth = ([x for x, o in zip(q, ok_) if o] for q in (cards, kinds, depth))
+more = lambda a_, b_: (a_[0] + b_[0], a_[1] + b_[1])
+pick_ = lambda P_, sp, lim: P_[poisson(P_, sp * HS, lim)]
+R1 = some(pick_(cand, few(.0105, .0125), few(380, 350)), lambda q: .75 + .25 * thin(q))
+R2 = some(pick_(cand[::-1], few(.0108, .0134), few(360, 310)), lambda q: thin(q))
+R3 = some(pick_(cand[2::3], few(.0160, .0215), few(170, 130)), lambda q: thin(q))
+R4 = pick_(cand[1::3], few(.0220, .0300), few(90, 60))
+ed_ = cand[(hair_height(cand) < .012)]
+fwd = lambda p, n, t: comb(p, n, t) if p[2] < HC[2] + .02 * HS else V(p[0] * 4 / HS, .10, -.9)
+HEAD_L = [layer(R1, (.026, .038), (.0012, .0030), (.026, .034), ('dense0', 'dense1'), .15, 3, dense=.28, roll=.10, noise=.10, stand=.12, taper=.30),
+          layer(R2, (.032, .048), (.0034, .0072), (.017, .024), ('dense1', 'lock0', 'lock1', 'lock2'), .55, few(5, 4), dense=.18, bend=.0026, turns=1.0, roll=.24, noise=.35, stand=.40, taper=.35, free=.85),
+          more(layer(R3, (.034, .052), (.0050, .0092), (.014, .020), ('lock1', 'lock2', 'lock3'), .88, few(5, 4), bend=.0036, turns=1.25, roll=.40, noise=.50, stand=.50, taper=.40, free=.8, sag=.3),
+               layer(R4, (.032, .052), (.0060, .0110), (.016, .024), ('thin0', 'thin1'), 1.0, few(4, 3), bend=.0040, turns=1.2, roll=.6, noise=.70, stand=.55, taper=.3, free=.7))]
+E4 = pick_(ed_, few(.0056, .0085), few(210, 110))      # thin short hairs soften the hairline all around
+c4 = layer(E4, (.012, .024), (.0010, .0035), (.013, .019), ('baby0', 'baby1'), .7, few(3, 2), side=.1, flow=fwd, roll=.25, noise=.40, stand=.25)
+for q in c4[0]:
+    q['from'] = .30
+HEAD_L[0] = more(HEAD_L[0], c4)
+E5 = pick_(cand[np.linalg.norm((cand - CROWN) / HS * [1, .5, 1], axis=1) < .026], .0075, few(22, 16))      # hair lies across the whorl, so that it is no hole
+c5 = grow_locks(SCALP, E5, lambda p, n, t: V(-(p - CROWN)[0] / HS * 14 + .25, 0, -(p - CROWN)[2] / HS * 14 + .6), r_.uniform(.024, .034, len(E5)) * HS, r_.uniform(.0014, .0030, len(E5)) * HS,
+                r_.uniform(.020, .028, len(E5)) * HS, layer=.42, segs=2, rng_=r_, roll=.10, noise=.25, stand=.04, taper=.35, grey=.02)
+for q in c5:
+    q['from'] = .45
+HEAD_L[0] = more(HEAD_L[0], (round_off(c5, HC, .35), [lane_rect(LANES['dense1']['cell'], r_, .003) for _ in c5]))
 
 
 # ---- a short full beard ----------------------------------------------------------------------------------------------------------------
@@ -1365,95 +1424,127 @@ def beard_flow(p, n, t):
     return lerp(d, V(math.copysign(1.0, x + .0005) * (.5 + 18 * abs(x)), -1.0, .1), lip)
 
 
-def face_layer(sp, lim, length, lift, width, segs, twist, gap, pick):
+FACE_C = HC + V(0, -.075, .012) * HS
+
+
+def face_layer(sp, lim, length, lift, width, lanes, depth, segs, wild, grey, edge_lanes=('bthin',), **kw):
     R_ = cb_[r_.permutation(len(cb_))]
     R_ = R_[~(((R_[:, 1] - EY) / HS > -.069) & (np.abs(R_[:, 0]) / HS < .032))]          # the moustache comes by itself
-    R_ = R_[poisson(R_, sp * HS / math.sqrt(DN), int(lim * DN))]
+    R_ = R_[poisson(R_, sp * HS, lim)]
     y_, x_ = (R_[:, 1] - EY) / HS, np.abs(R_[:, 0]) / HS
     chin_ = smoothstep(-.085, -.110, y_) * (1 - smoothstep(.030, .055, x_))
     lipz = smoothstep(-.070, -.062, y_) * (1 - smoothstep(.022, .034, x_))
     edge = 1 - smoothstep(.0, .012, -(y_ - np.interp(x_, *CHEEK)))                    # short where the beard begins
     n_ = len(R_)
     chk_ = 1 - .30 * smoothstep(.045, .060, x_)                                     # clipped closer on the cheeks
-    wild_ = lambda p, n, t: norm(beard_flow(p, n, t)) + r_.normal(0, .26, 3)
-    cs = grow_hair(FACE_S, R_, wild_, r_.uniform(*length, n_) * chk_ * HS * (1 + .40 * chin_) * (1 - .42 * lipz) * (1 - .35 * edge * (1 - lipz)), r_.uniform(*lift, n_) * chk_ ** 2 * HS * (1 + 1.1 * chin_) * (1 - .4 * lipz) * (1 - .4 * edge),
-                   r_.uniform(*width, n_) * HS * (1 - .48 * lipz), segs=segs, rng_=r_, twist=twist, min_gap=gap * HS)
-    for c in cs:
-        o_ = norm(c[0] - (HC + V(0, -.075, .012) * HS))
-        c[2][:] = norm(.75 * o_ + .25 * norm(c[2]))
-        c[1][-1] *= .55
-        if (c[0][0][1] - EY) / HS > -.068 and abs(c[0][0][0]) / HS < .034:              # moustache: flat, no turned cards
-            sd_ = norm(np.cross(np.gradient(c[0], axis=0), o_))
-            sd_ = sd_ * np.sign((sd_ * c[1]).sum())
-            c[1][:] = sd_ * np.linalg.norm(c[1], axis=1, keepdims=True)
-    return cs, [pick(c_, e_, q_) for c_, e_, q_ in zip(chin_, edge, x_)]
+    c = []
+    for i in range(n_):
+        off_ = r_.normal(0, wild, 3)
+        c += grow_locks(FACE_S, R_[i:i + 1], lambda p, n, t: norm(beard_flow(p, n, t)) + off_, [r_.uniform(*length) * chk_[i] * HS * (1 + .45 * chin_[i]) * (1 - .42 * lipz[i]) * (1 - .30 * edge[i])],
+                        [r_.uniform(*lift) * chk_[i] ** 2 * HS * (1 + 1.1 * chin_[i]) * (1 - .4 * lipz[i]) * (1 - .5 * edge[i])], [r_.uniform(*width) * HS * (1 - .40 * lipz[i]) * (1 - .15 * edge[i])],
+                        layer=np.clip(depth + r_.normal(0, .06), 0, 1), segs=segs, rng_=r_, grey=float(np.clip(grey * chin_[i] + r_.normal(.02, .04), 0, 1)), **kw)
+    rc = []
+    for i in range(n_):
+        ls_ = edge_lanes if edge[i] > .55 and x_[i] > .028 else lanes
+        rc.append(lane_rect(LANES[ls_[int(r_.integers(len(ls_)))]]['cell'], r_, .003))
+    return round_off(c, FACE_C, .6, .70), rc
 
 
-CB, BK, BD = [], [], []
-for di, a_ in enumerate((dict(sp=.0084, lim=430, length=(.012, .024), lift=(.0008, .0026), width=(.017, .024), segs=2, twist=.12, gap=.0006, pick=lambda c, e, x: ('s' if e > .75 and abs(x) > .03 else 'b', .30 * c)),
-           dict(sp=.0100, lim=330, length=(.012, .027), lift=(.0016, .0050), width=(.015, .022), segs=2 + SG, twist=.32, gap=.0012, pick=lambda c, e, x: ('s' if e > .4 and abs(x) > .03 else 'b', .38 * c)))):
-    c_, k_ = face_layer(**a_)
-    CB, BK, BD = CB + c_, BK + k_, BD + [di] * len(c_)
-mo_ = []                                         # moustache: two rows that run outwards from the groove under the nose
-for row, (y0_, n_) in enumerate(((-.0575, 8 if ULTRA else 6), (-.0525, 9 if ULTRA else 7))):
-    for sg in (1, -1):
-        for x_ in np.linspace(.0025, .0300, n_):
-            x_ = x_ + r_.normal(0, .0007)
-            q = FACE_S.out(V(sg * x_, y0_ - 9.0 * max(x_ - .012, 0) ** 1.6 + r_.normal(0, .0005), .02) * [HS, HS, HS] + V(0, EY, HC[2]), V(0, 0, 1))
-            mo_.append(q)
-mo_ = np.array(mo_)
-xm_ = np.abs(mo_[:, 0]) / HS
-c_ = grow_hair(FACE_S, mo_, lambda p, n, t: V(math.copysign(1.0, p[0]) * (.42 + 22 * abs(p[0]) / HS), -1.0 - .5 * t, .1), r_.uniform(.0115, .0145, len(mo_)) * HS * (1 + 14 * xm_), r_.uniform(.0014, .0030, len(mo_)) * HS, r_.uniform(.0090, .0115, len(mo_)) * HS, segs=2, rng_=r_, twist=.05, min_gap=.0010 * HS)
-for q in c_:
-    q[2][:] = norm(.7 * norm(q[0] - (HC + V(0, -.06, 0) * HS)) + .3 * norm(q[2]))
-    q[1][-1] *= .7
-CB, BK, BD = CB + c_, BK + [('b', .12)] * len(c_), BD + [i_ % 2 for i_ in range(len(c_))]
-ok_ = [not ear_zone(c[0], .030, .020).any() for c in CB]
-CB, BK, BD = ([x for x, o in zip(q, ok_) if o] for q in (CB, BK, BD))
-# one lane of the strand picture per kind of lock (charlib.hair_strands); four pictures of each below each other, in the proportions of the cards
-KIND = {'d': (2, dict(clumps=5, hairs=20, stray=7, length=(.50, 1.0), tight=.66, spread=.90, wave=.03, frizz=.025, width=(.8, 1.4), root=.14)),
-        'c': (2, dict(clumps=4, hairs=16, stray=7, length=(.45, 1.0), tight=.82, spread=.75, curl=.030, turns=1.0, frizz=.03, wave=.05, width=(.8, 1.35), root=.12)),
-        's': (1, dict(clumps=3, hairs=5, stray=9, length=(.40, 1.0), tight=.35, spread=.8, wave=.07, frizz=.05, width=(.7, 1.1), root=.20)),
-        'b': (3, dict(clumps=3, hairs=20, stray=9, length=(.40, 1.0), tight=.80, spread=.80, curl=.032, turns=1.2, frizz=.04, wave=.05, width=(.85, 1.45), root=.14))}
-ROW, LANES, x_ = .1640, {}, .004
-for k, (n_, spec_) in KIND.items():
-    for i in range(n_ * 4):
-        LANES[f'{k}{i}'] = dict(cell=(x_ + .122 * (i // 4), i % 4 * ROW, .120, ROW - .002), **spec_)
-    x_ += .122 * n_
+def cheek_line():
+    """Single short hairs where the beard thins out on the cheeks, the throat and below the lip."""
+    P_ = np.einsum('ij,ijk->ik', r_.dirichlet((1, 1, 1), 9000), body.v[fc_[r_.choice(len(fc_), 9000, p=ar0 / ar0.sum())]])
+    b_ = beard_field(P_[:, 0] / HS, (P_[:, 1] - EY) / HS, (P_[:, 2] - HC[2]) / HS)
+    P_ = P_[(b_ > .10) & (b_ < .75)]
+    P_ = P_[poisson(P_, few(.0052, .0078) * HS, few(260, 150))]
+    n_ = len(P_)
+    c = grow_locks(FACE_S, P_, lambda p, n, t: norm(beard_flow(p, n, t)), r_.uniform(.007, .013, n_) * HS, r_.uniform(.0004, .0018, n_) * HS, r_.uniform(.010, .015, n_) * HS, layer=.8, segs=2, rng_=r_, roll=.2, noise=.5, stand=.3, grey=.05)
+    for q in c:
+        q['from'] = .35
+    return c, [lane_rect(LANES['baby0' if r_.random() < .6 else 'baby1']['cell'], r_, .003) for _ in c]
+
+
+def moustache():
+    """Rows that run outwards from the groove under the nose."""
+    out, rc = [], []
+    for row, (y0_, n_, ly_) in enumerate(((-.0580, few(11, 7), .35), (-.0545, few(11, 8), .6), (-.0515, few(10, 7), .85))):
+        for sg in (1, -1):
+            for x_ in np.linspace(.0020, .0310, n_):
+                x_ = x_ + r_.normal(0, .0008)
+                q = FACE_S.out(V(sg * x_, y0_ - 9.0 * max(x_ - .012, 0) ** 1.6 + r_.normal(0, .0006), .02) * HS + V(0, EY, HC[2]), V(0, 0, 1))
+                t_ = r_.normal(0, .16)
+                c = grow_locks(FACE_S, [q], lambda p, n, t: V(math.copysign(1.0, p[0]) * (.42 + t_ + 22 * abs(p[0]) / HS), -1.0 - .5 * t, .1), [r_.uniform(.0110, .0150) * HS * (1 + 14 * x_)], [r_.uniform(.0012, .0030) * HS], [r_.uniform(.0095, .0125) * HS],
+                               layer=ly_, segs=few(4, 3), rng_=r_, roll=.12, stand=.35, taper=.4, grey=.10)
+                c[0]['from'] = .15
+                out += c
+                rc.append(lane_rect(LANES[('bd0', 'bd1', 'bk2')[int(r_.integers(3))]]['cell'], r_, .003))
+    return round_off(out, HC + V(0, -.06, 0) * HS, .8, .6), rc
+
+
+ar0 = np.linalg.norm(np.cross(body.v[fc_[:, 1]] - body.v[fc_[:, 0]], body.v[fc_[:, 2]] - body.v[fc_[:, 0]]), axis=1) * (cf_[:, 2] > EAR[2]) * (np.abs(cf_[:, 1] - EY + .07 * HS) < .10 * HS)
+BEARD_L = [more(face_layer(few(.0078, .0098), few(320, 310), (.013, .024), (.0006, .0022), (.016, .023), ('bd0', 'bd1'), .28, few(3, 2), .18, .20, roll=.12, stand=.25, taper=.35), cheek_line()),
+           more(face_layer(few(.0084, .0108), few(380, 270), (.015, .030), (.0018, .0052), (.013, .019), ('bk0', 'bk1', 'bk2'), .78, few(3, 2), few(.48, .38), .22, roll=.36, noise=few(.6, .45), stand=.45, taper=.45, free=.8), moustache()),
+           face_layer(few(.0112, .0190), few(220, 70), (.017, .032), (.0030, .0070), (.014, .020), ('bthin', 'baby1'), 1.0, few(3, 2), .55, .16, roll=.6, noise=.7, stand=.55, free=.7)]
 HA = 2048 if ULTRA else 1024
-
-
-def locks_of(cs, ks, layer_):
-    """Cards of grow_hair -> locks and rectangles for charlib.hair_cards."""
-    return ([dict(p=c[0], s=c[1], n=c[2], layer=layer_, id=float(r_.uniform(.28, .72)), grey=k[1]) for c, k in zip(cs, ks)],
-            [lane_rect(LANES[f'{k[0]}{int(r_.integers(0, 4 * KIND[k[0]][0]))}']['cell'], r_, .003) for k in ks])
-
-
-for c in cards:
-    c[1][-1] *= .72
 near_v = np.unique(body.f[head_f])                     # every tuft moves with the skin it grows from
+
+
+def move_along(p, roots, counts):
+    root_ = near_v[nearest(np.array(roots), body.v[near_v])[0][:, 0]]
+    p.morphs = {k: np.repeat(q[root_], counts, 0) for k, q in DELTA.items()}
+    return p
+
+
 hair_layers = []
 for d_ in range(3):
-    i_ = [i for i, q in enumerate(depth) if q == d_]
-    hair_layers.append(hair_cards(f'cards{d_}', 'hair', *locks_of([cards[i] for i in i_], [kinds[i] for i in i_], (.30, .65, .95)[d_]), rig.one(1, 'head'), cols=2, round_=.45))
-    i_ = [i for i, q in enumerate(BD) if q == d_]
-    if i_:
-        cs = [CB[i] for i in i_]
-        p = hair_cards(f'beard{d_}', 'hair', *locks_of(cs, [BK[i] for i in i_], (.35, .85)[d_]), rig.one(1, 'head'), cols=2, round_=.40)
-        root_ = near_v[nearest(np.array([c[0][0] for c in cs]), body.v[near_v])[0][:, 0]]
-        p.morphs = {k: np.repeat(q[root_], [2 * len(c[0]) for c in cs], 0) for k, q in DELTA.items()}
-        hair_layers.append(p)
+    n_ = 2
+    hair_layers.append(hair_cards(f'cards{d_}', 'hair', *HEAD_L[d_], rig.one(1, 'head'), cols=n_, bow=.12, round_=.55))
+    c, rc = BEARD_L[d_]
+    ok_ = [not ear_zone(q['p'], .030, .020).any() for q in c]
+    c, rc = [q for q, o in zip(c, ok_) if o], [q for q, o in zip(rc, ok_) if o]
+    n_ = 2
+    hair_layers.append(move_along(hair_cards(f'beard{d_}', 'hair', c, rc, rig.one(1, 'head'), cols=n_, bow=.12, round_=.50), [q['p'][0] for q in c], [n_ * len(q['p']) for q in c]))
 HAIR_ALL = Part.join('cards', 'hair', hair_layers)
-LASH = (.0, .70, .30, .30)
 brow_m, lash_m = body.fit('eyebrows_eyebrow010'), body.fit('eyelashes_eyelashes01')
 keep = lash_m.uv[lash_m.fuv].mean(1)[:, 1] < .5            # upper lashes only
 lash_m.f, lash_m.fuv = lash_m.f[keep], lash_m.fuv[keep]
 _mo = {k: body.fit('eyelashes_eyelashes01', body.v + d).v - lash_m.v for k, d in DELTA.items()}
 _lo, _hi = lash_m.uv[lash_m.fuv].reshape(-1, 2).min(0), lash_m.uv[lash_m.fuv].reshape(-1, 2).max(0)
 lashes = Part.from_faces('lashes', 'hair', lash_m.v, lash_m.f, lash_m.fuv, (lash_m.uv - _lo) / (_hi - _lo) * [LASH[2], LASH[3]] + [LASH[0], LASH[1]], rig.one(len(lash_m.v), 'head'), morphs=_mo)
-hair_parts = [lashes] + hair_layers                      # inside first: weaker devices leave out the last layers
+lashes.hair = np.tile([.9, .6, .5, 0.0], (len(lashes.pos), 1))
+
+
+def brow_cards():
+    """Bushy tufts along the arch of the brow, upwards at the root of the nose and flatter towards the temple."""
+    locks, rc, first = [], [], []
+    for sd in (1, -1):
+        b_v = brow_m.v[np.sign(brow_m.v[:, 0]) == sd]
+        xs_ = np.linspace(np.abs(b_v[:, 0]).min(), np.abs(b_v[:, 0]).max(), 9)
+        mid_y = np.array([np.mean(b_v[np.argsort(np.abs(np.abs(b_v[:, 0]) - x_))[:6], 1]) for x_ in xs_])
+        n = few(19, 12)
+        for row in range(2):
+            for k in range(n):
+                u = (k + r_.uniform(-.3, .3) + .5) / n
+                if u > .90:                              # the thin end is only painted, single tufts there look like dots
+                    continue
+                x = lerp(xs_[0], xs_[-1], u)
+                y = np.interp(x, xs_, mid_y) + np.interp(u, [0, .3, .7, 1], [.0030, .0036, .0028, .0010]) * HS * lerp(-1.4, .8, (row + .5) / 2) - .0008
+                p0 = FACE_S.out(V(sd * x, y, HC[2]), V(sd * x * 1.5, 0, 1))
+                a = lerp(1.20, .10, smoothstep(0, .5, u)) + r_.normal(0, .16) - .30 * row / 2
+                L_ = np.interp(u, [0, .25, .8, 1], [.0090, .0115, .0105, .0065]) * r_.uniform(.85, 1.20) * HS
+                pts, nn_ = [], []
+                for t in np.linspace(0, 1, 4):
+                    q, n0 = FACE_S.near(p0 + V(sd * math.cos(a), math.sin(a), 0) * L_ * t)
+                    pts.append(q + n0 * (.0002 + .0024 * math.sin(t * 2.2)) * HS)
+                    nn_.append(n0)
+                pts, nn_ = np.array(pts), np.array(nn_)
+                locks.append({'p': pts, 's': norm(np.cross(nn_, norm(np.gradient(pts, axis=0)))) * .0080 * HS * np.interp(u, [0, .85, 1], [1, 1, .6]), 'n': nn_, 'from': .4, 'layer': .75, 'id': float(r_.random()), 'grey': .12 * float(r_.random())})
+                rc.append(lane_rect(BROW, r_, pad=.002))
+    return move_along(hair_cards('brows', 'hair', locks, rc, rig.one(1, 'head'), cols=2), [q['p'][0] for q in locks], [2 * len(q['p']) for q in locks])
+
+
+hair_parts = [lashes, brow_cards()] + hair_layers        # inside first: weaker devices leave out the last layers
 _n = np.cumsum([len(p.tris) for p in hair_parts])
-HAIR_EXTRA = {'hair': 2, 'layers': [int(_n[2]), int(_n[4]), int(_n[5])]}
+HAIR_EXTRA = {'hair': 2, 'layers': [int(_n[3]), int(_n[5]), int(_n[7])], 'brow': list(BROW)}
 print('hair tris', {p.name: len(p.tris) for p in hair_parts}, HAIR_EXTRA, {p.name: len(p.tris) for p in skin_parts})
 
 
@@ -1465,8 +1556,8 @@ CH0, CH1 = (.150, .096, .062), (.400, .270, .175)      # dark brown, turning gre
 def paint_hair():
     """Real strands (charlib.hair_lanes) in Milo's colours; the lashes come from the lash picture."""
     S = HA
-    m = cached('milo_hair', [json.dumps(LANES, sort_keys=True), 'a'], lambda: hair_lanes(LANES, 2048, 32))
-    out, nor_ = hair_paint(m, [(.62, CH0, CH1), (.24, (.115, .072, .047), (.27, .175, .115)), (.14, (.24, .125, .066), (.52, .305, .17))], S, root=.68, deep=.55)
+    m = cached('milo_hair', [json.dumps(LANES, sort_keys=True), 'b'], lambda: hair_lanes(LANES, 2048, 32))
+    out, nor_ = hair_paint(m, [(.62, CH0, CH1), (.24, (.115, .072, .047), (.27, .175, .115)), (.14, (.24, .125, .066), (.52, .305, .17))], S, root=.68, deep=.50)
     src_ = load_img(PACKS + '/textures/eyelashes_eyelashes01.png', None, 'RGBA')
     x0, y0, w, h = [int(round(q * S)) for q in LASH]
     uu, vv = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
@@ -1590,11 +1681,11 @@ def paint_skin(size, ao=None):
     col = lerp(col, HB * (.75 + .9 * n2[..., None]), (sb * .85)[..., None])
     # under the curls
     hh2 = np.where(head, hair_height(p), -1)
-    earm = (ax > .060) * (1 - smoothstep(.8, 1.1, np.hypot((p[..., 1] - EAR[1] + .003) / (.038 * HS), (p[..., 2] - EAR[2] - .004) / (.024 * HS))))
+    earm = (ax > .060) * (1 - smoothstep(.8, 1.1, np.hypot((p[..., 1] - EAR[1] + .003) / (.045 * HS), (p[..., 2] - EAR[2] - .004) / (.028 * HS))))
     tn_ = thin(p.reshape(-1, 3).astype(float)).reshape(size, size).astype(np.float32)
     sc_ = lerp(.35, 1, np.clip(tn_ * 1.25, 0, 1)) * (1 - earm) * np.clip(smoothstep(-.004, .030, hh2 + (n3 - .5) * .030 + (n2 - .5) * .020), 0, 1) * head
     st_ = fbm(np.stack([np.arctan2(fx, fz) * 60, fy * 120, fz * 90], -1).reshape(-1, 3), 3, 17).reshape(size, size)
-    col = lerp(col, lerp(np.array([.075, .048, .032]), np.array([.190, .124, .080]), np.clip((st_ - .3) * 1.8, 0, 1)[..., None]), (np.clip(sc_ * 1.25 - (1 - st_) * .9 * (1 - sc_), 0, 1) * .95)[..., None])
+    col = lerp(col, lerp(np.array([.170, .108, .070]), np.array([.340, .222, .145]), np.clip((st_ - .3) * 1.8, 0, 1)[..., None]), (np.clip(sc_ * 1.25 - (1 - st_) * .9 * (1 - sc_), 0, 1) * .95)[..., None])
     # brows, bushy
     dens, dirx = np.zeros((size, size), np.float32), np.zeros((size, size), np.float32)
     for part_ in (1, -1):
@@ -1640,7 +1731,7 @@ def paint_skin(size, ao=None):
     nor = height_to_normal(push_pull(h[..., None], M)[..., 0], tx, 1.15)
     tz = np.clip(.9 * g(0, -.04, nose_z, .026) + .7 * g(0, .045, .088, .045) + .4 * g(0, -.105, .09, .02) + .35 * (g(.044, -.034, .066, .02) + g(-.044, -.034, .066, .02)) + .5 * tired, 0, 1)
     if ao is not None:
-        ao = np.maximum(ao, .40 * sc_)             # the scalp shows between the curls: not a black hole
+        ao = np.maximum(ao, .66 * sc_)             # the scalp shows between the curls: not a black hole
     rough = .56 - .15 * tz + (n2 - .5) * .12 + pores * .10 + dirt * .16 + beard * .06 - lips * .13 + sc_ * .32 + body_hair * .06
     occ = np.ones((size, size), np.float32) if ao is None else ao.copy()
     x0, y0, w, _ = CELLS['eye']
@@ -1692,21 +1783,33 @@ def finish(path, mesh, mats, extras=None):
     return write_glb(path, rig, mesh, mats, extras=extras)
 
 
-if 'face' in sys.argv:
+def uv_metres(p):
+    """Metres per unit of the UV layout, for the tiling detail of realMaterials.js."""
+    a, b, c = (p.pos[p.tris[:, i]] * REAL for i in range(3))
+    u, v, w = (p.uv[p.tris[:, i]] for i in range(3))
+    s3, s2 = np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), np.abs((v - u)[:, 0] * (w - u)[:, 1] - (v - u)[:, 1] * (w - u)[:, 0]).sum()
+    return round(float(math.sqrt(s3 / s2)), 4)
+
+
+def eye_at(s):
+    """Centre and radius of an eyeball in the finished file (metres)."""
+    p = next(p for p in skin_parts if p.name == 'eye' + s)
+    q_ = p.pos[len(p.pos) // 2:]                                                      # without the bulge of the cornea
+    m = np.c_[2 * q_, np.ones(len(q_))]                                        # sphere through its points
+    q = np.linalg.lstsq(m, (q_ ** 2).sum(1), rcond=None)[0]
+    return [round(float(x), 5) for x in (*(q[:3] * REAL), math.sqrt(q[3] + q[:3] @ q[:3]) * REAL)]
+
+
+if 'face' in sys.argv:                             # only head and hair, for looking at them in the game
     t0 = time.time()
     c_, n_, o_ = paint_skin(2048 if 'fine' in sys.argv else 1024)
     log('skin', round(time.time() - t0, 1), 's')
     hc_, hn_ = paint_hair()
     save_img(c_, TMP + 'tex_skin.jpg')
     save_img(hc_, TMP + 'tex_hair.png')
-    MT = {'skin': dict(color=c_, normal=n_, orm=o_, metallic=0), 'hair': dict(color=hc_, normal=hn_, roughness=.74, alphaMode='MASK', alphaCutoff=.38, doubleSided=True)}
-    y = (P['head'][1] - J['head'][1] + EY) * REAL
+    MT = {'skin': dict(color=c_, normal=n_, orm=o_, metallic=0, extras={'metres': uv_metres(skin_parts[0]), 'eyes': [[round(float(x), 5) for x in CELLS['eye']]] * 2, 'eyeAt': [eye_at(s) for s in 'LR']}),
+          'hair': dict(color=hc_, normal=hn_, roughness=.74, alphaMode='MASK', alphaCutoff=.38, doubleSided=True, extras=HAIR_EXTRA)}
     finish(TMP + 'head.glb', [Part.join('m_skin', 'skin', skin_parts), Part.join('m_hair', 'hair', hair_parts)], MT)
-    k = HS * REAL
-    F = lambda c, l=(0, -.015, .03), f=20: ([c[0] * k, y + c[1] * k, c[2] * k], [l[0] * k, y + l[1] * k, l[2] * k], f)
-    browser_shots(TMP + 'head.glb', [view_shot('f1', F((.0, 0, 1.05))), view_shot('f2', F((.6, .02, .85))), view_shot('f3', F((1.05, .05, .05))), view_shot('f5', F((-.5, .1, -.95))),
-                  view_shot('eye', F((.12, 0, .62), (.02, -.01, .06), 12)), view_shot('smile', F((-.25, 0, 1.0)), morph={'blink': 0, 'smile': .8}),
-                  view_shot('feet', ([.35, .42, .62], [0, .07, .04], 22)), view_shot('hands', ([.55, .55, .5], [.13, .36, .02], 18))], TMP + 'head.jpg', port=8134, size=(600, 660), cols=4)
     sys.exit()
 
 
@@ -1736,7 +1839,7 @@ def cloth_parts():
     lab = np.where(n[~gone, 2] > -.05, np.where(c[~gone, 0] > X0, 0, 1), 2)
     nv_ = vertex_normals(ve_v, ve_f)              # the back hides under the cloak: sunk in, so that swinging cloth never lies on it
     bw_ = smoothstep(.0, .45, -nv_[:, 2]) * smoothstep(Y_BELT + .02, Y_BELT + .10, ve_v[:, 1]) * (1 - .7 * smoothstep(Y_NECK - .09, Y_NECK - .03, ve_v[:, 1]))
-    out.append(piece_part('vest', ve_v - nv_ * (.034 * bw_)[:, None], f, lab, {0: (0, -1, 0), 1: (0, -1, 0), 2: (0, -1, 0)}, ve_w, .77 if ULTRA else .62, kind='vest'))
+    out.append(piece_part('vest', ve_v - nv_ * (.034 * bw_)[:, None], f, lab, {0: (0, -1, 0), 1: (0, -1, 0), 2: (0, -1, 0)}, ve_w, .69 if ULTRA else .62, kind='vest'))
     # shirt: sleeves and the breast in the neckline, everything under the waistcoat is left out
     c = sh_v[sh_f].mean(1)
     n = norm(np.cross(sh_v[sh_f[:, 1]] - sh_v[sh_f[:, 0]], sh_v[sh_f[:, 2]] - sh_v[sh_f[:, 0]]))
@@ -1752,11 +1855,11 @@ def cloth_parts():
     rest, cs_ = rig.skin(sh_v, sh_w), Surface(ck_v, ck_f)          # the cap of the sleeve is tucked in where the cloak lies on it
     tuck = np.array([1 - smoothstep(.030, .055, np.linalg.norm(p_ - cs_.near(p_)[0])) if p_[1] > P['upperArmL'][1] - .14 else 0 for p_ in rest])
     sv_ = sh_v - vertex_normals(sh_v, sh_f) * (.019 * tuck)[:, None]
-    out.append(piece_part('shirt', sv_, sh_f[keep], lab[keep], down, sh_w, .72 if ULTRA else .55, kind='shirt'))
+    out.append(piece_part('shirt', sv_, sh_f[keep], lab[keep], down, sh_w, .63 if ULTRA else .55, kind='shirt'))
     c = tr_v[tr_f].mean(1)
     f = tr_f[c[:, 1] < Y_VEST + .035]
     lab = np.where(tr_v[f].mean(1)[:, 0] > 0, 0, 2) + (vertex_normals(tr_v, tr_f)[f].mean(1)[:, 2] < 0)
-    out.append(piece_part('trousers', tr_v, f, lab, {k: (0, -1, 0) for k in range(4)}, tr_w, .78 if ULTRA else .58, kind='trousers'))
+    out.append(piece_part('trousers', tr_v, f, lab, {k: (0, -1, 0) for k in range(4)}, tr_w, .67 if ULTRA else .58, kind='trousers'))
     # cloak: cloth, lining, front edges
     nn = vertex_normals(ck_b, ck_f)
     if (nn * ((ck_v - V(0, 1, 0)) * [1, 0, 1])).sum() < 0:
@@ -2297,23 +2400,6 @@ pack_same('cloth', CP, .003, {'cloak': 1.0, 'lining': .40, 'vest': 1.15, 'shirt'
 GP = [p for p in parts.values() if p.material == 'leather_brass']
 pack_same('gear', GP, .004, {'buttons': 1.8, 'vials': 1.8, 'loops': 1.0, 'cap': 1.5, 'foot': 1.2, 'claspL': 1.5, 'claspR': 1.5, 'buckle': 1.2, 'belt': .8, 'bandolier': .8, **{f'sepal{k}': 1.2 for k in range(5)}})
 
-def uv_metres(p):
-    """Metres per unit of the UV layout, for the tiling detail of realMaterials.js."""
-    a, b, c = (p.pos[p.tris[:, i]] * REAL for i in range(3))
-    u, v, w = (p.uv[p.tris[:, i]] for i in range(3))
-    s3, s2 = np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), np.abs((v - u)[:, 0] * (w - u)[:, 1] - (v - u)[:, 1] * (w - u)[:, 0]).sum()
-    return round(float(math.sqrt(s3 / s2)), 4)
-
-
-def eye_at(s):
-    """Centre and radius of an eyeball in the finished file (metres)."""
-    p = next(p for p in skin_parts if p.name == 'eye' + s)
-    q_ = p.pos[len(p.pos) // 2:]                                                      # without the bulge of the cornea
-    m = np.c_[2 * q_, np.ones(len(q_))]                                        # sphere through its points
-    q = np.linalg.lstsq(m, (q_ ** 2).sum(1), rcond=None)[0]
-    return [round(float(x), 5) for x in (*(q[:3] * REAL), math.sqrt(q[3] + q[:3] @ q[:3]) * REAL)]
-
-
 RICH = {'ultra': 'pilot/assets/ultra/milo.glb'}     # realMaterials.js puts the denser meshes in the place of the basic ones on the top tier
 SKIN_EXTRA = {'metres': uv_metres(skin_parts[0]), 'eyes': [[round(float(x), 5) for x in CELLS['eye']]] * 2, 'eyeAt': [eye_at(s) for s in 'LR'], **RICH}
 print('skin', SKIN_EXTRA, 'cloth', uv_metres(CP[0]), 'gear', uv_metres(GP[0]))
@@ -2410,7 +2496,7 @@ MATS = {
     'hair': dict(color=hc_, normal=hn_, roughness=.74, alphaMode='MASK', alphaCutoff=.38, doubleSided=True, quality=86, normalQuality=82, extras={**HAIR_EXTRA, **RICH}),
     'cloth_milo': dict(color=np.concatenate([cc, cal[..., None]], -1), normal=cn_, orm=half_(co_, CS // 2), alphaMode='MASK', alphaCutoff=.5, quality=91 if ULTRA else 86, normalQuality=88 if ULTRA else 80, extras={'metres': uv_metres(CP[0]), **RICH}),
     'leather_brass': dict(extras={'metres': uv_metres(GP[0]), **RICH}, color=gc_, normal=gn_, orm=half_(go_, GS // 2), quality=92, normalQuality=89),
-    'glow_ember': dict(color=gl_, factor=[0, 0, 0, 1], emissive=gl_[..., :3], emissiveFactor=[1, 1, 1], emissiveStrength=2.0, roughness=.07, alphaMode='BLEND', quality=90)}
+    'glow_ember': dict(color=gl_, factor=[0, 0, 0, 1], emissive=gl_[..., :3], emissiveFactor=[1, 1, 1], emissiveStrength=2.0, roughness=.07, alphaMode='BLEND', quality=90, extras={'lamp': True})}
 out = TMP + 'fast.glb' if FAST else next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT)
 if 'tex' in sys.argv:
     for n_, a_ in (('cloth', cc), ('gear', gc_), ('skin', sk_tex['c']), ('glow', gl_), ('clothn', cn_)):

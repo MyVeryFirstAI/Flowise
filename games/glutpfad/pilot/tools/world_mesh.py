@@ -5,6 +5,7 @@ from world_common import unit
 
 # layers of the building textures (world_tex.py: s0…s8)
 STONE, DRY, WOOD, PLANK, THATCH, PLASTER, ROCKS, MISC, BARK, FIRBARK = range(10)
+BIRCHBARK, PINEBARK = 16, 17                # 10…15 belong to world_village.py and world_objects.py
 
 
 def hash3(i, j, k, s):
