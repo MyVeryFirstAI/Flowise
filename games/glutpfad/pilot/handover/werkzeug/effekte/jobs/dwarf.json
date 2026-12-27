@@ -1,0 +1,9 @@
+[
+{"name":"stoss","hero":"dwarf","foes":[{"f":3},{"f":2.5,"s":2},{"f":2.5,"s":-2.5}],"do":"X.cast('erdstoss')","n":12,"every":0.1},
+{"name":"spalt","foes":[{"f":2.2},{"f":4.5}],"do":"X.press('attack',0.7)","n":12,"every":0.1},
+{"name":"wall","foes":[{"f":5},{"f":3,"s":3}],"do":"X.cast('runenwall')","n":9,"every":0.18},
+{"name":"wallnah","foes":[{"f":5}],"cam":{"angle":2.6,"dist":6,"up":1.0},"do":"X.cast('runenwall')","n":4,"every":0.7},
+{"name":"axt","foes":[{"f":5},{"f":8}],"do":"X.cast('axtwurf')","n":9,"every":0.09},
+{"name":"hiebe","foes":[{"f":2},{"f":2,"s":1.2}],"do":"X.press('attack')","acts":[[0.3,"X.press('attack')"],[0.6,"X.press('attack')"]],"n":12,"every":0.08},
+{"name":"schild","foes":[{"f":1.6}],"do":"X.press('block',3); X.attack(0)","n":9,"every":0.09}
+]

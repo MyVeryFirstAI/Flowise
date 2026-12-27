@@ -8,7 +8,7 @@ import { baseGeometry } from './worldScatter.js';
 const HIDDEN = 31, STAY = 16, Z = new THREE.Vector3(0, 0, 1), X = new THREE.Vector3(1, 0, 0);
 /** half: from the middle to the tip · deep: how far it goes into the ground · size: of the model · streak: length per speed, width, strength */
 const LOOKS = {
-  arrow: { cap: 90, half: 0.41, deep: 0.13, size: 1.12, streak: [0.050, 0.020, 0.30] }, spear: { cap: 24, half: 0.78, deep: 0.16, size: 1, streak: [0.055, 0.045, 0.24] },
+  arrow: { cap: 90, half: 0.41, deep: 0.13, size: 1.12, streak: [0.070, 0.025, 0.50] }, spear: { cap: 24, half: 0.78, deep: 0.16, size: 1, streak: [0.055, 0.045, 0.24] },
   axe: { cap: 4, half: 0, size: 1.15, streak: [0.045, 0.16, 0.16] }, pebble: { cap: 8, half: 0, size: 1, streak: [0.05, 0.02, 0.18] }, thorn: { cap: 24, half: 0, size: 1 },
 };
 const lookOf = (p) => (p.kind === 'arrow' ? (/speer/.test(p.source?.typeId ?? '') ? 'spear' : 'arrow') : p.kind === 'axe' ? 'axe' : p.kind === 'rock' ? 'pebble' : p.kind === 'thorn' ? 'thorn' : null);
@@ -47,7 +47,7 @@ export function createProjectileLook({ parts, material, low, group, own }) {
   // the game spawns, we watch
   const spawn = P.spawn, wrapped = (o) => {
     const p = spawn(o); if (!p) return p;
-    p.look = lookOf(p);
+    p.look = lookOf(p);                                     // p.taken === p.born: effectsFoes.js / effectsHeroes.js draw the body (the spear out of the hand, briars); the streak stays here
     if (!p.look || !sets[p.look]) return p;
     live.add(p);
     const done = p.onExpire;
@@ -57,7 +57,7 @@ export function createProjectileLook({ parts, material, low, group, own }) {
   P.spawn = wrapped;
   /** The end of a flight: in somebody → gone with the hit; in earth or wood → it stays, trembling. */
   function rest(p) {
-    const L = LOOKS[p.look]; if (!L.half || p.life <= 0 || p.returnTo || !G.level) return;
+    const L = LOOKS[p.look]; if (p.taken === p.born || !L.half || p.life <= 0 || p.returnTo || !G.level) return;
     if (p.hits.some((a) => Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) < (a.radius ?? 0.5) + 0.35 && p.pos.y < a.pos.y + (a.height ?? 2) + 0.4 && !(p.pierce > 0))) return;
     const speed = p.vel.length(); if (speed < 2) return;
     d.copy(p.vel).divideScalar(speed); const size = sizeOf(p, L);
@@ -81,7 +81,7 @@ export function createProjectileLook({ parts, material, low, group, own }) {
       q.setFromUnitVectors(Z, d);
       if (p.look === 'thorn') { const g = Math.min(1, p.age * 5) * Math.min(1, Math.max(0, p.life) * 4); q.setFromUnitVectors(Z, d.set(Math.sin(p.index * 2.1) * 0.35, 1, Math.cos(p.index * 1.3) * 0.35).normalize()); q.multiply(q2.setFromAxisAngle(Z, p.index)); const y = (G.level?.heightAt(p.pos.x, p.pos.z) ?? p.pos.y) - 0.9 * size * (1 - g); put(sets.thorn, p.pos.x, y, p.pos.z, size); continue; }
       if (p.def.spin) q.multiply(q2.setFromAxisAngle(X, p.spin)); else q.multiply(q2.setFromAxisAngle(Z, p.age * 9 + p.index));
-      put(sets[p.look], p.pos.x, p.pos.y, p.pos.z, size);
+      if (p.taken !== p.born) put(sets[p.look], p.pos.x, p.pos.y, p.pos.z, size);
       if (L.streak && n < STREAKS) { const len = Math.min(L.streak[0] * sp, p.age * sp), o = n++ * 4, w = Math.max(L.streak[1], camera.position.distanceTo(p.pos) * 0.0016); A[o] = p.pos.x; A[o + 1] = p.pos.y; A[o + 2] = p.pos.z; A[o + 3] = w * (p.heavy ? 1.8 : 1); B[o] = -d.x * len; B[o + 1] = -d.y * len; B[o + 2] = -d.z * len; B[o + 3] = L.streak[2] * (p.heavy ? 1.7 : 1) * Math.min(1, L.streak[1] / w * 1.5); }
     }
     for (let i = stuck.length - 1; i >= 0; i--) {

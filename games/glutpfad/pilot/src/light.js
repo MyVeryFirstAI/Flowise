@@ -420,8 +420,8 @@ export function createLight(renderer) {
         three.shadowMap.needsUpdate = true;
       }
     },
-    /** Materials that must be linked before the first picture (behind the curtain). */
-    prepare() { if (!live) return; look(G.scene); if (feature('fireShadow')) { aimFire(G.player?.pos ?? G.camera.position, 1); giveBack(); } },
+    /** Materials that must be linked before the first picture (behind the curtain); `hidden`: somebody who is not seen yet. */
+    prepare(hidden = null) { if (!live) return; look(G.scene); if (hidden) { const { visible } = hidden; hidden.visible = true; look(hidden); hidden.visible = visible; } if (feature('fireShadow')) { aimFire(G.player?.pos ?? G.camera.position, 1); giveBack(); } },
     /** Everything has to be drawn anew (cut, teleport). */
     renew() { all = true; ground.fresh = true; },
     /** Right before the scene is drawn. `subject`: who stands in the middle of the picture. */

@@ -25,6 +25,8 @@ import { createFrontdoor } from './frontdoor.js';
 import { linkFlames } from './flames.js';
 import { createPress } from './squeeze.js';
 import { createReach } from './reach.js';
+import { createEaves } from './eaves.js';
+import { installThings } from './things.js';
 import { U as WORLD } from './worldMaterials.js';
 import { remember } from './rewind.js';
 
@@ -62,7 +64,7 @@ async function main() {
   page.notes = createNotes(document.getElementById('pilot'));
   page.cast = createCast({ failed: castFailed, lenient: lenient() });
   // whoever arrives while somebody plays is made ready long before he is seen
-  page.cast.arrived = (id) => { if (G.game.loading || !G.player) return; const figure = page.cast.keep(id); if (figure) page.post.warm(figure.group, page.press.now).then(page.press.later).catch((err) => console.warn(`[kapitel1] ${id}: ${err?.message ?? err}`)); };
+  page.cast.arrived = (id) => { if (G.game.loading || !G.player) return; const figure = page.cast.keep(id); if (figure) return page.post.warm(figure.group, page.press.now).then(() => rehearse([figure])).then(page.press.later).catch((err) => console.warn(`[kapitel1] ${id}: ${err?.message ?? err}`)); };
   page.director = createDirector({ post: () => page.post, onCut: () => page.mood?.cut() });
   page.reach = createReach();
   page.press = createPress({ renderer: () => G.renderer.three, root: () => G.scene, more: [WORLD], on: (params.get('squeeze') ?? (isTouchFirst() ? '1' : '0')) === '1' });      // pictures of phones take a quarter of the memory
@@ -70,7 +72,7 @@ async function main() {
   page.quality = createQuality({
     owns: false, set: (tier) => setTier(tier), parts: () => page, active: () => !!page.world, note: page.notes.note, loading: page.notes.loading, curtain: page.notes.curtain, run, warm: warmShaders,
     show: (mode) => { if (page.level && !params.get('quality') && G.settings.quality !== mode) { G.settings.quality = mode; G.save.saveSettings(); } page.door?.paintQuality(); }, before: () => {},
-    still: () => G.state === 'paused' || G.state === 'menu' || G.game.loading || page.frozen,
+    still: () => G.state === 'paused' || G.state === 'menu' || G.state === 'title' || G.game.loading || page.frozen,
     offers: () => !page.busy && G.state === 'playing' && !G.combat.inCombat && page.post.canUltra && !params.get('quality') && !G.settings.askedUltra,
     changed: () => page.press.later(), stepped: (tier) => { G.settings.autoTier = tier; G.save.saveSettings(); },
   });
@@ -109,6 +111,7 @@ async function fetchFirst(start) {
   const { prepareCharacter } = await import('./realCharacter.js');
   const people = ['halfling', ...(start ? [start.hero] : [])];
   const jobs = people.map((id) => prepareCharacter(id).then((ok) => { if (!ok) page.missing.push(id); }));
+  page.things ??= installThings();
   jobs.push(import('./world.js').then(async (m) => { worldModule = m; try { await m.preloadRealWorld(); } catch (err) { if (!lenient()) throw err; console.warn(`[kapitel1] houses or things are missing: ${err?.message ?? err}`); await m.preloadRealWorld(undefined, { whole: false }); } }).catch((err) => { page.missing.push('world'); console.warn(`[kapitel1] no world: ${err?.message ?? err}`); }));
   await Promise.all(jobs);
 }
@@ -149,6 +152,7 @@ async function openPlace(chapter, say = noop) {
   if (!G.scene.environment) { G.scene.environment = skyEnvironment(); G.scene.environmentIntensity = 0.45; }
   wrapView(level);
   linkFlames(level, page.world);
+  page.eaves = createEaves(level);
   await page.press.all(true);                               // before the people come, or both lie there in full size for a moment
   page.post.flames = page.world.flames ?? null;
   (page.finish ??= createFinish({ post: page.post })).setActive(true);
@@ -163,7 +167,7 @@ async function openPlace(chapter, say = noop) {
 function closePlace() {
   if (!page.level) return;
   page.finish?.setActive(false);
-  page.reach.off(); page.world?.dispose(); page.world = null;
+  page.reach.off(); page.eaves?.off(); page.world?.dispose(); page.world = null;
   page.level.dispose(); page.level = null; page.used = false;
   page.warmed.clear();
 }
@@ -180,12 +184,14 @@ function wrapView(level) {
     stats.triangles = CALM[quality] ?? CALM.medium;
     old(camera);
     stats.triangles = drawn;
-    const calm = G.state === 'paused' || page.frozen ? 0 : dt;
-    updateBodies();
+    const calm = G.state === 'paused' || page.frozen ? 0 : dt, { clock } = page;       // clock: tools only (cpu.mjs), hears the end of every part
+    clock?.('game view');
+    updateBodies(); clock?.('bodies');
     page.director.update(dt);
     page.mood.update(calm, camera);
-    page.finish?.update(camera);
-    page.world?.update?.(calm, camera); page.reach.update(camera, page.world?.group);
+    page.finish?.update(camera); clock?.('effects');
+    page.world?.update?.(calm, camera); clock?.('world');
+    page.reach.update(camera, page.world?.group); clock?.('reach');
   };
 }
 
@@ -200,9 +206,17 @@ function wrapEngine() {
   const render = R.render;
   R.render = (dt) => { if (page.frozen && !page.drawFrozen) return; render(dt); page.quality.frame(); };
   G.events.on('actor:spawned', ({ actor }) => page.cast.dressActor(actor));
+  let lostHidden = false;
+  G.events.on('graphics:lost', () => { lostHidden = document.hidden || performance.now() - (page.shownAt ?? -1e9) < 3000; });       // phones take it from pages in the background
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) page.shownAt = performance.now(); });
   G.events.on('graphics:restored', () => {
-    if (page.quality.state.tier === 'ultra') { G.settings.quality = 'high'; G.save.saveSettings(); }       // most likely too much: the next start is a calmer one
-    window.__glutNote?.('Die Grafik wurde vom Gerät neu gestartet. Bitte lade die Seite neu – dein Spielstand ist gesichert.', true);
+    // Pictures were given away after they had reached the graphics card: only a new start brings them back.
+    if (page.quality.state.tier === 'ultra' && !lostHidden) { G.settings.quality = 'high'; G.save.saveSettings(); }       // lost while it was being looked at: most likely too much, the next start is a calmer one
+    G.game.noteFound?.(); G.save.flush?.();
+    page.frozen = true;
+    const say = window.__glutNote, line = 'Die Grafik wurde vom Gerät neu gestartet. Bitte lade die Seite neu – dein Spielstand ist gesichert.';
+    window.__glutNote = () => say?.(line, true);                              // the game would take its own notice away a picture later
+    window.__glutNote();
   });
 }
 
@@ -246,6 +260,7 @@ function shell() {
     page.cast.clear();
     page.post.focus = null;
     unload();
+    for (let i = 0; i < 20 && document.querySelector('#ui .gp-dlg.is-on'); i++) G.ui.skipDialogue?.();       // whoever leaves in the middle of a talk does not find its box over the next beginning
     if (level) delete level.dispose;
   };
   const advance = game.advance.bind(game);
@@ -371,11 +386,29 @@ async function warmShaders() {
     cam.mode = mode; page.post.focus = focus;
   } finally { await page.press.all(); G.game.warming = was; page.post.cut(); }
 }
-async function warmScene(kind) {
-  if (kind === 'play') for (const id of ['wicht']) if (page.cast.at(0).includes(id)) page.cast.keep(id);
+/** Hidden figures are drawn deep below the ground: their shapes reach the graphics card and every shader of theirs (shadows, too) is linked. @returns {() => void} hide them again */
+function below(figures) {
+  const kept = [];
+  for (const { group } of figures) { group.visible = true; group.position.copy(G.player.pos).setY(G.player.pos.y - 25); group.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; kept.push(o); } }); }
   G.scene.updateMatrixWorld(true);
-  await page.press.all(true);
-  await warmShaders();
+  return () => { for (const { group } of figures) group.visible = false; for (const o of kept) o.frustumCulled = true; };
+}
+/** The same while somebody plays, for a few pictures. */
+async function rehearse(figures) {
+  const list = figures.filter((f) => f.group.parent);
+  if (!list.length || !G.player) return;
+  // one part per picture, so that no picture has to wait long
+  const done = below(list), parts = [];
+  for (const { group } of list) group.traverse((o) => { if (o.isMesh && o.layers.mask) { parts.push([o, o.layers.mask]); o.layers.mask = 0; } });
+  try { for (const [o, mask] of parts) { o.layers.mask = mask; await sleep(50); } await sleep(400); } finally { for (const [o, mask] of parts) o.layers.mask = mask; done(); }
+}
+async function warmScene(kind) {
+  const extras = kind === 'play' ? page.cast.absent(G.script?.beatIndex ?? 0).map((id) => page.cast.keep(id)).filter(Boolean) : [];
+  const hat = kind === 'play' ? (await Promise.race([page.things, sleep(3000)]))?.sample?.() : null;          // Veit's hat comes in the middle of a scene
+  if (hat) { hat.position.copy((G.player ?? G.halfling).group.position).setY(hat.position.y + 2.2); G.scene.add(hat); }
+  G.scene.updateMatrixWorld(true);
+  const done = below(extras);
+  try { await page.press.all(true); await warmShaders(); G.renderer.render(0); } finally { done(); hat?.removeFromParent(); }
   if (page.finish) await Promise.race([page.finish.ready, sleep(8000)]);
   page.warmed.add(kind);
 }

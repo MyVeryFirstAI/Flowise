@@ -78,6 +78,14 @@ export class Crowd {
     if (tiles && this.u) this.u.array.set(n * 2 === tiles.length ? tiles : tiles.subarray(0, n * 2), this.n * 2);
     this.n += n;
   }
+  /** Copy number k of such arrays; nothing is allocated. */
+  one(A, B, tiles, k) {
+    if (this.n >= this.cap) return;
+    const a = this.a.array, b = this.b.array; let q = k * 4, i = this.n * 4;
+    a[i] = A[q]; b[i++] = B[q++]; a[i] = A[q]; b[i++] = B[q++]; a[i] = A[q]; b[i++] = B[q++]; a[i] = A[q]; b[i] = B[q];
+    if (tiles && this.u) { this.u.array[this.n * 2] = tiles[k * 2]; this.u.array[this.n * 2 + 1] = tiles[k * 2 + 1]; }
+    this.n++;
+  }
   end() {
     const { mesh, n } = this;
     for (const at of [this.a, this.b]) { at.clearUpdateRanges(); if (n) { at.addUpdateRange(0, n * 4); at.needsUpdate = true; } }
@@ -149,7 +157,7 @@ const DISTELGRUND = {
   paving: [[176, 236, 21], [181, 241, 15], [170, 230, 14]], street: { width: 2.3, from: [146, 201], to: [193, 279] },
   orchard: [[110, 392, 34]], pines: [[204, 500, 60], [138, 500, 60], [170, 556, 70]],
   /** Lines of sight that stay free of trees and cliffs: from, to, half width at both ends. */
-  views: [[[109.6, 396], [207, 291], 5, 13], [[172, 470], [176, 250], 9, 30], [[176, 214], [172, 462], 7, 16], [[157, 444], [172, 480], 6, 12]],
+  views: [[[109.6, 396], [207, 291], 5, 13], [[172, 470], [176, 250], 9, 30], [[176, 214], [172, 462], 7, 16], [[157, 444], [172, 480], 6, 12], [[180, 70], [72, 128], 7, 9]],
   streams: [{ line: [[177, 157], [171, 161], [165, 160], [157, 159]], w: 1.5 }, { line: [[147, 159], [138, 160.5], [131, 160], [125, 163]], w: 2.6 }],
   reeds: [[104, 166, 14], [98, 168, 14], [150, 158, 13], [152, 158, 13], [110, 164, 7], [118, 172, 5]],
   /** Ground that people keep clear of ash. */
@@ -160,7 +168,12 @@ export function landOf(level) {
   const def = level.chapter, pois = def.pois ?? {}, own = pois.heuacker && pois.feuerhuegel ? DISTELGRUND : {}, T = level.terrain, water = def.terrain?.water;
   const most = (list) => (list?.length ? (x, z) => { let k = 0; for (const c of list) k = Math.max(k, inside(x, z, c)); return k; } : () => 0);
   const path = def.terrain?.path ?? [], street = own.street;
-  const pools = (water?.pools ?? []).map((p) => ({ x: p.at[0], z: p.at[1], r: p.r, y: p.level ?? water.level ?? 0 })), views = own.views ?? [];
+  const spans = (def.props ?? []).filter((p) => p.type === 'bridge').map((p) => { const a = typeof p.at === 'string' ? pois[p.at] : p.at, yaw = p.rot ?? 0; return { x: a[0], z: a[1], c: Math.cos(yaw), q: Math.sin(yaw), hw: Math.max(2.4, p.width ?? 3.4) / 2, hl: Math.max(6, p.length ?? 12) / 2 }; });
+  // the level lays its water over the ground that people walk on; here it stands below the planks of the bridge
+  const lower = Math.min(99, ...spans.map((b) => Math.min(...[-3, -1.5, 0, 1.5, 3].map((d) => T.heightAt(b.x + b.q * d, b.z + b.c * d))) - 0.10));
+  const pools = (water?.pools ?? []).map((p) => ({ x: p.at[0], z: p.at[1], r: p.r, y: Math.min(p.level ?? water.level ?? 0, lower) })), views = own.views ?? [];
+  /** Under a bridge the ground is taken away (feet walk on the planks): how much. */
+  const dug = (x, z) => { let k = 0; for (const b of spans) { const dx = x - b.x, dz = z - b.z, lx = Math.abs(dx * b.c - dz * b.q), lz = Math.abs(dx * b.q + dz * b.c); if (lx < b.hw && lz < b.hl) k = Math.max(k, smooth(b.hl, b.hl - 2.6, lz)); } return k * 0.75; };
   const props = (type) => (def.props ?? []).filter((p) => p.type === type);
   const spots = (type) => props(type).map((p) => [...(typeof p.at === 'string' ? pois[p.at] : p.at), p.r ?? 8, p.density ?? 0.5]);
   const flowers = spots('flowers'), graves = spots('graves'), fields = spots('grassfield'), bushes = spots('bushes');
@@ -185,7 +198,7 @@ export function landOf(level) {
     /** Height of the water over a point, −99 where there is none. */
     waterAt(x, z) {
       let y = -99;
-      const h = T.heightAt(x, z);
+      const h = T.heightAt(x, z) - dug(x, z);
       for (const p of pools) if (h < p.y && Math.hypot(x - p.x, z - p.z) < p.r + 9) y = Math.max(y, p.y);
       for (const s of own.streams ?? []) { const d = toLine(x, z, s.line) + (noise(x / 1.9, z / 1.9, 91) - 0.5) * s.w * 0.7, k = s.w - d; if (k > 0) y = Math.max(y, h + 0.07 * smooth(0, s.w * 0.55, k) - 0.01); }
       return y;
@@ -195,7 +208,7 @@ export function landOf(level) {
       const all = [...props('tree').map((p) => [p.at[0], p.at[1], 1.2, p.species ?? 'oak', 0]), ...props('forest').map((p) => [p.at[0], p.at[1], p.r, p.species ?? 'oak', 1])];
       return (x, z) => { let best = null, most2 = 1e9; for (const [a, b, r, s, wide] of all) { const d = Math.hypot(x - a, z - b) / r + wide; if (d < most2 && d < 1.06 + wide) { most2 = d; best = s; } } return best; };
     })(),
-    path,
+    path, dug, spans, /** Ground as it is seen: H, dug out under bridges. */ bed: (x, z) => T.heightAt(x, z) - dug(x, z),
   };
 }
 
@@ -335,22 +348,24 @@ export const reachOf = (r) => 1 - 0.86 * r ** 0.42;
 export function plantCover(level, maps, clear, houses, land, tileOf) {
   const T = level.terrain, [sx, sz] = level.size, cells = new Map(), KEEP = 1000;
   let made = 0;
+  const open = new Map();                                  // cells that are half sown
   const pack = (list) => {
     list.sort((a, b) => a.r - b.r);
     const n = list.length, A = new Float32Array(n * 4), B = new Float32Array(n * 4), U = new Float32Array(n * 2), W = new Float32Array(n), V = new Uint8Array(n);
     list.forEach((g, i) => { A.set([g.x, g.y, g.z, g.s], i * 4); B.set([g.c, g.q, g.t, g.r], i * 4); U.set(tileOf[g.v], i * 2); W[i] = reachOf(g.r); V[i] = g.v; });
     return { A, B, U, W, V, n };
   };
-  function make(ci, cj) {
+  /** Works in small steps: a step ends at every `yield`, so that sowing never holds a picture up. */
+  function* make(ci, cj) {
     const X = ci * CELL, Z = cj * CELL, mx = X + CELL / 2, mz = Z + CELL / 2, e0 = T.edgeAt(mx, mz);
     if (e0 > 13 + 6 || mx < 0 || mz < 0 || mx > sx || mz > sz) return null;
     const rnd = makeRandom((ci * 73856093) ^ (cj * 19349663) ^ 991), free = clear.near(mx, mz, 8), near = [], far = [], plants = [], litter = [], swathes = [], step = 0.33;
     const homes = houses.filter((o) => Math.hypot(mx - o.x, mz - o.z) < 16), low = land.pools.length > 0 && land.toWater(mx, mz) < 16, special = land.special;
-    const H = (x, z) => T.heightAt(x, z), dry = (x, z) => !low || land.waterAt(x, z) < H(x, z);
+    const H = (x, z) => T.heightAt(x, z), dry = (x, z) => !low || (land.waterAt(x, z) < H(x, z) && !land.dug(x, z));
     // slopes that look away from the low sun: what grows there must not shine while its ground lies in shade
     const sunny = (x, z) => { if (e0 < -3) return 1; const n = T.normalAt(x, z, _n); return 0.52 + 0.48 * smooth(-0.10, 0.14, n.x * -0.36 + n.y * 0.165 + n.z * 0.92); };
     const tuft = (x, z, v, s, r = 0.12 + rnd() * 0.45, t = 0.85 + rnd() * 0.3) => near.push(item(x, H(x, z) - 0.03, z, rnd() * 6.283, s, t, { r, v }));
-    for (let z = Z + step / 2; z < Z + CELL; z += step) for (let x = X + step / 2; x < X + CELL; x += step) {
+    for (let z = Z + step / 2; z < Z + CELL; z += step) { yield; for (let x = X + step / 2; x < X + CELL; x += step) {
       const a = rnd(), b = rnd(), c = rnd(), d = rnd(), px = x + (rnd() - 0.5) * step, pz = z + (rnd() - 0.5) * step, e = T.edgeAt(px, pz);
       if (e > 13) continue;
       const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), pave = maps.pave(px, pz), field = maps.field(px, pz), clump = noise(px / 2.3, pz / 2.3, 13), patch = noise(px / 8, pz / 8, 14);
@@ -358,18 +373,19 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
       let keep = (1 - smooth(0.10, 0.80, p)) * (1 - m) * (1 - 0.72 * l) * (0.62 + 0.8 * smooth(0.25, 0.7, clump * 0.6 + patch * 0.4)) * (1 - 0.93 * smooth(0.12, 0.45, pave));
       if (stub > 0.35) { if (a < 0.62 * (1 - smooth(0.2, 0.8, p)) && free(px, pz) > 0.15) tuft(px, pz, b < 0.86 ? STUB : 3, b < 0.86 ? 0.9 + 0.35 * c : 0.42 + 0.2 * c, d * 0.9); continue; }
       if (heath > 0.2) keep *= 0.55 + 0.45 * (1 - heath);
+      if (keep < 0.24) keep *= smooth(0.05, 0.24, keep);           // no lonely stars of grass on bare earth
       if (a > keep || free(px, pz) < 0.12 || (e > 0 && T.normalAt(px, pz, _n).y < 0.76) || (low && !dry(px, pz))) continue;
       // species grow in their own patches: high grass, last year's grass, short turf where people walk, clover, fresh grass between
       const high = noise(px / 11, pz / 11, 17), old = noise(px / 9, pz / 9, 19), cl = noise(px / 3.4, pz / 3.4, 29), edge = smooth(0.02, 0.30, p);
       let v = 0;
-      if (edge > 0.25 + 0.5 * c || patch < 0.26) v = 3; else if (cl > 0.77) v = 4; else if (high > 0.56 + 0.2 * (d - 0.5)) v = b < 0.45 ? 1 : 0; else if (old > 0.67 + 0.3 * (d - 0.5)) v = 2; else if (d < 0.16) v = 3;
+      if (edge > 0.25 + 0.5 * c || patch < 0.26 || pave > 0.15) v = cl > 0.70 && pave > 0.15 ? 4 : 3; else if (cl > 0.77) v = 4; else if (high > 0.56 + 0.2 * (d - 0.5)) v = b < 0.45 ? 1 : 0; else if (old > 0.67 + 0.3 * (d - 0.5)) v = 2; else if (d < 0.16) v = 3;
       if (heath > 0.2) { if (d < 0.75 * heath * smooth(0.30, 0.62, noise(px / 3.8, pz / 3.8, 33) * 0.6 + heath * 0.5)) v = HEATH; else if (v < 2 || v === 4) v = c < 0.6 ? 3 : 2; }
-      const s = (v === HEATH ? 0.62 + 0.45 * c : v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * edge);
+      const s = (v === HEATH ? 0.62 + 0.45 * c : v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * edge) * (1 - 0.45 * smooth(0.10, 0.5, pave)) * (0.55 + 0.45 * smooth(0.08, 0.50, keep));
       (v < 3 && a < 0.42 * keep ? far : near).push(item(px, H(px, pz) - 0.03, pz, c * 6.283, s, (0.78 + d * 0.40) * sunny(px, pz), { r: b * 0.999, v }));
-    }
+    } }
     // single plants: ferns, bushes, rosettes, reeds
     const put = (kind, x, z, s, t = 1, y = -0.03) => plants.push(item(x, H(x, z) + y, z, rnd() * 6.283, s, t * (0.85 + rnd() * 0.3) * sunny(x, z), { kind }));
-    for (let z = Z + 0.6; z < Z + CELL; z += 1.25) for (let x = X + 0.6; x < X + CELL; x += 1.25) {
+    for (let z = Z + 0.6; z < Z + CELL; z += 1.25) { yield; for (let x = X + 0.6; x < X + CELL; x += 1.25) {
       const px = x + (rnd() - 0.5) * 1.2, pz = z + (rnd() - 0.5) * 1.2, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd(), r3 = rnd(), q = rnd();
       if (e > 19 || T.normalAt(px, pz, _n).y < 0.80 || free(px, pz) < 0.55 || homes.some((o) => Math.hypot(px - o.x, pz - o.z) < o.w * 0.75)) continue;
       const p = maps.path(px, pz), wood = noise(px / 6, pz / 6, 23), stub = maps.field(px, pz) > 0.62, wet = low && !dry(px, pz), shrubs = special ? land.bushes(px, pz) : 0;
@@ -380,16 +396,16 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
       }
       if (shrubs > 0 && p < 0.12 && r > 1 - shrubs * 0.35) put(r2 < 0.45 ? 'bushA' : 'bushB', px, pz, 0.55 + r3 * 0.6, 0.95);
       if (e < 3 && p < 0.72 && r2 < 0.42 && !stub && maps.pave(px, pz) < 0.10) put(q < 0.32 ? 'weed0' : q < 0.6 ? 'weed1' : q < 0.82 ? 'dand0' : 'dand1', px, pz, 0.75 + r3 * 0.6, 1);
-    }
-    if (low) for (let z = Z + 0.35; z < Z + CELL; z += 0.72) for (let x = X + 0.35; x < X + CELL; x += 0.72) {      // reeds stand in shallow water and on its edge; lilies lie on the quiet parts
+    } }
+    if (low) for (let z = Z + 0.35; z < Z + CELL; z += 0.72) { yield; for (let x = X + 0.35; x < X + CELL; x += 0.72) {      // reeds stand in shallow water and on its edge; lilies lie on the quiet parts
       const px = x + (rnd() - 0.5) * 0.7, pz = z + (rnd() - 0.5) * 0.7, r = rnd(), r2 = rnd(), r3 = rnd(), want = land.reeds(px, pz), h = H(px, pz), deep = Math.max(...land.pools.map((o) => (Math.hypot(px - o.x, pz - o.z) < o.r + 6 ? o.y - h : -9)));
       if (free(px, pz) < 0.6 || deep < -0.55) continue;
       const bed = noise(px / 3.1, pz / 3.1, 63), run = land.streams.some((s) => toLine(px, pz, s.line) < s.w * 0.9);
-      if (deep < 0.42 && !run && T.pathDistance(px, pz) > 3.4 && r < want * smooth(0.36, 0.60, bed) * 1.1) plants.push(item(px, Math.max(h, -0.75) - 0.04, pz, r2 * 6.28, 0.72 + 0.50 * r3, 0.85 + r2 * 0.3, { kind: bed > 0.56 ? 'reed1' : 'reed0' }));
+      if (deep < 0.42 && !run && T.pathDistance(px, pz) > 3.4 && r < want * smooth(0.36, 0.60, bed) * 1.1) plants.push(item(px, Math.max(h, land.pools[0].y - 0.25) - 0.04, pz, r2 * 6.28, 0.72 + 0.50 * r3, 0.85 + r2 * 0.3, { kind: bed > 0.54 && r2 < 0.55 && T.pathDistance(px, pz) > 9 ? 'reed1' : 'reed0' }));
       else if (deep > 0.45 && !run && noise(px / 4, pz / 4, 67) > 0.56 && r < 0.42) litter.push(item(px, land.pools[0].y + 0.004, pz, r2 * 6.283, 0.75 + r3 * 0.6, 0.9 + r2 * 0.2, { k: 2 }));
-    }
+    } }
     // flowers in drifts, nettles by walls and fences, fallen leaves under trees and twigs anywhere
-    for (let z = Z + 0.45; z < Z + CELL; z += 0.9) for (let x = X + 0.45; x < X + CELL; x += 0.9) {
+    for (let z = Z + 0.45; z < Z + CELL; z += 0.9) { yield; for (let x = X + 0.45; x < X + CELL; x += 0.9) {
       const px = x + rnd() - 0.5, pz = z + rnd() - 0.5, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd(), r3 = rnd();
       if (e > 9 || T.normalAt(px, pz, _n).y < 0.86) continue;
       const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), room = free(px, pz), pave = maps.pave(px, pz), field = maps.field(px, pz), wanted = special ? land.flowers(px, pz) : 0, wet = low && !dry(px, pz);
@@ -400,12 +416,12 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
         else if (room < 1.3 && room > 0.35 && r < 0.42) tuft(px, pz, NETTLE, 0.75 + r2 * 0.6, 0.12 + r3 * 0.45);
       }
       if (room > 0.35 && !wet && _n.y > 0.965) { const want = 0.05 + 0.75 * l + 0.10 * noise(px / 5, pz / 5, 43); if (r2 < want * 0.75 && m < 0.4) litter.push(item(px, H(px, pz) - 0.004, pz, rnd() * 6.283, 0.65 + r3 * 0.6, 0.75 + r * 0.4, { k: rnd() < 0.72 ? 0 : 1 })); }
-    }
+    } }
     // cut hay in rows across the field, left lying; where they start nobody has mown any more
     if (special && land.stubble(mx, mz) > 0) for (let row = Math.floor((X * 0.82 - (Z + CELL) * 0.57) / 3.1); row <= Math.ceil(((X + CELL) * 0.82 - Z * 0.57) / 3.1); row++) for (let t = Math.floor((X * 0.57 + Z * 0.82) / 1.75) - 1; t <= ((X + CELL) * 0.57 + (Z + CELL) * 0.82) / 1.75; t++) {
       const spot = (k) => { const u = row * 3.1 + (noise(k * 0.21, row * 7.3, 65) - 0.5) * 0.9, v = k * 1.75; return [u * 0.82 + v * 0.57, v * 0.82 - u * 0.57]; }, lies = (k) => { const [a, b] = spot(k); return land.stubble(a, b) >= 0.45 && noise(k * 0.16, row * 3.1, 69) >= 0.34 && maps.path(a, b) <= 0.30; };
       const [x, z] = spot(t);
-      if (x < X || z < Z || x >= X + CELL || z >= Z + CELL || !lies(t) || free(x, z) < 0.9) continue;
+      if (x < X || z < Z || x >= X + CELL || z >= Z + CELL || !lies(t) || free(x, z) < 0.9 || T.normalAt(x, z, _n).y < 0.955) continue;       // on a slope it would hang in the air
       const end = !lies(t - 1) || !lies(t + 1);                        // where a row stops it runs out in a small heap
       const yaw = Math.atan2(-0.82, 0.57) + (noise(t * 0.3, row, 70) - 0.5) * 0.3 + (end ? (rnd() - 0.5) * 1.6 : 0) + (rnd() < 0.5 ? Math.PI : 0);
       swathes.push(item(x, H(x, z) - 0.01, z, yaw, (end ? 0.62 : 0.95) + rnd() * 0.2, 0.88 + rnd() * 0.24));
@@ -423,15 +439,17 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
       todo ??= Array.from({ length: Math.ceil(sx / CELL) * Math.ceil(sz / CELL) }, (_, k) => [k % Math.ceil(sx / CELL), Math.floor(k / Math.ceil(sx / CELL))]);
       let best = -1, most = 1e9;
       for (let k = 0; k < todo.length; k++) { const d = Math.abs((todo[k][1] + 0.5) * CELL - z); if (d < most) { most = d; best = k; } }
-      while (best >= 0) { const [i, j] = todo[best]; todo[best] = todo[todo.length - 1]; todo.pop(); if (cells.has(i + j * 1000)) return true; this.at(i, j, true); return true; }
+      while (best >= 0) { const [i, j] = todo[best]; todo[best] = todo[todo.length - 1]; todo.pop(); const id = i + j * 1000; if (!cells.has(id) && this.at(i, j, true, performance.now() + 1.2) === undefined) todo.push([i, j]); return true; }
       return false;
     },
-    /** @param {boolean} build make it if it is not there yet; undefined = not yet made */
-    at(i, j, build) {
+    /** @param {boolean} build make it if it is not there yet, until the clock shows `until`; undefined = not yet made */
+    at(i, j, build, until = Infinity) {
       const id = i + j * 1000;
       let c = cells.get(id);
       if (c === undefined && build) {
-        c = make(i, j); cells.set(id, c);
+        const job = open.get(id) ?? make(i, j);
+        for (;;) { const step = job.next(); if (step.done) { c = step.value; break; } if (performance.now() > until) { open.set(id, job); return undefined; } }
+        open.delete(id); cells.set(id, c);
         if (cells.size > KEEP) for (const [k, o] of cells) if (o && turn - o.used > 40) { cells.delete(k); if (cells.size <= KEEP * 0.8) break; }
       }
       if (c) c.used = turn;

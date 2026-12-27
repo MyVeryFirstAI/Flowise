@@ -1,0 +1,56 @@
+[
+{
+"name": "stoss",
+"hero": "dwarf",
+"foes": [
+{
+"f": 3
+},
+{
+"f": 2.5,
+"s": 2
+},
+{
+"f": 2.5,
+"s": -2.5
+}
+],
+"do": "X.cast('erdstoss')",
+"n": 4,
+"every": 0.25,
+"cols": 3
+},
+{
+"name": "spalt",
+"foes": [
+{
+"f": 2.2
+},
+{
+"f": 4.5
+}
+],
+"do": "X.press('attack',0.7)",
+"n": 5,
+"every": 0.22,
+"hero": "dwarf",
+"cols": 3
+},
+{
+"name": "wall",
+"foes": [
+{
+"f": 5
+},
+{
+"f": 3,
+"s": 3
+}
+],
+"do": "X.cast('runenwall')",
+"n": 3,
+"every": 0.4,
+"hero": "dwarf",
+"cols": 3
+}
+]

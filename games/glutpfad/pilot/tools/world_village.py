@@ -575,7 +575,7 @@ def roof_at(w, d, y, rise, over, thick, sag):
     return f, ln
 
 
-def mend(M, f, ln, x, t, side, w, h, tint=(1.24, 1.13, .94), layer=THATCH, seed=0, rods=True):
+def mend(M, f, ln, x, t, side, w, h, tint=(1.10, 1.03, .92), layer=THATCH, seed=0, rods=True):
     """A newer bundle of straw, a tarpaulin or boards laid over a hole of a roof."""
     if M.lod == 2:
         return
@@ -584,7 +584,10 @@ def mend(M, f, ln, x, t, side, w, h, tint=(1.24, 1.13, .94), layer=THATCH, seed=
     e = noise(np.stack([u * 2, v * 2, u * 0], 1), 1.4, 40 + seed)
     rag = noise(np.stack([u * 5, u * 0 + seed, u * 0], 1), 1.6, 41 + seed)
     lift = (.060 if layer == THATCH else .075) * np.minimum(np.clip((1.02 - np.abs(u)) * 5, 0, 1), np.clip(np.minimum(v * 2.2, 1.02 - v if layer != THATCH else 1.012 - v) * (6 if layer != THATCH else 14), 0, 1))
-    v0, v = v, v * (1 + (.16 * rag if layer == THATCH else 0)) if M.lod == 0 else v
+    v0 = v
+    if layer == THATCH:                                                     # a bundle has no straight edge: sides and foot run out unevenly
+        side_rag = noise(np.stack([v * 4, np.sign(u) * 3 + seed, u * 0], 1), 1.3, 43 + seed)
+        u, v = u * (1 + .20 * side_rag * np.abs(u)) * (.86 + .14 * np.sin(v * 2.6)), v * (1 + .30 * rag)
     P = np.array([f(x + a * w / 2 * (1 + .06 * b), t + (c + .05 * b) * h / ln, side, l + (.02 * b if l > 0 else -.02)) for a, c, b, l in zip(u, v, e, lift)])
     T = [q for i in range(nx - 1) for j in range(nt - 1) for a in [i * nt + j] for q in ([a, a + 1, a + nt + 1], [a, a + nt + 1, a + nt])]
     T = np.array(T)[:, ::1 if side > 0 else -1]
@@ -881,7 +884,7 @@ def house(k, lod):
             plain_roof(M, ww, dd, top + .02, rise, ov, th, THATCH, 2.6, (1.0, .97, .9))
         f, ln = roof_at(ww, dd, top + .02, rise, ov, th, c['sag'])
         for a, t, s, mw, mh in c['mends']:
-            mend(M, f, ln, a, t, s, mw, mh, seed=int(a * 7) + k, tint=(1.24, 1.13, .94))
+            mend(M, f, ln, a, t, s, mw, mh, seed=int(a * 7) + k)
         if lod == 0:
             for j in range(9):                                                # cushions of moss
                 s, a, t = (1, -1)[j % 2], rng.uniform(-ww / 2, ww / 2), rng.uniform(.15, .95)
@@ -1227,7 +1230,7 @@ def rounds(M, prof, n, layer, tex, holes=(), step=.4, disp=.05, seed=0, depth=.5
     Rm = prof[:, 0].mean()
     ed = [c for a, y, w, h in holes for c in (a - w / 2 / R(y), a + w / 2 / R(y))]
     ed = [c % TAU for c in ed]
-    an = edges(0, TAU, ed, max(st / Rm, TAU / 64 if M.lod == 0 else TAU / (20, 9)[M.lod - 1]))
+    an = edges(0, TAU, ed, max(st / Rm, TAU / 64 if M.lod == 0 else TAU / 20) if M.lod < 2 else TAU / 14)          # far away: round enough for the outline
     ys = edges(prof[0, 1], prof[-1, 1], [*prof[1:-1, 1], *[c for a, y, w, h in holes for c in (y, y + h)]], st)
     A, Y = [q.ravel() for q in np.meshgrid(an, ys, indexing='ij')]
     na, ny = len(an), len(ys)
@@ -1274,9 +1277,11 @@ def surround(M, w, h, arch=True, t=.26, dep=.22, tint=(.92, .92, .9)):
     rng = M.rng
     n = max(2, int(round(h / .42)))
     for s in (-1, 1):
+        cut = np.r_[0, np.cumsum(rng.uniform(.72, 1.35, n))]                 # courses of unequal height
+        cut *= h / cut[-1]
         for k in range(n):
-            ww = t * (1.35 if k % 2 else .95)
-            M.box(ww, h / n * .96, dep, s * (w / 2 + ww / 2 - .02), k * h / n, rng.uniform(-.02, .02), CUT, wob=.022, cham=.11, seg=.5, tint=np.array(tint) * rng.uniform(.8, 1.1), tex=1.5, back=False)
+            ww = t * ((1.35 if k % 2 else .95) + rng.uniform(-.22, .26))
+            M.box(ww, (cut[k + 1] - cut[k]) * .97, dep + rng.uniform(-.03, .05), s * (w / 2 + ww / 2 - .02), cut[k], rng.uniform(-.025, .025), CUT, wob=.034, cham=.17, seg=.5, tint=np.array(tint) * rng.uniform(.8, 1.1), tex=1.5, back=False)
     if arch:                                                                # wedge stones along a flat ellipse, joint on joint
         m = 9
         ax, ay = w / 2 + t * .55, (w / 2 + t * .55) * .56

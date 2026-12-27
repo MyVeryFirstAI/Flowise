@@ -52,7 +52,7 @@ export function createWater({ land, level, stones = [], step = 0.5 }) {
   const vertex = (i, j) => {
     const k = j * nx + i;
     if (id[k] >= 0) return id[k];
-    const x = x0 + i * step, z = z0 + j * step, h = T.heightAt(x, z);
+    const x = x0 + i * step, z = z0 + j * step, h = land.bed(x, z);
     // on a run the surface lies on the ground; dry corners of its cells dive under it
     let y = wet[k] > -90 ? wet[k] : level0, dx = -1, dz = 0.12, speed = 0.22, near = 1e9, foam = 0;
     for (const s of streams) for (let q = 1; q < s.line.length; q++) {
@@ -75,7 +75,7 @@ export function createWater({ land, level, stones = [], step = 0.5 }) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 4)); g.setIndex(index); g.computeBoundingSphere();
   const tone = { uFog: { value: new THREE.Color() }, uDensity: { value: 0.008 } };
   const make = (fine) => new THREE.ShaderMaterial({ name: `real:water${fine ? 'Fine' : ''}`, transparent: true, depthWrite: false, toneMapped: false, vertexShader: VERT.replace(/#include <logdepth.*\n/, ''), fragmentShader: FRAG(fine),
-    uniforms: { ...pick('tSkies', 'uSkyMix', 'uSkyTurn', 'tMask', 'uEye', 'uTime', 'uSunDir', 'uSunNear', 'uFires', 'uWarm', 'uFlick', ...(fine ? ['tLast', 'tLastZ', 'uLastVP', 'uLast'] : [])), ...tone } });
+    uniforms: { ...pick('tSkies', 'uSkyMix', 'uSkyDeep', 'uSkyTurn', 'tMask', 'uEye', 'uTime', 'uSunDir', 'uSunNear', 'uFires', 'uWarm', 'uFlick', ...(fine ? ['tLast', 'tLastZ', 'uLastVP', 'uLast'] : [])), ...tone } });
   const plain = make(false), fine = make(true), mesh = new THREE.Mesh(g, plain);
   mesh.name = 'real:water'; mesh.matrixAutoUpdate = false; mesh.renderOrder = 900;
   const s = g.boundingSphere; U.uWater.value.set(level0, s.center.x, s.center.z, s.radius);

@@ -19,10 +19,10 @@ const ROOT = new URL('../../', import.meta.url);
 const cache = new Map();                 // url → Promise of the finished asset
 const meter = new Map();                 // url → {loaded, total}
 const listeners = new Set();
-let limit = 4096, fineLimit = 4096;      // largest texture edge that is uploaded; `fine` is for the skin of the heroes
+let limit = 4096, fineLimit = 4096, reliefLimit = 4096;      // largest texture edge that is uploaded; `fine` is for the skin of the heroes
 
 /** Largest texture edge from now on (weak devices); larger pictures are scaled down while decoding. */
-export function setTextureLimit(px, fine = px) { limit = px; fineLimit = fine; }
+export function setTextureLimit(px, fine = px, relief = px) { limit = px; fineLimit = fine; reliefLimit = relief; }
 
 /** Bytes of everything asked for so far: {loaded, total} (total from the size list, else from the server). */
 export function loadedBytes() {
@@ -43,41 +43,55 @@ async function fromBundle([from, length], get) {
   return all.slice(from, from + length);
 }
 
-/** A mobile connection drops now and then: ask up to three times before giving up. */
+const STALL = 25000;                     // ms without a single byte: this connection is dead, take a new one
+/** A mobile connection drops now and then: ask up to four times before giving up, and go on where it broke off when the server can do that. */
 async function fetchBytes(path, get = fetch) {
   if (packed?.list[path]) return fromBundle(packed.list[path], get);
+  const got = { parts: [], size: 0, mark: null };
   for (let i = 1; ; i++) {
-    try { return await unpack(await fetchOnce(path, get)); } catch (err) {
-      meter.delete(path); tell();
-      if (i >= 3 || /HTTP 40[34]/.test(err.message)) throw err;
+    const before = got.size;
+    try { return await unpack(await fetchOnce(path, get, got)); } catch (err) {
+      if (/HTTP 40[34]|damaged/.test(err.message) || i >= 4 && got.size === before) { meter.delete(path); tell(); throw err; }
+      if (got.size > before) i = 1;                         // it came a bit further: that counts
       await new Promise((done) => { setTimeout(done, 500 * i); });
     }
   }
 }
 
-async function fetchOnce(path, get) {
-  const m = { loaded: 0, total: SIZES[path] ?? 0 };
-  meter.set(path, m);
-  tell();
-  const res = await get(new URL(path, ROOT));
-  if (!res.ok) { meter.delete(path); tell(); throw new Error(`${path}: HTTP ${res.status}`); }
-  const plain = !res.headers.get('content-encoding');
-  if (!m.total && plain) m.total = Number(res.headers.get('content-length')) || 0;
-  if (!res.body?.getReader) {
-    const all = await res.arrayBuffer();
-    m.loaded = m.total = all.byteLength; tell();
-    return all;
-  }
-  const parts = [], reader = res.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); m.loaded += value.byteLength; tell();
-  }
+async function fetchOnce(path, get, got) {
+  const m = meter.get(path) ?? { loaded: 0, total: SIZES[path] ?? 0 }, stop = new AbortController();
+  let alarm = 0;
+  const alive = () => { clearTimeout(alarm); alarm = setTimeout(() => stop.abort(new Error(`${path}: the connection stands still`)), STALL); };
+  meter.set(path, m); alive();
+  try {
+    const more = got.size > 0 && got.mark;                  // only the rest, and only if the file is still the same
+    const res = await get(new URL(path, ROOT), { signal: stop.signal, ...(more ? { headers: { Range: `bytes=${got.size}-`, 'If-Range': got.mark } } : {}) });
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    const plain = !res.headers.get('content-encoding');
+    if (!(more && res.status === 206 && res.headers.get('content-range')?.startsWith(`bytes ${got.size}-`))) {
+      if (res.status === 206) { got.mark = null; throw new Error(`${path}: not the part that was asked for`); }
+      got.parts = []; got.size = 0; got.mark = plain && res.headers.get('accept-ranges') === 'bytes' && !res.headers.get('etag')?.startsWith('W/') ? res.headers.get('etag') : null;
+    }
+    m.loaded = got.size; tell();
+    if (!m.total && plain && res.status === 200) m.total = Number(res.headers.get('content-length')) || 0;
+    if (!res.body?.getReader) {
+      const all = await res.arrayBuffer();
+      m.loaded = m.total = all.byteLength; tell();
+      return all;
+    }
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      alive();
+      got.parts.push(value); got.size += value.byteLength; m.loaded = got.size; tell();
+    }
+  } finally { clearTimeout(alarm); }
   m.total = m.loaded;
-  const out = new Uint8Array(m.loaded);
+  const out = new Uint8Array(got.size);
   let at = 0;
-  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  for (const p of got.parts) { out.set(p, at); at += p.byteLength; }
+  got.parts = []; got.size = 0; got.mark = null;
   tell();
   return out.buffer;
 }
@@ -191,6 +205,7 @@ const plainImages = (parser) => {
     const pbr = m.pbrMetallicRoughness ?? {};
     if (hero && /^skin/i.test(m.name ?? '')) size.set(image(pbr.baseColorTexture), fineLimit);
     if (hero && (ROOMY ? /^(skin|hair|cloth_coat)/i : /^skin/i).test(m.name ?? '')) { fine2k.add(image(pbr.baseColorTexture)); if (ROOMY && /^skin/i.test(m.name ?? '')) fine2k.add(image(m.normalTexture)); }
+    if (reliefLimit < limit) size.set(image(m.normalTexture), reliefLimit);
     size.set(image(pbr.metallicRoughnessTexture), limit < 2048 ? limit / 2 : limit);
   }
   parser.loadImageSource = (index) => {

@@ -25,6 +25,7 @@ const PAUSE = 900;                  // ms between two bodies, so that reading on
 
 export function createCast({ failed, spare = true, lenient = false }) {
   let queue = [], job = null, restT = 0, tries = new Map(), later = [];
+  const readying = new Set();                                          // here, but their pictures are still on the way to the graphics card: whoever is far off waits for that
   const bare = new Set(), spares = new Map(), gone = new Set();        // gone: for the tools only, bodies that nobody has made yet
   const fileOf = (id) => BODIES[id]?.file, ready = (id) => hasBody(id) && !isAsleep(fileOf(id));
   /** Load a body, or bring back one that was put to rest. @returns {Promise<boolean>} */
@@ -44,6 +45,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
   }
   function dressActor(actor) {
     if (!actor?.visual?.rig) return;
+    if (readying.has(actor.visual.id)) { conceal(actor); return; }
     if (!ready(actor.visual.id)) { if (BODIES[actor.visual.id] && !gone.has(actor.visual.id)) { conceal(actor); need(actor.visual.id); } return; }
     if (bare.has(actor)) reveal(actor);
     dress(actor.visual)?.setActive(true);
@@ -62,6 +64,8 @@ export function createCast({ failed, spare = true, lenient = false }) {
   }
   /** Tools: the old figure stands in for a body whose file does not exist yet. */
   function giveUp(id) { gone.add(id); for (const a of [...bare]) if (a.visual.id === id) reveal(a); }
+  /** Everybody of this body puts it on. */
+  function show(id) { readying.delete(id); for (const a of G.actors) if (a.visual?.id === id) dressActor(a); }
   function start(id) {
     const mine = job = { id };
     mine.done = fetchBody(id).then((tpl) => {
@@ -75,8 +79,11 @@ export function createCast({ failed, spare = true, lenient = false }) {
         return;
       }
       tries.delete(id);
-      for (const a of G.actors) if (a.visual?.id === id) dressActor(a);
-      cast.arrived?.(id);
+      if (cast.waiting === id) { show(id); cast.arrived?.(id); return; }
+      const warm = cast.arrived?.(id);
+      if (!warm) { show(id); return; }
+      readying.add(id);
+      warm.finally(() => { if (readying.has(id)) show(id); });
     });
     return mine.done;
   }
@@ -103,6 +110,8 @@ export function createCast({ failed, spare = true, lenient = false }) {
     /** Hear about a body that has just come (its shaders may need warming). */
     arrived: null,
     dressActor, keep, spares, bare, gone,
+    /** Bodies that are here and will appear from `beat` on without being on the field now. */
+    absent(beat) { return PARTS.filter((p) => p.to >= beat && ready(p.id) && !G.actors.some((a) => a.visual?.id === p.id)).map((p) => p.id); },
     /** What the chapter needs from `beat` on, soonest first. */
     plan(beat = 0) { queue = [...new Set([...bare].map((a) => a.visual.id))].filter((id) => !ready(id) && !gone.has(id)); tries.clear(); later = []; coming(beat); },
     /** Load these now. @returns {Promise<string[]>} ids that failed */
@@ -121,9 +130,10 @@ export function createCast({ failed, spare = true, lenient = false }) {
       for (const a of bare) if (!a.removed && a.group?.visible !== false && Math.hypot(a.pos.x - (G.camera.position.x), a.pos.z - G.camera.position.z) < NEAR) return a.visual.id;
       return null;
     },
-    get pending() { return queue.length + (job ? 1 : 0) + later.length; },
+    get pending() { return queue.length + (job ? 1 : 0) + later.length + readying.size; },
     update() {
       for (const a of bare) if (a.removed) bare.delete(a);
+      if (readying.size) { const near = cast.waiting; if (readying.has(near)) show(near); }
       const now = performance.now();
       if (later.length) { for (const l of later) if (l.at < now) need(l.id); later = later.filter((l) => l.at >= now); }
       if (!job && queue.length && (now > restT || cast.waiting)) start(queue.shift());
@@ -135,7 +145,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
         if (missed && !job && !later.some((l) => l.id === missed)) need(missed);
       }
     },
-    clear() { bare.clear(); for (const f of spares.values()) { f.group.removeFromParent(); f.dispose?.(); } spares.clear(); queue = []; later = []; },
+    clear() { bare.clear(); readying.clear(); for (const f of spares.values()) { f.group.removeFromParent(); f.dispose?.(); } spares.clear(); queue = []; later = []; },
   };
   return cast;
 }

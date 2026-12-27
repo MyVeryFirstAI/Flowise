@@ -14,8 +14,10 @@ import { G } from '../../src/core/ctx.js';
 import { feature, onTier } from './tier.js';
 
 const FAR = 26, GRAVITY = 9.81, TOP_SPEED = 11;
+const UP = 0.8, LONG = 0.22;
 const STEP = [0, 1 / 90, 1 / 150], MOST = [0, 6, 10];        // length and number of small steps, by level (feature 'cloth')
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3();
+const _tip = new THREE.Quaternion(), UPWARD = new THREE.Vector3(0, 1, 0);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /** Capsules of a grown man of 1.8 m; other bodies are scaled by the height of their hips. */
@@ -91,7 +93,7 @@ export function createCloth(body, spec) {
     l.ra = Math.max(l.ra, 0.03 * size); l.rb = Math.max(l.rb, 0.03 * size); if (/^thigh/.test(l.a.name) && /^shin/.test(l.b.name)) { l.way = d.normalize(); l.gone = [0, 0, 0]; }
   }
   const last = new THREE.Matrix4(), ground = new THREE.Vector4(0, 1, 0, -1e3), gust = Math.random() * 20;
-  let ready = false, asleep = false, held = false, time = 0, stepK = 0;
+  let ready = false, asleep = false, held = false, time = 0, stepK = 0, tumbled = false, rescue = 0;
 
   /** World matrices of the bones that matter, without touching the rest of the scene. */
   function pose() {
@@ -107,7 +109,8 @@ export function createCloth(body, spec) {
   }
   function reset() {
     pose(); targets(F1); P.set(F1); F0.set(F1); S.fill(0);
-    for (const l of limbs) limbEnds(l, true);
+    for (const l of limbs) { limbEnds(l, true); for (let j = 0; j < 6; j++) l.now[j] = l.p[j + 6]; }
+    if (closed) upright();
     last.copy(anchor.matrixWorld); ready = true;
   }
   function limbEnds(l, both) {
@@ -123,6 +126,7 @@ export function createCloth(body, spec) {
 
   /** Push the point (x, y, z) out of the limbs. Leaves the way in _n and returns its length, 0 = free. */
   function press(x, y, z, i) {
+    if (rescue > 0) { _n.set(0, 0, 0); return 0; }
     let deep = 0, nx = 0, ny = 0, nz = 0;
     for (const l of limbs) {
       const a = l.now, dx = a[3] - a[0], dy = a[4] - a[1], dz = a[5] - a[2], px = x - a[0], py = y - a[1], pz = z - a[2];
@@ -143,8 +147,34 @@ export function createCloth(body, spec) {
     return deep;
   }
 
+  /** The place outside of both legs next to a sewn place, seen from the axis of the body; into _n. */
+  function around(x, y, z) {
+    const e = anchor.matrixWorld.elements, ux = x - e[12], uz = z - e[14], l = Math.hypot(ux, uz) + 1e-6, dx = ux / l, dz = uz / l;
+    let r = l;
+    for (const q of limbs) {
+      if (q.sd < 0) continue;
+      const a = q.now, t = clamp((y - a[1]) / (Math.abs(a[4] - a[1]) > 1e-3 ? a[4] - a[1] : 1e-3), 0, 1), cx = a[0] + (a[3] - a[0]) * t - e[12], cz = a[2] + (a[5] - a[2]) * t - e[14];
+      const along = cx * dx + cz * dz, off = cx * dz - cz * dx, w = Math.max(q.fa, q.fb) + 0.03;
+      if (along > 0 && off * off < w * w) r = Math.max(r, along + Math.sqrt(w * w - off * off));
+    }
+    _n.set(e[12] + dx * r, y, e[14] + dz * r);
+  }
+
+  /** A skirt hangs down, however the pelvis is tipped: laid out along it, shins would stand outside from the first moment and stay there. */
+  function upright() {
+    const e = anchor.matrixWorld.elements, s = Math.hypot(e[0], e[1], e[2]);
+    if (e[5] < 0.35 * s) return;                                              // lies or tumbles
+    _w.set(e[4], e[5], e[6]).divideScalar(s); _tip.setFromUnitVectors(_w, UPWARD);
+    for (let i = cols * 3, n = cols; i < N * 3; i += 3, n++) {                // each thread hangs from its place at the belt
+      const a = (n % cols) * 3;
+      _v.set(F1[i] - F1[a], F1[i + 1] - F1[a + 1], F1[i + 2] - F1[a + 2]).applyQuaternion(_tip);
+      const y = Math.max(F1[a + 1] + _v.y, G.level?.heightAt ? G.level.heightAt(F1[a] + _v.x, F1[a + 2] + _v.z) + 0.012 : -1e9);
+      around(F1[a] + _v.x, y, F1[a + 2] + _v.z); _n.toArray(P, i);
+    }
+  }
+
   function step(h, k, fine, wx, wy, wz) {
-    const calm = Math.exp(-o.damp * h), air = 1 - Math.exp(-o.drag * h), lift = 1 - Math.exp(-o.drag * 2.6 * h);
+    const back = 1 - Math.exp(-16 * h), calm = Math.exp(-o.damp * h), air = 1 - Math.exp(-o.drag * h), lift = 1 - Math.exp(-o.drag * 2.6 * h);
     for (let i = cols * 3, n = cols; i < N * 3; i += 3, n++) {
       let vx = S[i], vy = S[i + 1] - GRAVITY * h, vz = S[i + 2];
       let rx = wx - vx, ry = wy - vy, rz = wz - vz;
@@ -153,8 +183,9 @@ export function createCloth(body, spec) {
       const v = Math.hypot(vx, vy, vz);
       if (v > TOP_SPEED) { const q = TOP_SPEED / v; vx *= q; vy *= q; vz *= q; }
       Q[i] = P[i]; Q[i + 1] = P[i + 1]; Q[i + 2] = P[i + 2];
-      const y = pull[(n / cols) | 0], tx = F0[i] + (F1[i] - F0[i]) * k, ty = F0[i + 1] + (F1[i + 1] - F0[i + 1]) * k, tz = F0[i + 2] + (F1[i + 2] - F0[i + 2]) * k;
+      const y = rescue > 0 ? Math.max(pull[(n / cols) | 0], back) : pull[(n / cols) | 0], tx = F0[i] + (F1[i] - F0[i]) * k, ty = F0[i + 1] + (F1[i + 1] - F0[i + 1]) * k, tz = F0[i + 2] + (F1[i + 2] - F0[i + 2]) * k;
       P[i] += vx * h; P[i + 1] += vy * h; P[i + 2] += vz * h;
+      if (rescue > 0) { around(tx, ty, tz); P[i] += (_n.x - P[i]) * y; P[i + 1] += (ty - P[i + 1]) * y; P[i + 2] += (_n.z - P[i + 2]) * y; hit[n] = 1; continue; }
       P[i] += (tx - P[i]) * y; P[i + 1] += (ty - P[i + 1]) * y; P[i + 2] += (tz - P[i + 2]) * y;
       hit[n] = 0;
     }
@@ -240,6 +271,8 @@ export function createCloth(body, spec) {
         for (let i = 0; i < N * 3; i += 3) { P[i] += jx * c; P[i + 1] += jy * c; P[i + 2] += jz * c; F1[i] += jx * c; F1[i + 1] += jy * c; F1[i + 2] += jz * c; }
         for (const l of limbs) for (let k = 0; k < 6; k++) l.p[k + 6] += [jx, jy, jz][k % 3] * c;
       }
+      // after a somersault the legs may stick out through the cloth: for a moment it lets them pass and falls back to where it was sewn
+      if (e[5] < 0.35 * scale) tumbled = true; else if (tumbled && e[5] > UP * scale) { tumbled = false; rescue = LONG; }
       last.copy(anchor.matrixWorld);
       F0.set(F1); targets(F1);
       for (const l of limbs) limbEnds(l, way > 0.5 + 14 * dt);
@@ -268,6 +301,7 @@ export function createCloth(body, spec) {
       }
       for (let s = 1; s <= steps; s++) step(h, s / steps, level > 1, 0.75 * blow, 0.05 * blow * Math.sin(t * 2.3), (0.35 + 0.25 * Math.sin(t * 0.9)) * blow);
       if (!(Math.abs(P[N * 3 - 1]) < 1e6)) { ready = false; reset(); }        // never let a broken number live on
+      rescue = Math.max(0, rescue - dt);
       api.write();
       return true;
     },

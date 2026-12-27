@@ -1,0 +1,49 @@
+[
+{
+"name": "hagel",
+"foes": [
+{
+"f": 9
+},
+{
+"f": 9,
+"s": 2
+},
+{
+"f": 7,
+"s": -1
+}
+],
+"do": "X.cast('pfeilhagel')",
+"n": 4,
+"every": 0.4,
+"hero": "elf",
+"cols": 3
+},
+{
+"name": "ranken",
+"foes": [
+{
+"f": 4
+},
+{
+"f": 7,
+"s": 0.5
+}
+],
+"do": "X.cast('dornenranken')",
+"n": 3,
+"every": 0.45,
+"hero": "elf",
+"cols": 3
+},
+{
+"name": "tau",
+"foes": [],
+"do": "X.cast('heilender_tau')",
+"n": 3,
+"every": 0.3,
+"hero": "elf",
+"cols": 3
+}
+]

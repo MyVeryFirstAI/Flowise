@@ -25,6 +25,7 @@ import { ENEMY_TYPES } from '../../src/entities/enemyTypes.js';
 import { BOSSES } from '../../src/entities/bosses.js';
 import { createScript } from '../../src/story/script.js';
 import { loadedBytes, onLoadProgress, setTextureLimit } from './glb.js';
+import { canSqueeze } from './squeeze.js';
 import { BODIES } from './realCharacter.js';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,7 +37,7 @@ export function prepareFiles({ quality = null, assets = null } = {}) {
   if (assets) for (const def of Object.values(BODIES)) def.file = `${assets}/${def.file.split('/').pop()}`;
   // Phones and tablets: 1024 pixels are enough for everything but the heroes' skin; the weakest get 1024 there, too.
   const memory = navigator.deviceMemory ?? 8;
-  if (isTouchFirst() || quality === 'low' || memory <= 4) setTextureLimit(1024, memory <= 3 || quality === 'low' ? 1024 : 2048);
+  if (isTouchFirst() || quality === 'low' || memory <= 4) setTextureLimit(1024, memory <= 3 || quality === 'low' ? 1024 : 2048, isTouchFirst() && !canSqueeze() ? 512 : 1024);        // relief in 512 where pictures cannot be packed (squeeze.js)
 }
 
 /**

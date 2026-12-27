@@ -1,5 +1,5 @@
 // Small things of the story in the realistic look: Veit's felt hat and his wick scissors (pilot/assets/things.glb, pilot/tools/build_dorf_things.py).
-//   const things = await installThings()     once, after the chapter runs or before; load errors only leave the old hat as it was
+//   const things = await installThings()     once, at any time (game.js: with the first files); without the file the old hat stays
 //   things.dispose()
 // The script of the chapter puts a `thing` of kind `hat` on hands and heads (src/world/things.js); here the same mesh gets the new shape, a place that fits
 // the new bodies, and his wick scissors sit behind its band. Veit wears it as long as he is on the scene, so that everybody knows
@@ -26,11 +26,14 @@ const fit = (mesh, kind, socket, id) => {
 
 export async function installThings() {
   let shapes = null, own = null;
-  try {
-    const { scene } = await loadAsset(FILE);
-    shapes = {};
-    scene.traverse((o) => { if (o.isMesh) shapes[o.name] = o; });
-  } catch (err) { console.warn(`[pilot] no hat: ${err?.message ?? err}`); return { dispose() {} }; }
+  for (let n = 1; !shapes; n++) {                                          // on a broken line: again and again, but ever more seldom
+    try {
+      const { scene } = await loadAsset(FILE), found = {};
+      scene.traverse((o) => { if (o.isMesh) found[o.name] = o; });
+      if (!found.hat || !found.scissors) throw new Error('hat or scissors are not in it');
+      shapes = found;
+    } catch (err) { console.warn(`[pilot] no hat yet: ${err?.message ?? err}`); if (n > 8) return { dispose() {} }; await new Promise((done) => { setTimeout(done, 4000 * n); }); }
+  }
   const make = (name) => { const m = new THREE.Mesh(shapes[name].geometry, shapes[name].material); m.name = `pilot:${name}`; m.castShadow = m.receiveShadow = true; return m; };
   /** The scissors behind the band of a hat. */
   const tuck = (hat) => { const m = make('scissors'); fit(m, 'scissors', 'band'); hat.add(m); };
@@ -60,5 +63,7 @@ export async function installThings() {
     if (own) put(own, head);
   }
   everyFrame.add(update);
-  return { update, FIT, dispose() { everyFrame.delete(update); own?.removeFromParent(); own = null; } };
+  /** One of each, for building the shaders before anybody wears them. */
+  const sample = () => { const hat = make('hat'); tuck(hat); return hat; };
+  return { update, FIT, sample, dispose() { everyFrame.delete(update); own?.removeFromParent(); own = null; } };
 }

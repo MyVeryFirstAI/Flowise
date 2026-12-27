@@ -9,6 +9,8 @@ import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
 import { feature } from './tier.js';
+import { createFoeEffects } from './effectsFoes.js';
+import { createHeroEffects } from './effectsHeroes.js';
 
 const DIR = 'pilot/assets/fx/';
 const FILES = { puff: 'puff.webp', burst: 'burst.webp', flame: 'flame.webp', flow: 'flame_v.png', bits: 'bits.webp', marks: 'marks.webp' };
@@ -24,8 +26,8 @@ const SOFT_MAX = 230, TINY_MAX = 760, FIRE_MAX = 52, INST = 16;
 const X = 0, Y = 1, Z = 2, VX = 3, VY = 4, VZ = 5, LIFE = 6, MAX = 7, S0 = 8, S1 = 9, ROT = 10, SPIN = 11, GRAV = 12, DRAG = 13, TURB = 14, PH = 15,
   R = 16, A = 19, KIND = 20, STREAK = 21, GROUND = 22, BOUNCE = 23, COOL = 24, FADE = 25, WIND = 26, TILE = 27, PS = 28;
 
-const ASH = [0.30, 0.30, 0.31], COLD = [0.44, 0.49, 0.55], EARTH = [0.29, 0.245, 0.19], SOIL = [0.20, 0.165, 0.11], SOOT = [0.045, 0.042, 0.040], STEAM = [0.62, 0.64, 0.66];
-const HOT = [14, 5.8, 1.35], EMBER = [9, 2.6, 0.42], WARM = [4.6, 2.5, 0.95], BLUE = [6, 9, 16], FIRE = [1, 0.74, 0.46];
+const ASH = [0.30, 0.30, 0.31], COLD = [0.44, 0.49, 0.55], EARTH = [0.29, 0.245, 0.19], DUSTY = [0.52, 0.46, 0.38], SOIL = [0.20, 0.165, 0.11], SOOT = [0.045, 0.042, 0.040], STEAM = [0.62, 0.64, 0.66];
+const HOT = [14, 5.8, 1.35], EMBER = [9, 2.6, 0.42], WARM = [4.6, 2.5, 0.95], RUNE = [2.2, 5.2, 9], DROP = [1.5, 1.9, 1.8], STEEL = [7, 7, 7.4], BLUE = [6, 9, 16], FIRE = [1, 0.74, 0.46];
 
 const rnd = (a, b) => a + (b - a) * Math.random();
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -184,16 +186,17 @@ void FX_MAIN() {
     float n = texture2D(tNoise, vU * 2.0 + vec2(uTime * 0.05, vLife.w)).r;
     heat *= 0.65 + 0.7 * n;
     a = t.a * fade * 0.75 * step(0.0, since);
-    c = vec3(0.010) * a + (vec3(4.2, 1.0, 0.09) * heat * heat * t.r * (0.5 + t.r) + vec3(0.9, 0.12, 0.01) * t.b * t.b * heat * heat) * vLook.x;
+    c = vec3(0.010) * a + (vec3(4.2, 1.0, 0.09) * heat * heat * t.r * (0.5 + t.r) + vec3(0.9, 0.12, 0.01) * t.b * t.b * heat * heat) * vLook.x * vLook.z;
   } else if (kind < 3.5) {                                 // prints: boot left, bare foot right
     vec2 u = vec2(vU.x * 0.5 + (kind > 2.5 ? 0.5 : 0.0), vU.y);
     t = tile(vec2(0.0), u); a = min(t.a * 1.9, 0.92) * fade; c = pow(t.rgb, vec3(2.2)) * uShine * a;
   } else if (kind < 4.5) {                                 // dust thrown over the ground
     t = tile(vec2(1.0, 0.0), vU); a = t.a * fade * smoothstep(0.0, 0.3, age); c = pow(t.rgb, vec3(2.2)) * uShine * a;
-  } else if (kind < 5.5) {                                 // a wave of light over the ground
-    vec2 q = vU * 2.0 - 1.0; float r = length(q), n = texture2D(tNoise, q * 0.8 + vLife.w).r, e = 1.0 - pow(1.0 - k, 2.2);
-    float d = e * 0.94 - r + (n - 0.5) * 0.10, w = smoothstep(0.0, 0.05, d) * exp(-max(d, 0.0) * 13.0), m = texture2D(tNoise, vec2(atan(q.y, q.x) * 1.6, r * 0.5 - e * 0.6)).g;
-    c = vec3(vLook.z, vLook.w, vLook.w * vLook.w * 0.55) * w * smoothstep(0.25, 0.75, m * 0.6 + n * 0.4) * pow(1.0 - k, 1.6) * vLook.x * smoothstep(1.0, 0.9, r);
+  } else if (kind < 5.5) {                                 // a front of heat runs over the ground: blades and crumbs flare up in it, behind it they go out
+    vec2 q = (vU * 2.0 - 1.0) * vLook.y; float r = length(q), e = 1.0 - pow(1.0 - k, 2.4), n = texture2D(tNoise, q * 0.21 + vLife.w).r, m = texture2D(tNoise, q * 0.83 - vLife.w).g, f = texture2D(tNoise, q * 2.9).b;
+    float d = e * vLook.y * 0.95 - r + (n - 0.5) * 1.3 + (m - 0.5) * 0.35, on = step(0.0, d), wide = 0.10 + 0.05 * vLook.y;
+    float burnt = on * exp(-d / wide) * smoothstep(0.42, 0.72, f * 0.75 + m * 0.35), light = exp(-abs(d) / (wide * 1.6)) * 0.055;
+    c = (vec3(vLook.z, vLook.w * 0.62, vLook.w * vLook.w * 0.16) * burnt * 2.2 + vec3(vLook.z, vLook.w, vLook.w * 0.5) * light) * pow(1.0 - k, 1.3) * vLook.x * smoothstep(1.0, 0.90, r / vLook.y);
   } else {                                                 // bed of coals
     vec2 q = vU * 2.0 - 1.0; float r = length(q), n = texture2D(tNoise, q * 0.55 + vLife.w).b, m = texture2D(tNoise, q * 0.35 + vec2(uTime * 0.045, -uTime * 0.03)).r, f = texture2D(tNoise, q * 1.7).g;
     float lump = smoothstep(0.16, 0.42, n), edge = smoothstep(1.0, 0.45, r + (f - 0.5) * 0.5), glow = smoothstep(0.30, 0.75, m) * (1.0 - 0.8 * lump) + 0.12 * (1.0 - lump);
@@ -224,7 +227,7 @@ void FX_MAIN() {
     c = vCol.rgb * mix(vec3(0.9, 0.16, 0.02), vec3(1.0, 0.55, 0.18), h) * h * h;
   } else {                                                 // lightning
     float d = abs(s * 2.0 - 1.0), e = smoothstep(0.0, 0.03, vAt.y) * smoothstep(1.0, 0.97, vAt.y);
-    c = (vCol.rgb * exp(-d * d * 9.0) * 0.12 + vec3(1.0, 1.15, 1.5) * smoothstep(0.10, 0.02, d) * 4.0) * vCol.a * e * smoothstep(1.0, 0.7, d);
+    c = (vCol.rgb * exp(-d * d * 7.0) * 0.24 + vec3(1.0, 1.15, 1.5) * smoothstep(0.36, 0.08, d) * 4.0) * vCol.a * e * smoothstep(1.0, 0.7, d);
   }
   gl_FragColor = vec4(c * clear, a * clear);
   fxExtra = vec4(vAt.z > 0.5 ? smoothstep(0.2, 0.5, c.r + c.b) * 8.0 : 0.0, 0.0, 0.0, a * clear);
@@ -422,8 +425,13 @@ export function createEffects() {
     tiny[o + GRAV] = -0.12; tiny[o + DRAG] = 0.9; tiny[o + TURB] = 1.6; tiny[o + FADE] = 0.25; tiny[o + WIND] = 0.15;
   }
 
+  /** A light that stands for this one picture (what carries it moves on). */
+  function gleam(x, y, z, size, c, bright, dt) {
+    const o = born(tiny, x, y, z, 0, 0, 0, dt * 0.6 + 1e-4, size, size, c, bright, 1); if (o >= 0) { tiny[o + MAX] = tiny[o + LIFE] * 1.4; tiny[o + FADE] = 0.001; }
+  }
+
   // tongues of fire that burn for a moment where a blow or an ability left them
-  const LICKS = 28, licks = Array.from({ length: LICKS }, () => ({ x: 0, y: 0, z: 0, size: 1, t: 1, life: 0, seed: 0 }));
+  const LICKS = 40, licks = Array.from({ length: LICKS }, () => ({ x: 0, y: 0, z: 0, size: 1, t: 1, life: 0, seed: 0 }));
   function lick(x, z, y, size, life, wait = 0) {
     let l = licks[0]; for (const c of licks) if (c.life - c.t < l.life - l.t) l = c;
     l.x = x; l.y = groundAt(x, z, y) - 0.04; l.z = z; l.size = size; l.t = -wait; l.life = life; l.seed = Math.random();
@@ -481,21 +489,32 @@ export function createEffects() {
     while (j > 0 && far[j - 1] > d) { far[j] = far[j - 1]; order[j] = order[j - 1]; j--; }
     far[j] = d; order[j] = id;
   }
+  /** Fill rate of a phone: a cloud covers a third of the picture at most, and when many stand over each other all of them shrink until about two pictures are left. */
+  const MOST = 0.33, FILL = 2.0; let crowd = 1;
   function draw(camera) {
-    const e = camera.matrixWorldInverse.elements;
+    const e = camera.matrixWorldInverse.elements, zoom = camera.projectionMatrix.elements, area = zoom[0] * zoom[5] / 4; let fill = 0;
     let n = 0;
     for (let i = 0; i < nSoft; i++) { const o = i * PS; put(e, i, n++, soft[o], soft[o + 1], soft[o + 2]); }
     for (let i = 0; i < nFlames; i++) { const f = flames[i]; put(e, 1000 + i, n++, f.x, f.y + 0.4, f.z); }
-    let b = 0;
+    let b = 0, skip = 0;
     for (let i = 0; i < n; i++, b += INST) {
       const id = order[i];
-      if (id < 1000) { write(soft, id * PS, b); continue; }
-      const f = flames[id - 1000];
+      if (id < 1000) {
+        write(soft, id * PS, b); const s = inst[b + 3], z = -far[i] - e[14], d = Math.max(z, 0.3);
+        if (s > d * 1.45 || inst[b + 11] < 0.004 || z < -0.4) { b -= INST; skip++; continue; }      // so near that it is as good as clear, or behind the camera: costs only
+        const o = id * PS, x = Math.abs(e[0] * soft[o] + e[4] * soft[o + 1] + e[8] * soft[o + 2] + e[12]), y = Math.abs(e[1] * soft[o] + e[5] * soft[o + 1] + e[9] * soft[o + 2] + e[13]);
+        if ((x - s * 0.71) * zoom[0] > d || (y - s * 0.71) * zoom[5] > d) { b -= INST; skip++; continue; }     // beside the picture
+        const cover = s * s / (d * d) * area, fit = crowd * Math.min(1, Math.sqrt(MOST / cover)); inst[b + 3] = s * fit;
+        fill += cover * fit * fit; continue;
+      }
+      const f = flames[id - 1000], near = Math.max(-far[i] - e[14], 0.5), side = Math.abs(e[0] * f.x + e[4] * f.y + e[8] * f.z + e[12]);
+      if ((side - f.size) * zoom[0] > near || -far[i] - e[14] < 0) { b -= INST; skip++; continue; }
+      fill += Math.min(MOST, f.size * f.size * 1.43 * f.tall / (near * near) * area);
       inst[b] = f.x; inst[b + 1] = f.y; inst[b + 2] = f.z; inst[b + 3] = f.size; inst[b + 4] = f.lx; inst[b + 5] = 0; inst[b + 6] = f.lz; inst[b + 7] = 0;
       inst[b + 8] = f.bright; inst[b + 9] = f.bright * 0.84; inst[b + 10] = f.bright * 0.66; inst[b + 11] = f.amp; inst[b + 12] = FLAME; inst[b + 13] = f.tall; inst[b + 14] = f.seed; inst[b + 15] = f.y;
     }
     for (let i = 0; i < nTiny; i++, b += INST) write(tiny, i * PS, b);
-    pGeo.instanceCount = n + nTiny; pMesh.visible = pGeo.instanceCount > 0;
+    effects.stats.fill = fill; crowd += (clamp(crowd * Math.sqrt(FILL / Math.max(fill, 0.01)), 0.55, 1) - crowd) * 0.5; pGeo.instanceCount = n - skip + nTiny; pMesh.visible = pGeo.instanceCount > 0;
     if (b) { pBuf.clearUpdateRanges(); pBuf.addUpdateRange(0, b); pBuf.needsUpdate = true; }
   }
 
@@ -529,7 +548,7 @@ export function createEffects() {
   mGeo.attributes.position.onUpload(() => { for (const t of mAttr) t.clearUpdateRanges(); });
 
   // ── ribbons: torn air, burning blade, lightning
-  const BANDS = 14, ROWS = 26, bPos = new Float32Array(BANDS * ROWS * 6), bCol = new Float32Array(BANDS * ROWS * 8), bAt = new Float32Array(BANDS * ROWS * 6), bIndex = [];
+  const BANDS = 20, ROWS = 26, bPos = new Float32Array(BANDS * ROWS * 6), bCol = new Float32Array(BANDS * ROWS * 8), bAt = new Float32Array(BANDS * ROWS * 6), bIndex = [];
   for (let n = 0; n < BANDS; n++) for (let i = 0; i < ROWS - 1; i++) { const a = (n * ROWS + i) * 2; bIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   const bGeo = new THREE.BufferGeometry(); bGeo.setIndex(bIndex);
   const bAttr = [['position', bPos, 3], ['aCol', bCol, 4], ['aAt', bAt, 3]].map(([n, a, k]) => { const t = new THREE.BufferAttribute(a, k).setUsage(THREE.DynamicDrawUsage); bGeo.setAttribute(n, t); return t; });
@@ -610,13 +629,13 @@ export function createEffects() {
       const f2 = f * f, f3 = f2 * f, w0 = 0.5 * (2 * f2 - f3 - f), w1 = 0.5 * (3 * f3 - 5 * f2 + 2), w2 = 0.5 * (4 * f2 - 3 * f3 + f), w3 = 0.5 * (f3 - f2), at = (k) => p[a + k] * w0 + p[c + k] * w1 + p[d + k] * w2 + p[e + k] * w3;
       const age = p[c + 6] + (p[d + 6] - p[c + 6]) * f, v = p[c + 7] + (p[d + 7] - p[c + 7]) * f, left = clamp(1 - age / keep, 0, 1);
       if (fire) row(i, at(0), at(1), at(2), at(3), at(4), at(5), 2.1, 2.1, 2.1, left * smooth(1.5, 10, v), i / (ROWS - 1), 1);
-      else row(i, at(0), at(1), at(2), at(3), at(4), at(5), r, g, bl, left * smooth(5, 20, v) * smooth(0, 0.12, i / (ROWS - 1) + 0.04) * 0.22, i / (ROWS - 1), 0);
+      else row(i, at(0), at(1), at(2), at(3), at(4), at(5), r, g, bl, left * smooth(5, 20, v) * smooth(0, 0.12, i / (ROWS - 1) + 0.04) * 0.40, i / (ROWS - 1), 0);
     }
     used++;
   }
 
   // lightning: a crooked path that jumps to a new one a few times while it lasts
-  const bolts = Array.from({ length: 6 }, () => ({ t: 1, dur: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), width: 0.1, r: 1, g: 1, bl: 1, off: new Float32Array(ROWS * 2), next: 0, jag: 0.5 }));
+  const bolts = Array.from({ length: 14 }, () => ({ t: 1, dur: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), width: 0.1, r: 1, g: 1, bl: 1, off: new Float32Array(ROWS * 2), next: 0, jag: 0.5, flick: 1 }));
   function crook(b) {
     const o = b.off, n = ROWS - 1; o.fill(0);
     for (let k = 0; k < 2; k++) { o[k] = o[n * 2 + k] = 0; }
@@ -627,22 +646,22 @@ export function createEffects() {
     for (const b of bolts) {
       if (b.t >= b.dur) continue;
       b.t += dt; b.next -= dt;
-      if (b.next <= 0) { crook(b); b.next = 0.045; }
+      if (b.next <= 0) { crook(b); b.next = 0.045; b.flick = rnd(0.55, 1); }
       const k = clamp(1 - b.t / b.dur, 0, 1); if (!k || used >= BANDS) continue;
       _d.copy(b.b).sub(b.a); const len = _d.length() || 1; _d.divideScalar(len);
       _n.set(_d.z, 0, -_d.x); if (_n.lengthSq() < 0.01) _n.set(1, 0, 0); _n.normalize(); _w.crossVectors(_d, _n);
       for (let i = 0; i < ROWS; i++) {
         const u = i / (ROWS - 1), x = b.a.x + _d.x * len * u + _n.x * b.off[i * 2] + _w.x * b.off[i * 2 + 1], y = b.a.y + _d.y * len * u + _n.y * b.off[i * 2] + _w.y * b.off[i * 2 + 1], z = b.a.z + _d.z * len * u + _n.z * b.off[i * 2] + _w.z * b.off[i * 2 + 1];
         const cx = camera.position.x - x, cy = camera.position.y - y, cz = camera.position.z - z; let sx = _d.y * cz - _d.z * cy, sy = _d.z * cx - _d.x * cz, sz = _d.x * cy - _d.y * cx;
-        const l = Math.hypot(sx, sy, sz) || 1, w = Math.max(b.width, Math.hypot(cx, cy, cz) * 0.012) * (0.6 + 0.4 * k) * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7 + b.a.x))) * 1.7 / l; sx *= w; sy *= w; sz *= w;
-        row(i, x - sx, y - sy, z - sz, x + sx, y + sy, z + sz, b.r, b.g, b.bl, k * k, u, 2);
+        const l = Math.hypot(sx, sy, sz) || 1, w = Math.min(Math.max(b.width, Math.hypot(cx, cy, cz) * 0.0095), len * 0.045) * (0.6 + 0.4 * k) * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7 + b.a.x))) * 1.7 / l; sx *= w; sy *= w; sz *= w;
+        row(i, x - sx, y - sy, z - sz, x + sx, y + sy, z + sz, b.r, b.g, b.bl, k * (2 - k) * b.flick, u, 2);
       }
       used++;
     }
   }
   function bolt(from, to, dur, width, jag, color) {
     let b = bolts[0]; for (const c of bolts) if (c.t / (c.dur || 1) > b.t / (b.dur || 1)) b = c;
-    place(from, b.a); place(to, b.b); b.t = 0; b.dur = dur * 1.3; b.width = width; b.jag = jag * Math.min(0.6, b.a.distanceTo(b.b) * 0.10); b.next = 0;
+    place(from, b.a); place(to, b.b); b.t = 0; b.dur = dur * 1.3; b.width = width; b.jag = jag * Math.min(0.45, b.a.distanceTo(b.b) * 0.08); b.next = 0;
     _c.set(color); b.r = _c.r * 3; b.g = _c.g * 3; b.bl = _c.b * 3.4;
   }
 
@@ -788,7 +807,7 @@ export function createEffects() {
   function shower(x, y, z, dx, dy, dz, n, fast, bright, c = HOT) {
     for (let i = count(n); i > 0; i--) {
       const v = fast * rnd(0.35, 1) ** 1.4, w = 0.65;
-      const o = spark(x, y, z, (dx + rnd(-w, w)) * v, (dy + rnd(-0.4, 0.8)) * v, (dz + rnd(-w, w)) * v, rnd(0.18, 0.75), rnd(0.0045, 0.009), c, bright * rnd(0.4, 1.1), true);
+      const o = spark(x, y, z, (dx + rnd(-w, w)) * v, (dy + rnd(-0.4, 0.8)) * v, (dz + rnd(-w, w)) * v, rnd(0.18, 0.75), rnd(0.0055, 0.0105), c, bright * rnd(0.4, 1.1), true);
       if (o < 0) return;
     }
   }
@@ -796,11 +815,22 @@ export function createEffects() {
     const who = owner(p), foe = who?.isPlayer || who?.isHalfling ? null : G.player, ash = isAsh(who);
     let dx = 0, dz = 0;
     if (foe) { dx = p.x - foe.pos.x; dz = p.z - foe.pos.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; }
+    else {                                                 // one of ours is struck: the blow comes from the nearest foe
+      let near = 5; for (const e of G.enemies ?? []) if (e.alive) { const d = Math.hypot(p.x - e.pos.x, p.z - e.pos.z); if (d < near && d > 0.01) { near = d; dx = (p.x - e.pos.x) / d; dz = (p.z - e.pos.z) / d; } }
+    }
     const r = (who?.radius ?? 0.3) * 0.7, x = p.x - dx * r, y = p.y, z = p.z - dz * r, side = Math.random() < 0.5 ? 1 : -1, sx = -dz * side, sz = dx * side;
-    if (foe) shower(x, y, z, sx * 0.8 + dx * 0.4, 0.25, sz * 0.8 + dz * 0.4, crit ? 18 : 10, crit ? 8 : 6.5, 1);
+    if (foe) {
+      shower(x, y, z, sx * 0.8 + dx * 0.4, 0.25, sz * 0.8 + dz * 0.4, crit ? 24 : 14, crit ? 8 : 6.5, 1.15);
+      const g = born(tiny, x - dx * 0.08, y, z - dz * 0.08, 0, 0, 0, crit ? 0.11 : 0.08, crit ? 0.46 : 0.32, 0.16, HOT, 0.22, 1); if (g >= 0) tiny[g + COOL] = 1;      // where it strikes, for two pictures
+    }
+    if (!foe) {                                            // the hook throws embers out of the cage, dust flies from cloth and leather
+      shower(x, y + 0.1, z, dx * 0.5, 0.45, dz * 0.5, 10, 4.5, 0.9, EMBER);
+      for (let i = 0; i < 2; i++) puff(x + rnd(-0.1, 0.1), y + rnd(0, 0.25), z + rnd(-0.1, 0.1), dx * rnd(0.6, 1.6) + rnd(-0.6, 0.6), rnd(0.2, 0.7), dz * rnd(0.6, 1.6) + rnd(-0.6, 0.6), rnd(0.45, 0.8), 0.16, rnd(0.5, 0.75), DUSTY, 0.55, { drag: 3 });
+      own.light.call(fx, _w.set(x - dx * 0.2, y + 0.2, z - dz * 0.2), { color: 0xff9a50, intensity: 2.5, dist: 3, dur: 0.14 });
+    }
     const tone = ash ? ASH : EARTH;
     // the cloud leaves the body on its far side and low: head, chest and the next blow stay in sight
-    for (let i = ash ? 2 : 1; i > 0; i--) puff(x + dx * r * 2.6 + rnd(-0.08, 0.08), y - rnd(0.15, 0.4), z + dz * r * 2.6 + rnd(-0.08, 0.08), dx * rnd(1.2, 2.4) + sx * rnd(0, 0.9), rnd(-0.2, 0.2), dz * rnd(1.2, 2.4) + sz * rnd(0, 0.9), rnd(0.4, 0.75), 0.18 * k, rnd(0.40, 0.62) * k, tone, ash ? 0.42 : 0.25, { drag: 3.4, rise: 0.02 });
+    for (let i = ash ? 2 : 1; i > 0; i--) puff(x + dx * r * 2.6 + rnd(-0.08, 0.08), y - rnd(0.15, 0.4), z + dz * r * 2.6 + rnd(-0.08, 0.08), dx * rnd(1.2, 2.4) + sx * rnd(0, 0.9), rnd(-0.2, 0.2), dz * rnd(1.2, 2.4) + sz * rnd(0, 0.9), rnd(0.4, 0.75), 0.18 * k, rnd(0.40, 0.62) * k, tone, ash ? 0.60 : 0.32, { drag: 3.4, rise: 0.02 });
     for (let i = count(ash ? (crit ? 22 : 13) : 4); i > 0; i--) bit(ash && Math.random() < 0.75 ? FLAKE : CHIP, x, y + rnd(-0.1, 0.1), z, dx * rnd(0.4, 3) + sx * rnd(-0.6, 2.4), rnd(-0.4, 2.4), dz * rnd(0.4, 3) + sz * rnd(-0.6, 2.4), rnd(0.7, 1.7), rnd(0.012, 0.034), ash ? 0.8 : 0.6, { fall: ash ? 3.0 : 9, drag: ash ? 2.2 : 0.7, turb: ash ? 2 : 0 });
     if (ash) for (let i = count(5); i > 0; i--) spark(x, y, z, dx * rnd(0.3, 2) + rnd(-0.8, 0.8), rnd(0, 1.5), dz * rnd(0.3, 2) + rnd(-0.8, 0.8), rnd(0.5, 1.2), 0.009, EMBER, 0.8, false);
     if (foe) own.light.call(fx, _w.set(x - dx * 0.3, y + 0.1, z - dz * 0.3), { color: 0xffb060, intensity: crit ? 5 : 3, dist: 4, dur: 0.13 });
@@ -811,20 +841,54 @@ export function createEffects() {
     else puff(x, y + 0.05, z, vx * 0.2, 0.2, vz * 0.2, rnd(0.7, 1.1), 0.15, 0.6 * k ** 0.4, SOIL, 0.16 * strength);
     for (let i = count((bare > 0.2 ? 2 : 4) * k * strength); i > 0; i--) bit(bare > 0.2 ? CHIP : Math.random() < 0.8 ? BLADE : LEAF_A, x + rnd(-0.1, 0.1), y + 0.04, z + rnd(-0.1, 0.1), -vx * rnd(0.05, 0.3) + rnd(-0.7, 0.7), rnd(0.8, 2.4), -vz * rnd(0.05, 0.3) + rnd(-0.7, 0.7), rnd(0.5, 1.0), bare > 0.2 ? rnd(0.008, 0.02) : rnd(0.03, 0.065), 0.9, { fall: bare > 0.2 ? 9 : 6, turb: bare > 0.2 ? 0 : 1.5 });
   }
-  function rise(p, n, spread, high, c, bright) { for (let i = count(n); i > 0; i--) { const a = rnd(0, TAU), r = spread * Math.sqrt(Math.random()); mote(p.x + Math.cos(a) * r, p.y + rnd(-0.5, 0.4) * high, p.z + Math.sin(a) * r, Math.cos(a + 1.6) * 0.35, rnd(0.25, 0.9), Math.sin(a + 1.6) * 0.35, rnd(1.0, 2.4), rnd(0.011, 0.022), c, bright * rnd(0.5, 1.2)); } }
+  function rise(p, n, spread, high, c, bright) { for (let i = count(n); i > 0; i--) { const a = rnd(0, TAU), r = spread * Math.sqrt(Math.random()); mote(p.x + Math.cos(a) * r, p.y + rnd(-0.5, 0.4) * high, p.z + Math.sin(a) * r, Math.cos(a + 1.6) * 0.35, rnd(0.25, 0.9), Math.sin(a + 1.6) * 0.35, rnd(1.0, 2.4), rnd(0.008, 0.016), c, bright * 0.5 * rnd(0.5, 1.2)); } }
+
+  /** Somebody reels: ash trickles from him, a few embers fall out of the lamp cage; from people only dust. */
+  function dazed(p, who, n) {
+    const ash = isAsh(who), y = (who?.pos.y ?? p.y) + (who?.height ?? 1.2) * 0.9;
+    for (let i = count(ash ? n * 0.9 : 2); i > 0; i--) { const a = rnd(0, TAU); bit(ash ? FLAKE : CHIP, p.x + Math.cos(a) * 0.2, y, p.z + Math.sin(a) * 0.2, Math.cos(a) * 0.5, rnd(0, 0.7), Math.sin(a) * 0.5, rnd(0.8, 1.5), rnd(0.010, 0.022), 0.9, { fall: 2.4, drag: 1.8, turb: 2 }); }
+    if (ash) for (let i = count(n * 0.4); i > 0; i--) spark(p.x + rnd(-0.15, 0.15), y, p.z + rnd(-0.15, 0.15), rnd(-0.7, 0.7), rnd(0.2, 1.2), rnd(-0.7, 0.7), rnd(0.4, 0.8), rnd(0.005, 0.009), EMBER, 1, true);
+  }
 
   const PLAIN = {};
   const act = {
     hit: (p, k, n, o) => hit(p, k, n >= 12),
-    sparks(p, k, n) {                                      // steel on steel
-      const who = owner(p), f = G.player; let dx = 0, dz = 0;
+    sparks(p, k, n, o) {                                   // steel on steel
+      const who = owner(p), f = G.player;
+      if (o.color === 0xffe9a0) { dazed(p, who, n); return; }
+      if (who === f && f?._act?.type === 'heavy') {         // Hilka lifts the axe: a gleam runs over the edge
+        const g = born(tiny, p.x, p.y, p.z, 0, 0.3, 0, 0.22, 0.16, 0.05, STEEL, 0.5, 1); if (g >= 0) tiny[g + COOL] = 1;
+        kick(p.x, groundAt(p.x, p.z, p.y - 1), p.z, 0, 0, 0.8, 0.7); return;
+      } let dx = 0, dz = 0;
       if (who && f) { let foe = null, near = 9; for (const e of G.enemies ?? []) if (e.alive) { const d = e.distanceTo(p); if (d < near) { near = d; foe = e; } } if (foe) { dx = foe.pos.x - p.x; dz = foe.pos.z - p.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; } }
       const x = p.x + dx * 0.45, z = p.z + dz * 0.45;
       shower(x, p.y, z, -dz * 0.7, 0.35, dx * 0.7, n * 0.9, 8, 1.2); shower(x, p.y, z, dz * 0.7, 0.35, -dx * 0.7, n * 0.6, 7, 1.0);
-      const o = born(tiny, x, p.y, z, 0, 0, 0, 0.09, 0.34, 0.20, HOT, 0.28, 1); if (o >= 0) tiny[o + COOL] = 1;
+      const g = born(tiny, x, p.y, z, 0, 0, 0, 0.09, 0.34, 0.20, HOT, 0.28, 1); if (g >= 0) tiny[g + COOL] = 1;
       own.light.call(fx, _w.set(x, p.y + 0.1, z), { color: 0xffb860, intensity: 6, dist: 5, dur: 0.15 });
     },
-    dust(p, k, n) { const v = G.player && owner(p) === G.player ? G.player : null, d = v?._act; for (let i = 0; i < Math.min(2, n / 3); i++) kick(p.x + rnd(-0.25, 0.25), groundAt(p.x, p.z, p.y), p.z + rnd(-0.25, 0.25), (d?.dirX ?? 0) * 2.5, (d?.dirZ ?? 0) * 2.5, 1.2 * k); },
+    magic_nature(p, k, n) {                                // torn leaves, blades, seeds; no glow
+      const who = owner(p);
+      if (k === 0.7 && who === G.player) {                   // the bow is fully drawn: a glint at the tip of the arrow, a few seeds
+        const g = born(tiny, p.x + Math.sin(who.yaw) * 0.35, p.y, p.z + Math.cos(who.yaw) * 0.35, 0, 0, 0, 0.20, 0.13, 0.05, STEEL, 0.55, 1); if (g >= 0) tiny[g + COOL] = 1;
+        for (let i = count(5); i > 0; i--) mote(p.x + rnd(-0.1, 0.1), p.y + rnd(-0.1, 0.1), p.z + rnd(-0.1, 0.1), rnd(-0.4, 0.4), rnd(0, 0.4), rnd(-0.4, 0.4), rnd(0.5, 1.1), rnd(0.004, 0.007), WARM, 0.9);
+        return;
+      }
+      if (k === 0.6 && who?.statuses?.has?.('root')) heroes.hold(who.pos.x, who.pos.z, who.radius ?? 0.4);
+      const y = groundAt(p.x, p.z, p.y);
+      for (let i = count(n * 0.7); i > 0; i--) bit([LEAF_A, LEAF_B, BLADE][(Math.random() * 3) | 0], p.x + rnd(-0.4, 0.4) * k, p.y + rnd(-0.3, 0.3) * k, p.z + rnd(-0.4, 0.4) * k, rnd(-1.3, 1.3), rnd(0.4, 2.0), rnd(-1.3, 1.3), rnd(0.8, 1.7), rnd(0.03, 0.055), 0.9, { fall: 3, drag: 2, turb: 3 });
+      for (let i = count(n * 0.4); i > 0; i--) bit(CHIP, p.x + rnd(-0.3, 0.3), y + 0.05, p.z + rnd(-0.3, 0.3), rnd(-0.8, 0.8), rnd(0.8, 2.4), rnd(-0.8, 0.8), rnd(0.5, 1.0), rnd(0.01, 0.025), 0.6, { fall: 9 });
+    },
+    magic_rune(p, k, n) {                                  // cold sparks and dust of the wall
+      for (let i = count(n * 1.2); i > 0; i--) spark(p.x + rnd(-0.2, 0.2) * k, p.y + rnd(-0.3, 0.3) * k, p.z + rnd(-0.2, 0.2) * k, rnd(-1.8, 1.8) * k, rnd(0.2, 2.6) * k, rnd(-1.8, 1.8) * k, rnd(0.2, 0.7), rnd(0.005, 0.009), RUNE, rnd(0.6, 1.2), n > 4);
+      if (n > 4) { puff(p.x, p.y, p.z, rnd(-0.4, 0.4), 0.3, rnd(-0.4, 0.4), 0.9, 0.25, 0.8, ASH, 0.35); own.light.call(fx, _w.set(p.x, p.y, p.z), { color: 0x8cc8ff, intensity: 5, dist: 5, dur: 0.22 }); }
+    },
+    frost(p, k, n) { const y = groundAt(p.x, p.z, p.y); for (let i = 0; i < Math.min(2, n / 2); i++) puff(p.x + rnd(-0.25, 0.25), y + 0.1, p.z + rnd(-0.25, 0.25), rnd(-0.3, 0.3), 0.1, rnd(-0.3, 0.3), rnd(0.7, 1.2), 0.18, 0.6 * k ** 0.3, COLD, 0.2); for (let i = count(n * 0.6); i > 0; i--) bit(FLAKE, p.x + rnd(-0.3, 0.3), p.y + rnd(-0.3, 0.3), p.z + rnd(-0.3, 0.3), rnd(-0.4, 0.4), rnd(-0.2, 0.5), rnd(-0.4, 0.4), rnd(0.7, 1.4), rnd(0.008, 0.016), 1.5, { fall: 1.6, drag: 2 }); },
+    splash(p, k, n) {                                      // water: drops that fall back, a breath of spray
+      for (let i = count(n * 1.6); i > 0; i--) { const a = rnd(0, TAU), v = rnd(0.4, 1.7) * k; spark(p.x + Math.cos(a) * 0.1, p.y + 0.04, p.z + Math.sin(a) * 0.1, Math.cos(a) * v, rnd(1.2, 3.4) * Math.sqrt(k), Math.sin(a) * v, rnd(0.35, 0.8), rnd(0.005, 0.011), DROP, rnd(0.6, 1.1), true); }
+      for (let i = 0; i < 2; i++) puff(p.x + rnd(-0.15, 0.15), p.y + 0.1, p.z + rnd(-0.15, 0.15), rnd(-0.4, 0.4), rnd(0.4, 1.0), rnd(-0.4, 0.4), rnd(0.5, 0.9), 0.14 * k, 0.55 * k, STEAM, 0.25, { drag: 2.4 });
+    },
+    dust(p, k, n) { if (n <= 3) { const y = groundAt(p.x, p.z, p.y); kick(p.x, y, p.z, 0, 0, 1.3, 1.3); for (let i = count(3); i > 0; i--) bit(CHIP, p.x, y + 0.05, p.z, rnd(-0.9, 0.9), rnd(1.2, 2.8), rnd(-0.9, 0.9), rnd(0.5, 0.9), rnd(0.012, 0.028), 0.8, { fall: 9 }); return; }
+      const v = G.player && owner(p) === G.player ? G.player : null, d = v?._act; for (let i = 0; i < Math.min(2, n / 3); i++) kick(p.x + rnd(-0.25, 0.25), groundAt(p.x, p.z, p.y), p.z + rnd(-0.25, 0.25), (d?.dirX ?? 0) * 2.5, (d?.dirZ ?? 0) * 2.5, 1.2 * k); },
     smoke(p, k, n) { for (let i = count(n * 0.5); i > 0; i--) puff(p.x + rnd(-0.3, 0.3) * k, p.y + rnd(-0.1, 0.3), p.z + rnd(-0.3, 0.3) * k, rnd(-0.4, 0.4), rnd(0.4, 1), rnd(-0.4, 0.4), rnd(1.5, 2.6), 0.4 * k, 1.5 * k, SOOT, 0.45, { rise: 0.3, drag: 1 }); },
     fire(p, k, n) {
       const s = Math.sqrt(k);
@@ -840,11 +904,11 @@ export function createEffects() {
       own.light.call(fx, _w.set(p.x, p.y + 0.4, p.z), { color: 0xa8c4ff, intensity: 7, dist: 8, dur: 0.22 });
     },
     ash_puff(p, k, n) { for (let i = count(n * 0.4); i > 0; i--) puff(p.x + rnd(-0.25, 0.25) * k, p.y + rnd(-0.2, 0.2) * k, p.z + rnd(-0.25, 0.25) * k, rnd(-0.9, 0.9), rnd(-0.1, 0.7), rnd(-0.9, 0.9), rnd(0.8, 1.4), 0.30 * k, rnd(0.7, 1.1) * k, ASH, 0.42); for (let i = count(n); i > 0; i--) bit(FLAKE, p.x + rnd(-0.2, 0.2), p.y, p.z + rnd(-0.2, 0.2), rnd(-1.4, 1.4), rnd(0, 2), rnd(-1.4, 1.4), rnd(1, 2.4), rnd(0.012, 0.032), 0.8, { fall: 1.3, drag: 2, turb: 2.4, wind: 0.8 }); act.ember(p, k * 0.6, n * 0.4); },
-    shadow(p, k, n) { act.ash_puff(p, k * 0.8, n * (isAsh(owner(p)) ? 0.8 : 0.5)); },
+    shadow(p, k, n) { const who = owner(p); if (who?.alive && isAsh(who) && foes.raise(who)) return; act.ash_puff(p, k * 0.8, n * (isAsh(owner(p)) ? 0.8 : 0.5)); },
     light(p, k, n) { rise(p, n * 1.4, 0.7 * k, 1, WARM, 1.2); own.light.call(fx, _w.set(p.x, p.y + 0.4, p.z), { color: 0xffd9a0, intensity: 6 * Math.min(2, k), dist: 9, dur: 0.6 }); },
     heal(p, k, n) { rise(p, n * 1.5, 0.45, 1, WARM, 0.8); own.light.call(fx, _w.set(p.x, p.y + 0.3, p.z), { color: 0xffd090, intensity: 3, dist: 5, dur: 0.9 }); },
     pickup(p, k, n) { rise(p, n, 0.25, 0.4, WARM, 0.9); },
-    levelup(p, k, n) { rise(p, n * 1.3, 0.8, 1.4, WARM, 1.3); own.light.call(fx, _w.set(p.x, p.y + 1, p.z), { color: 0xffd9a0, intensity: 8, dist: 9, dur: 1.2 }); mark(WAVE, p.x, p.z, 2.6, 2.6, 0, 1.1, 0.5, { r: 1, g: 0.62 }); },
+    levelup(p, k, n) { rise(p, n * 2.0, 0.6, 1.6, WARM, 2.2); own.light.call(fx, _w.set(p.x, p.y + 1, p.z), { color: 0xffd9a0, intensity: 8, dist: 9, dur: 1.2 }); },
     leaves(p, k, n) { for (let i = count(n); i > 0; i--) bit(Math.random() < 0.5 ? LEAF_A : LEAF_B, p.x + rnd(-0.4, 0.4), p.y + rnd(-0.2, 0.5), p.z + rnd(-0.4, 0.4), rnd(-1.5, 1.5), rnd(0.2, 1.8), rnd(-1.5, 1.5), rnd(1.2, 2.4), rnd(0.05, 0.08), 1, { fall: 1.8, drag: 2.2, turb: 4 }); },
     rock_debris(p, k, n) { for (let i = count(n * 1.4); i > 0; i--) bit(CHIP, p.x, p.y, p.z, rnd(-2.6, 2.6), rnd(1, 4.6), rnd(-2.6, 2.6), rnd(0.7, 1.5), rnd(0.015, 0.06), 0.9, { fall: 9.8, drag: 0.4, turb: 0, bounce: 0.3 }); for (let i = 0; i < 3; i++) puff(p.x + rnd(-0.2, 0.2), p.y, p.z + rnd(-0.2, 0.2), rnd(-1, 1), rnd(0.2, 0.7), rnd(-1, 1), rnd(1, 1.8), 0.3 * k, 1.2 * k, EARTH, 0.5); },
   };
@@ -855,6 +919,7 @@ export function createEffects() {
     burst(type, pos, opts = PLAIN) {
       const p = place(pos, _v), cam = G.camera; let dim = 1;
       if (cam) { const d = cam.position.distanceTo(p); if (d > 60) return; if (d > 25) dim = 0.5; }
+      if (heroes.burst(type, p, opts.scale ?? 1, (opts.count ?? 12) * dim, opts)) return;
       const fn = act[type]; if (!fn) { own.burst.call(fx, type, pos, opts); return; }
       if (type === 'ember' && opts.plain && (opts.count ?? 9) <= 2 && fires.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 1)) return;      // the fire throws its own
       const at = AT; at.x = p.x; at.y = p.y; at.z = p.z;
@@ -862,9 +927,10 @@ export function createEffects() {
       if (type === 'fire' && !opts.plain) own.light.call(fx, _w.set(at.x, at.y + 0.4, at.z), { color: 0xff8a38, intensity: 7, dist: 7, dur: 0.5 });
     },
     ring(pos, { r0 = 0.2, r1 = 3, dur = 0.5, color = 0xffe0a0 } = {}) {
-      place(pos, _v); const { x, z } = _v, y = groundAt(x, z, _v.y); _c.set(color);
-      const hot = _c.r > 0.8 && _c.g < 0.4 && _c.b < 0.15, warm = _c.r > 0.5 && _c.b < _c.r * 0.75, n = Math.round(clamp(r1 * 3.6, 5, 20) * (0.6 + 0.4 * many));
-      if (warm && !hot) mark(WAVE, x, z, r1 * 1.05, r1 * 1.05, 0, dur * 1.8, r1 > 6 ? 0.42 : 0.35, { r: 1.5, g: 0.72 });
+      place(pos, _v); if (heroes.ring(_v, r1, dur, color) || (color === 0xffd0a0 && foes.breaks(_v))) return;
+      const { x, z } = _v, y = groundAt(x, z, _v.y); _c.set(color);
+      const hot = _c.r > 0.8 && _c.g < 0.4 && _c.b < 0.15, warm = color !== 0xffd0a0 && _c.r > 0.5 && _c.b < _c.r * 0.75, n = Math.round(clamp(r1 * 3.6, 5, 20) * (0.6 + 0.4 * many));
+      if (warm && !hot) mark(WAVE, x, z, r1 * 1.05, r1 * 1.05, 0, dur * 1.8, 0.45, { r: 1.5, g: 0.72 });
       const speed = (r1 - r0) / dur;
       for (let i = 0; i < n; i++) {                         // dust driven outward along the ground
         const a = (i + rnd(-0.35, 0.35)) / n * TAU, c = Math.cos(a), s = Math.sin(a), r = r0 + (r1 - r0) * 0.22, bare = dirt(x + c * r, z + s * r);
@@ -881,12 +947,12 @@ export function createEffects() {
     },
     light(pos, o = PLAIN) { own.light.call(fx, pos, { ...o, intensity: Math.min(o.intensity ?? 8, 40) * 0.75 }); },
     trail(obj, o) { const h = own.trail.call(fx, obj, o), hero = G.player?.sockets; if (obj && obj === (hero?.weaponTip ?? hero?.handR)) flameBlade = true; return h; },
-    flash(color, dur) { own.flash.call(fx, _c.set(color).multiplyScalar(0.3), Math.max(dur ?? 0.25, 0.3)); },
-    clear() { own.clear.call(fx); wipe(); },
+    flash(color, dur) { own.flash.call(fx, _c.set(color).multiplyScalar(0.07), Math.min(dur ?? 0.25, 0.2)); },
+    clear() { own.clear.call(fx); wipe(); foes.clear(); heroes.clear(); },
     update(dt) { own.update.call(fx, dt); due += dt; },       // stands still with the game
   };
   const AT = { x: 0, y: 0, z: 0 };
-  function wipe() { nSoft = nTiny = 0; for (const b of bolts) b.t = b.dur; for (const b of blades) b.who = null; for (const l of licks) l.t = l.life; }
+  function wipe() { nSoft = nTiny = 0; for (const b of bolts) { b.t = 1; b.dur = 0; } for (const b of blades) b.who = null; for (const l of licks) l.t = l.life; }
 
   // ───────────────────────────── what figures leave behind ─────────────────────────────
 
@@ -928,6 +994,9 @@ export function createEffects() {
       const vx = (a.pos.x - s.x) / dt, vz = (a.pos.z - s.z) / dt, speed = Math.hypot(vx, vz), d = a.pos.distanceTo(camera.position); s.x = a.pos.x; s.z = a.pos.z;
       if (!a.alive && ash) { const fade = a.visual.rig?.material?.userData.uniforms?.uFade?.value ?? 1; if (fade < 1) crumble(a, s, fade); else s.gone = 0; }
       if (d > 26 || speed > 14) continue;
+      if (!ash && !a.alive) {                              // somebody of ours goes down: the ground answers when the body lies
+        if ((s.down = (s.down ?? 0) + dt) > 0.55 && !s.lies) { s.lies = true; const g = groundAt(a.pos.x, a.pos.z, a.pos.y), m = real.bones.chest?.matrixWorld.elements; for (let i = 0; i < 3; i++) kick((m ? m[12] : a.pos.x) + rnd(-0.4, 0.4), g, (m ? m[14] : a.pos.z) + rnd(-0.4, 0.4), 0, 0, 1.5, 1.2); }
+      } else s.down = 0, s.lies = false;
       const k = (a.height ?? 1.7) / 1.8;
       for (let i = 0; i < 2 && a.alive; i++) {              // a foot comes down
         const m = real.bones[i ? 'footR' : 'footL']?.matrixWorld.elements; if (!m) break;
@@ -1016,17 +1085,22 @@ export function createEffects() {
     swapped.push([halo, halo.material]); halo.material = haloMat;
   }
 
+  const kit = { root, puff, bit, spark, gleam, blaze, lick, mote, mark, count, groundAt, dirt, wind, light: (p, o) => own?.light.call(fx, p, o), warm: (o) => effects.post?.warm?.(o), CHIP, FLAKE, BLADE, LEAF: LEAF_A, CRACKS, SCORCH, DUSTED, WAVE };
+  const foes = kit.foes = createFoeEffects(kit), heroes = createHeroEffects(kit);
+
   const effects = {
-    ready, group: root, post: null,
+    ready, foes, heroes, group: root, post: null,
     /** All pictures are here. */
     get loaded() { return shown; },
     get active() { return active; },
-    stats: { soft: 0, tiny: 0, draws: 0, ms: 0 },
+    /** fill: area of all clouds and flames over each other, in pictures. */
+    stats: { soft: 0, tiny: 0, draws: 0, ms: 0, fill: 0 },
     setActive(on) {
       if (on === active || !fx) return;
       active = on;
       if (on) {
         own = {}; for (const k in calls) { own[k] = fx[k]; fx[k] = calls[k]; }
+        foes.setActive(true); heroes.setActive(true);
         G.scene.add(root); effects.setTier(); findFires(); findLamps();
         if (sprites) { swapped.push([sprites, sprites.material]); sprites.material = spriteMat ??= glowOnly(sprites.material); }
         due = 0;
@@ -1034,6 +1108,7 @@ export function createEffects() {
         fx.root.traverse((o) => { const f = o.material?.fragmentShader; if (f && (f.includes('uAtlas') || f.includes('vAlpha * vAlpha'))) { if (f.includes('uAtlas')) return; hide(o); } });
         if (G.weather?.root && G.weather.kind === 'ash') hideWeather(true);
       } else {
+        heroes.setActive(false); foes.setActive(false);
         for (const k in own) fx[k] = own[k];
         for (const [o, m] of swapped) o.material = m; swapped.length = 0;
         for (const [o, m] of hidden) o.layers.mask = m; hidden.length = 0;
@@ -1056,6 +1131,7 @@ export function createEffects() {
       used = 0;
       if (dt > 0 && shown) { figures(dt, camera); const n = Math.ceil(dt / 0.05); for (let i = 0; i < n; i++) { nSoft = move(soft, nSoft, dt / n); nTiny = move(tiny, nTiny, dt / n); } }
       if (shown) { burn(dt, camera); burnLicks(dt); }
+      if (shown) { foes.update(dt, camera); heroes.update(dt, camera); }
       followBlades(dt, camera); drawBolts(dt, camera);
       draw(camera); shade(camera);
       if (full) driftMist(camera);

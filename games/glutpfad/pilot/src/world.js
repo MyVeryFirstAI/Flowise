@@ -34,17 +34,18 @@ export const REAL_ENV = {
 };
 /**
  * What the evening is like along the way, as differences from REAL_ENV; between two places everything runs over smoothly.
- * sky: share of the grey, the dusky and the clear sky; stars, ash 0…1; mist: banks in the valley.
+ * sky: share of the grey, the dusky and the clear sky; stars, ash 0…1; mist: banks in the valley; skyTop, skyLow: light of the
+ * sky overhead and above the horizon; skyHaze: how much haze stands before it.
  */
 export const MOODS = {
-  dusk: { sky: [0, 1, 0], stars: 0, ash: 0, mist: 1 },
-  opening: { sunColor: 0xe6d9cc, sunIntensity: 1.35, sunDisc: 0.25, ambientSky: 0xa6b0bd, ambientGround: 0x4b4845, ambientIntensity: 1.72, fogColor: 0x858b92, fogDensity: 0.0084, exposure: 1.40, contrast: 1.09, saturation: 0.84, vignette: 0.30, bloom: 0.36, sky: [1, 0, 0], stars: 0, ash: 1, mist: 1.15 },
-  brook: { sunColor: 0xf0cfae, sunIntensity: 1.9, sunDisc: 0.5, ambientSky: 0x9aa6b6, ambientIntensity: 1.52, fogColor: 0x737c89, fogDensity: 0.0090, exposure: 1.45, saturation: 0.88, sky: [0.68, 0.32, 0], stars: 0, ash: 0.92, mist: 1.3 },
-  village: { sunColor: 0xffbf88, sunIntensity: 2.6, sunDisc: 0.8, ambientSky: 0x8c98ab, ambientIntensity: 1.34, fogColor: 0x656c7a, fogDensity: 0.0084, exposure: 1.48, saturation: 0.93, sky: [0.30, 0.70, 0], stars: 0, ash: 0.80, mist: 1 },
-  lamp: { sunIntensity: 2.9, fogColor: 0x6a6566, fogDensity: 0.0080, exposure: 1.48, sky: [0.10, 0.90, 0], stars: 0, ash: 0.68, mist: 0.9 },
-  orchard: { sunColor: 0xffbf92, sunIntensity: 2.6, ambientSky: 0x7f8aa6, ambientIntensity: 1.22, fogColor: 0x5e6077, fogDensity: 0.0074, exposure: 1.52, sky: [0, 0.92, 0.08], stars: 0.05, ash: 0.55, mist: 1.1 },
-  hill: { sunColor: 0xffb081, sunIntensity: 2.3, ambientSky: 0x7480a6, ambientIntensity: 1.16, fogColor: 0x55597a, fogDensity: 0.0064, exposure: 1.55, saturation: 0.99, sky: [0, 0.62, 0.38], stars: 0.35, ash: 0.42, mist: 0.9 },
-  final: { sunColor: 0xffb380, sunIntensity: 2.6, ambientSky: 0x7c86ae, ambientGround: 0x54443a, ambientIntensity: 1.24, fogColor: 0x6d5f72, fogDensity: 0.0048, exposure: 1.58, tint: [1.03, 1.0, 0.965], saturation: 1.04, bloom: 0.6, sky: [0, 0.14, 0.86], stars: 1, ash: 0.14, mist: 0.55 },
+  dusk: { sky: [0, 1, 0], stars: 0, ash: 0, mist: 1, skyTop: [1, 1, 1], skyLow: [1, 1, 1], skyHaze: 1 },
+  opening: { sunColor: 0xeedcc8, sunIntensity: 1.75, sunDisc: 0.25, ambientSky: 0x9aa6b6, ambientGround: 0x494643, ambientIntensity: 1.62, fogColor: 0x757c86, fogDensity: 0.0060, exposure: 1.40, contrast: 1.12, saturation: 0.86, vignette: 0.32, bloom: 0.36, sky: [1, 0, 0], stars: 0, ash: 1, mist: 1.0, skyTop: [0.42, 0.45, 0.52], skyLow: [0.92, 0.92, 0.94], skyHaze: 0.45 },
+  brook: { sunColor: 0xf3cda6, sunIntensity: 2.2, sunDisc: 0.5, ambientSky: 0x93a1b6, ambientIntensity: 1.60, fogColor: 0x6b7482, fogDensity: 0.0064, exposure: 1.44, contrast: 1.12, saturation: 0.90, sky: [0.68, 0.32, 0], stars: 0, ash: 0.72, mist: 1.2, skyTop: [0.48, 0.51, 0.59], skyLow: [0.92, 0.91, 0.92], skyHaze: 0.5 },
+  village: { sunColor: 0xffbb80, sunIntensity: 2.9, sunDisc: 0.8, ambientSky: 0x8796b0, ambientIntensity: 1.30, fogColor: 0x5f6777, fogDensity: 0.0060, exposure: 1.46, saturation: 0.95, sky: [0.30, 0.70, 0], stars: 0, ash: 0.80, mist: 0.9, skyTop: [0.58, 0.60, 0.70], skyLow: [0.95, 0.92, 0.90], skyHaze: 0.6 },
+  lamp: { sunColor: 0xffac6c, sunIntensity: 2.9, fogColor: 0x5f5d64, fogDensity: 0.0058, exposure: 1.46, sky: [0.10, 0.90, 0], stars: 0, ash: 0.68, mist: 0.85, skyTop: [0.60, 0.62, 0.74], skyLow: [0.96, 0.90, 0.86], skyHaze: 0.6 },
+  orchard: { sunColor: 0xffa874, sunIntensity: 2.5, ambientSky: 0x7482a8, ambientIntensity: 1.28, fogColor: 0x51566f, fogDensity: 0.0056, exposure: 1.50, sky: [0, 0.80, 0.20], stars: 0.15, ash: 0.55, mist: 1.0, skyTop: [0.50, 0.55, 0.74], skyLow: [0.92, 0.84, 0.82], skyHaze: 0.55 },
+  hill: { sunColor: 0xff9458, sunIntensity: 2.0, ambientSky: 0x6474a6, ambientGround: 0x443a3a, ambientIntensity: 1.50, fogColor: 0x454b6a, fogDensity: 0.0050, exposure: 1.54, saturation: 1.0, sky: [0, 0.45, 0.55], stars: 0.6, ash: 0.42, mist: 0.85, skyTop: [0.34, 0.41, 0.66], skyLow: [0.84, 0.72, 0.72], skyHaze: 0.5 },
+  final: { sunDir: [-0.36, 0.088, 0.92], sunColor: 0xff6a38, sunIntensity: 0.75, ambientSky: 0x5c6eaa, ambientGround: 0x4e3a34, ambientIntensity: 0.90, fogColor: 0x343852, fogDensity: 0.0042, exposure: 1.62, tint: [1.02, 1.0, 0.99], saturation: 1.05, bloom: 0.72, sky: [0, 0.14, 0.86], stars: 1, ash: 0.14, mist: 0.6, skyTop: [0.020, 0.034, 0.085], skyLow: [0.26, 0.155, 0.17], skyHaze: 0.36 },
 };
 /** Moods along the way of chapter 1: how far north, and which. */
 const WAY = [[60, 'opening'], [165, 'brook'], [232, 'village'], [290, 'lamp'], [392, 'orchard'], [465, 'hill']];
@@ -67,7 +68,7 @@ const mix = (a, b, t) => a + (b - a) * t, _ca = new THREE.Color(), _cb = new THR
 function between(a, b, t) {
   const out = {};
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const x = a[k] ?? REAL_ENV[k], y = b[k] ?? REAL_ENV[k];
+    const x = a[k] ?? REAL_ENV[k] ?? MOODS.dusk[k], y = b[k] ?? REAL_ENV[k] ?? MOODS.dusk[k];
     out[k] = Array.isArray(x) ? x.map((v, i) => mix(v, y[i], t)) : /Color|^ambient(Sky|Ground)$/.test(k) ? _ca.set(x).lerp(_cb.set(y), t).getHex() : mix(x, y, t);
   }
   return out;
@@ -141,7 +142,13 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   const chunks = [];
   for (const c of T.group.children) {
     if (c.name !== 'terrainChunk') continue;
-    const mesh = new THREE.Mesh(c.geometry, M().ground);
+    let shape = c.geometry; const P0 = shape.attributes.position;
+    if (land.spans.length) {                                         // the brook runs through under the bridge
+      const P1 = P0.array.slice(); let cut = false;
+      for (let i = 0; i < P1.length; i += 3) { const k = land.dug(P1[i], P1[i + 2]); if (k > 0) { P1[i + 1] -= k; cut = true; } }
+      if (cut) { shape = own(new THREE.BufferGeometry()); for (const k in c.geometry.attributes) shape.setAttribute(k, c.geometry.attributes[k]); shape.setAttribute('position', new THREE.BufferAttribute(P1, 3)); shape.setIndex(c.geometry.index); shape.boundingSphere = c.geometry.boundingSphere; shape.boundingBox = c.geometry.boundingBox; }
+    }
+    const mesh = new THREE.Mesh(shape, M().ground);
     mesh.name = 'real:ground'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.renderOrder = 2;      // after what stands on it: less is painted twice
     group.add(mesh); chunks.push(mesh);
   }
@@ -243,7 +250,8 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   sky.name = 'real:sky'; sky.frustumCulled = false; sky.renderOrder = 1000; sky.matrixAutoUpdate = false;
   group.add(sky);
   // chimneys: see house() in world_models.py
-  const life = createLife({ chimneys: works.some((w) => w.chimneys) ? works.flatMap((w) => w.chimneys ?? []) : houses.map((o) => { const ww = o.w + (o.v ? 0.5 : 0), dd = o.d + (o.v ? 0.5 : 0), [x, z] = local(o, ww * 0.24, -dd * 0.18); return { x, z, y: o.y + (o.v ? 5.47 : 3.0) + dd * 0.7 + 1.15 }; }), center: chapter ? { x: 176, z: 200 } : { x: sx / 2, z: sz / 2 }, floor: chapter ? H(176, 236) : H(sx / 2, sz / 2) });
+  const life = createLife({ chimneys: works.some((w) => w.chimneys) ? works.flatMap((w) => w.chimneys ?? []) : houses.map((o) => { const ww = o.w + (o.v ? 0.5 : 0), dd = o.d + (o.v ? 0.5 : 0), [x, z] = local(o, ww * 0.24, -dd * 0.18); return { x, z, y: o.y + (o.v ? 5.47 : 3.0) + dd * 0.7 + 1.15 }; }), center: chapter ? { x: 176, z: 200 } : { x: sx / 2, z: sz / 2 }, floor: chapter ? H(176, 236) : H(sx / 2, sz / 2), H,
+    flocks: chapter ? [{ x: 179, z: 47, r: 3.2, n: 6, near: 13, way: 0.9 }, { x: 160, z: 87, r: 4.5, n: 8, near: 15, way: -1.9 }, { x: 105, z: 385, r: 4.0, n: 6, near: 13, way: -2.2 }, { x: 171, z: 530, r: 3.5, n: 5, near: 14, way: 0.3 }] : [] });
   group.add(life.group); own(life);
   scene.add(group);
 
@@ -343,11 +351,11 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       field.push({ i: ci + i, j: cj + j, d });
     }
     field.sort((a, b) => a.d - b.d);                                    // from front to back: hidden blades cost little
-    const until = performance.now() + (jump ? world.patience : 2.2); let late = false;
+    const until = performance.now() + (jump ? world.patience : 1.6); let late = false;
     for (const o of field) {
-      const c = cover.at(o.i, o.j, !late);
-      if (c === undefined) continue;
+      const c = cover.at(o.i, o.j, !late, until);
       if (performance.now() > until) late = true;
+      if (c === undefined) { late = true; continue; }
       if (!c) continue;
       const dmin = Math.max(0, o.d - 6.4), dmax = o.d + 6.4;
       if (dmin < R.grass) {
@@ -357,10 +365,10 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
         grass.block(c.grass.A, c.grass.B, c.grass.U, n);
         if (dmin > spread) meadow.block(c.far.A, c.far.B, null, f);
         else if (dmax < spread) grass.block(c.far.A, c.far.B, c.far.U, f);
-        else for (let k = 0; k < f; k++) { const q = k * 4, A = c.far.A, near = (A[q] - cx) ** 2 + (A[q + 2] - cz) ** 2 < spread * spread; if (near) grass.block(A.subarray(q, q + 4), c.far.B.subarray(q, q + 4), c.far.U.subarray(k * 2, k * 2 + 2), 1); else meadow.block(A.subarray(q, q + 4), c.far.B.subarray(q, q + 4), null, 1); }
+        else for (let k = 0; k < f; k++) { const q = k * 4, A = c.far.A, near = (A[q] - cx) ** 2 + (A[q + 2] - cz) ** 2 < spread * spread; (near ? grass : meadow).one(A, c.far.B, near ? c.far.U : null, k); }
         if (dmin * dmin < blades2) for (const g of [c.grass, c.far]) for (let k = 0; k < g.n; k++) {
           const q = k * 4, v = g.V[k];
-          if (v < 5 && g.B[q + 3] < 0.72 && (g.A[q] - cx) ** 2 + (g.A[q + 2] - cz) ** 2 < blades2) fine.tufts[v === 2 ? 2 : v === 1 ? 1 : 0].block(g.A.subarray(q, q + 4), g.B.subarray(q, q + 4), null, 1);
+          if (v < 5 && g.B[q + 3] < 0.72 && (g.A[q] - cx) ** 2 + (g.A[q + 2] - cz) ** 2 < blades2) fine.tufts[v === 2 ? 2 : v === 1 ? 1 : 0].one(g.A, g.B, null, k);
         }
       }
       if (dmin < R.litter * 2.4) for (const l of c.litter) { const d = Math.hypot(l.x - cx, l.z - cz), reach = l.k === 2 ? R.litter * 2.4 : R.litter; if (d < reach) litter.push(l, clampF((reach - d) / 3) || 0.01, leafOf[l.k]); }
@@ -392,10 +400,10 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     const [za, a] = WAY[i], [zb, b] = WAY[Math.min(i + 1, WAY.length - 1)];
     return lookOf(between(MOODS[a], MOODS[b], zb > za ? smooth(za, zb, z) : 1));
   }
-  const now = { sky: [0, 1, 0], stars: 0, ash: 0, mist: 1 }, from = structuredClone(now), to = structuredClone(now);
+  const LISTS = ['sky', 'skyTop', 'skyLow'], SINGLE = ['stars', 'ash', 'mist', 'skyHaze'], now = structuredClone(MOODS.dusk), from = structuredClone(now), to = structuredClone(now);
   let moodAt = 1, moodFor = 0, envAt = 1;
   function showMood() {
-    U.uSkyMix.value.set(...now.sky, now.stars); U.uAsh.value = now.ash; U.uMist.value.set(chapter ? 0.6 : 1.5, 0.30, chapter ? 26 : 22, chapter ? 120 : 95); mistK = now.mist;
+    U.uSkyMix.value.set(...now.sky, now.stars); U.uSkyDeep.value[0].set(...now.skyTop, 0); U.uSkyDeep.value[1].set(...now.skyLow, now.skyHaze); U.uAsh.value = now.ash; U.uMist.value.set(chapter ? 0.6 : 1.5, 0.30, chapter ? 26 : 22, chapter ? 120 : 95); mistK = now.mist;
     for (const w of works) w.setAsh?.(now.ash);
   }
   let mistK = 1;
@@ -405,8 +413,8 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     const v = typeof mood === 'string' ? lookOf(MOODS[mood] ?? MOODS[NAMES[mood]] ?? {}) : { ...(chapter ? hereNow() : lookOf({})), ...mood };
     const { weather, weatherIntensity, ...light } = { ...baseEnv, ...REAL_ENV, ...v };
     if (active) renderer.applyEnv(light, seconds);
-    for (const k of ['stars', 'ash', 'mist']) { from[k] = now[k]; to[k] = v[k] ?? now[k]; }
-    from.sky = [...now.sky]; to.sky = [...(v.sky ?? now.sky)];
+    for (const k of SINGLE) { from[k] = now[k]; to[k] = v[k] ?? now[k]; }
+    for (const k of LISTS) { from[k] = [...now[k]]; to[k] = [...(v[k] ?? now[k])]; }
     moodAt = seconds > 0 ? 0 : 1; moodFor = seconds; envAt = 0;
     if (!(seconds > 0)) { Object.assign(now, structuredClone(to)); showMood(); }
   }
@@ -414,8 +422,9 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     if (moodAt < 1) {
       moodAt = Math.min(1, moodAt + dt / moodFor);
       const t = smooth(0, 1, moodAt);
-      for (const k of ['stars', 'ash', 'mist']) now[k] = mix(from[k], to[k], t);
-      now.sky = from.sky.map((x, i) => mix(x, to.sky[i], t)); showMood();
+      for (const k of SINGLE) now[k] = mix(from[k], to[k], t);
+      for (const k of LISTS) now[k] = from[k].map((x, i) => mix(x, to[k][i], t));
+      showMood();
     }
     if (envAt < 1 && (moodAt >= 1 || (moodAt > 0.5 && envAt < 0.5))) { envAt = moodAt >= 1 ? 1 : 0.5; if (moodFor > 0 || envRT) reflect(); }       // reflections follow twice per change
   }
@@ -430,7 +439,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
 
   const noFine = (err) => console.warn(`[pilot] no fine world: ${err?.message ?? err}`);
   const world = {
-    group, flames, /** Values of the light for the place where the player (in a film: the camera) is now. */ get env() { return hereNow(); }, /** Milliseconds one picture may take to sow plants after a cut; the rest follows in the next pictures. */ patience: 30, envAt: hereNow, moods: MOODS, land,
+    group, flames, /** Values of the light for the place where the player (in a film: the camera) is now. */ get env() { return hereNow(); }, /** Milliseconds one picture may take to sow plants after a cut; the rest follows in the next pictures. */ patience: 16, envAt: hereNow, moods: MOODS, land,
     /** Triangles and pictures per kind that the last view chose (without shadows). */
     stats: {},
     /** Call once per frame before rendering, after level.prepareView. */
@@ -447,7 +456,8 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       if (litter && litter.layers.mask === 1) hide(litter);
       if (s) dome.uniforms.uSunCol.value.copy(s.color).multiplyScalar(s.intensity / Math.PI);
       if (fog) dome.uniforms.uFog.value.copy(fog.color);
-      life.update(fog); water?.update(fog); fadeMood(dt);
+      if (G.sky?.sunDirection) { dome.uniforms.uSun.value.copy(G.sky.sunDirection); U.uSunDir.value.copy(G.sky.sunDirection); }          // it sets while the great fire catches
+      life.update(fog, dt, G.player?.pos, camera.position); water?.update(fog); fadeMood(dt);
       if (s) U.uSunNear.value.copy(s.color).multiplyScalar(s.intensity / Math.PI);
       if (fog) { fog.density && (U.uMist.value.y = 0.30 / Math.max(0.4, mistK)); }
       if ((fireWait -= dt) < 0) { fireWait = 0.4; chooseFires(camera.position); }

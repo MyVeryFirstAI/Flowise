@@ -37,7 +37,7 @@ export function thingMaterial(low, many = false) {
   const m = solidMaterial({ low, glow: true, ash: true }), before = m.onBeforeCompile, key = `${m.customProgramCacheKey()}Thing${many ? 'I' : ''}`;
   m.onBeforeCompile = (s) => {
     before.call(m, s);
-    for (const k of ['tSkies', 'uSkyMix', 'uSkyTurn', 'uTime']) s.uniforms[k] ??= U[k];
+    for (const k of ['tSkies', 'uSkyMix', 'uSkyDeep', 'uSkyTurn', 'uTime']) s.uniforms[k] ??= U[k];
     s.vertexShader = s.vertexShader.replace('attribute vec4 aCol;', 'attribute vec4 aFx; varying vec4 vFx;\nattribute vec4 aCol;').replace('vLayer = aLayer;', 'vLayer = aLayer; vFx = aFx;');
     if (many) {                                                          // copies that lie or fly any way round
       const v = s.vertexShader; s.vertexShader = v.replace('attribute vec4 aCol;', 'attribute mat4 iM;\nattribute vec4 aCol;').replace('vec3 objectNormal = normal;', 'vec3 objectNormal = normalize(mat3(iM) * normal);').replace('vec3 transformed = position;', 'vec3 transformed = (iM * vec4(position, 1.0)).xyz;');
@@ -207,11 +207,26 @@ function frontOf(part) {
   };
 }
 
+/** Colours that the light of the chapter asks for: loose stalks as pale as their stack, brass that stays golden under a blue sky, a barricade that reads against the sun. Once per file. */
+function dye(parts) {
+  if (parts.dyed) return;
+  Object.defineProperty(parts, 'dyed', { value: true });
+  for (const k of Object.keys(parts)) {
+    const o = parts[k]?.solid; if (!o?.col) continue;
+    const hay = /^(haystack|cart)/.test(k), fence = k === 'barricade';
+    for (let i = 0; i < o.col.length; i += 4) {
+      const c = o.col, layer = o.dat[i], put = (r, g, b) => { c[i] = Math.min(255, c[i] * r); c[i + 1] = Math.min(255, c[i + 1] * g); c[i + 2] = Math.min(255, c[i + 2] * b); };
+      if (fence) put(1.55, 1.5, 1.42); else if (hay && layer === 5 && c[i] > c[i + 2] * 1.7) put(1.75, 1.75, 1.7); else if (layer === 13 && c[i] > c[i + 2] * 2.6) put(1.04, 0.84, 0.92);
+    }
+  }
+}
+
 // ───────────────────────────── the things ─────────────────────────────
 
 export async function createObjects(ctx) {
   const { level, def, place, H, dirt, group } = ctx;
   const { parts } = await loadModels('objects.glb');
+  dye(parts);
   const own = ctx.own ?? ((o) => o), objects = level.objects ?? {}, common = typeof ctx.parts === 'function' ? ctx.parts() ?? {} : ctx.parts ?? {};
   let tier = ctx.tier?.() ?? pilotTier();
   const low = () => ((FEATURES[tier]?.rockDetail ?? 1) > 0 ? 0 : 1);

@@ -1,0 +1,11 @@
+[
+{"name":"mensch","hero":"human","bot":1,"foes":[{"f":4,"free":1},{"f":5,"s":2,"free":1},{"f":8,"s":-3,"type":"wicht_speer","free":1}],"warm":0.3,"n":18,"every":0.5},
+{"name":"mensch-elite","bot":1,"foes":[{"f":4,"elite":true,"free":1},{"f":9,"s":4,"type":"wicht_speer","free":1}],"warm":0.3,"n":12,"every":0.5},
+{"name":"mensch-boss","at":"168,452","bot":1,"foes":[{"f":6,"type":"haeuptling","boss":1,"free":1}],"warm":0.3,"n":18,"every":0.6},
+{"name":"zwerg","hero":"dwarf","bot":1,"foes":[{"f":4,"free":1},{"f":5,"s":2,"free":1},{"f":8,"s":-3,"type":"wicht_speer","free":1}],"warm":0.3,"n":18,"every":0.5},
+{"name":"zwerg-elite","bot":1,"foes":[{"f":4,"elite":true,"free":1},{"f":9,"s":4,"type":"wicht_speer","free":1}],"warm":0.3,"n":12,"every":0.5},
+{"name":"zwerg-boss","at":"168,452","bot":1,"foes":[{"f":6,"type":"haeuptling","boss":1,"free":1}],"warm":0.3,"n":18,"every":0.6},
+{"name":"elfe","hero":"elf","bot":1,"foes":[{"f":6,"free":1},{"f":7,"s":2,"free":1},{"f":10,"s":-3,"type":"wicht_speer","free":1}],"warm":0.3,"n":18,"every":0.5},
+{"name":"elfe-elite","bot":1,"foes":[{"f":6,"elite":true,"free":1},{"f":9,"s":4,"type":"wicht_speer","free":1}],"warm":0.3,"n":12,"every":0.5},
+{"name":"elfe-boss","at":"168,452","bot":1,"foes":[{"f":8,"type":"haeuptling","boss":1,"free":1}],"warm":0.3,"n":18,"every":0.6}
+]

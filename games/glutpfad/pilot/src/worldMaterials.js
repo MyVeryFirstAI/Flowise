@@ -9,8 +9,10 @@ export const U = {
   tPlants: { value: null }, tForest: { value: null }, tForestN: { value: null }, /** The painted map of the level: path, mud, litter, paving. */ tMap: { value: null }, /** Repeating noise: a = soft and general, r and g finer, b = specks. */ tMask: { value: null }, tLit: { value: null }, uMask: { value: new THREE.Vector4() },
   /** Skies in one array (grey, dusk, clear) and how much of each; strength of the stars. */
   uSkyMix: { value: new THREE.Vector4(0, 1, 0, 0) },
+  /** What the hour does to the photographed skies: [0] light overhead (xyz), [1] light above the horizon (xyz), haze in front of it (w). */
+  uSkyDeep: { value: [new THREE.Vector4(1, 1, 1, 0), new THREE.Vector4(1, 1, 1, 1)] },
   /** Ash on everything that lies open: amount 0…1, and its colour. */
-  uAsh: { value: 0 }, uAshCol: { value: new THREE.Color(0.132, 0.132, 0.136) },
+  uAsh: { value: 0 }, uAshCol: { value: new THREE.Color(0.112, 0.109, 0.106) },
   /** Water at the brook: height, x and z of a circle that holds all of it, its radius (0 = none). */
   uWater: { value: new THREE.Vector4(-99, 0, 0, 0) },
   uSoft: { value: 0 }, tRock: { value: null }, tRockN: { value: null }, /** Flames and bright windows that show in puddles: place and strength. */
@@ -168,12 +170,17 @@ const GROUND_MAP = /* glsl */`
   ground *= mix(vec3(0.70, 0.74, 0.74), vec3(1.26, 1.20, 1.06), big) * (0.80 + 0.42 * mid);
   if (heath > 0.0) ground *= mix(vec3(1.0), vec3(1.10, 0.86, 0.86), heath * w[0]);
   ground *= mix(1.0, 0.62 + 0.62 * texture2D(tMask, P.yx * 0.043 + vW.y * 0.031).a, steep);
+  float bare = smoothstep(uGrassFar * 0.40, uGrassFar * 0.85, dist) * (1.0 - max(max(w[2], w[5]), max(w[3], w[7])));          // where no blades are drawn any more the ground shows their clumps
+  if (bare > 0.01) { float cl = texture2D(tMask, P * 0.37 + vW.y * 0.21).r * 0.6 + texture2D(tMask, P.yx * 1.15 + vW.y * 0.5).g * 0.4; ground *= mix(vec3(1.0), mix(vec3(0.42, 0.48, 0.40), vec3(1.34, 1.30, 1.16), smoothstep(0.22, 0.78, cl)), bare * 0.85); }
   float shore = nearWater * smoothstep(0.62, 0.02, vW.y - uWater.x + (mid - 0.5) * 0.35);
   float wet = clamp(smoothstep(0.05, 0.75, w[3]) + w[2] * 0.30 + shore, 0.0, 1.0), level = w[3] * (0.60 + 0.5 * mid) + (0.5 - relief) * 0.22, pool = smoothstep(0.46, 0.80, level) * (1.0 - smoothstep(0.0, 0.15, shore) * 0.9);
   ground *= 1.0 - 0.22 * smoothstep(0.05, 0.50, mk.g);
   ground *= mix(1.0, mix(0.80, 0.86, smoothstep(8.0, 40.0, dist)), clamp(wet * 0.45 + smoothstep(0.42, 0.68, level) * 0.55, 0.0, 1.0));       // the earth around a puddle is soaked and dark, so the water has no outline
-  float ash = ashOn(gN.y, lt.b, mid * 0.55 + fine.r * 0.45, relief) * (1.0 - wet) * (1.0 - smoothstep(0.03, 0.40, mk.g)) * (1.0 - smoothstep(0.0, 0.2, under));
-  ground = mix(ground, uAshCol * (0.72 + 0.5 * relief) * (0.86 + 0.28 * fine.g), ash);
+  // ash: blown into long drifts, thin and dirty between them, darker where it is trodden or mixed with soil; charred flakes in it
+  vec2 aw = vec2(dot(P, vec2(0.86, -0.51)), dot(P, vec2(0.51, 0.86)));
+  float drift = texture2D(tMask, aw * vec2(0.030, 0.105) + 0.13).a * 0.62 + fine.r * 0.24 + mid * 0.14;
+  float ash = ashOn(gN.y, lt.b, drift, relief) * mix(0.40, 1.0, smoothstep(0.34, 0.62, drift + (0.5 - relief) * 0.30)) * (1.0 - wet) * (1.0 - smoothstep(0.03, 0.40, mk.g)) * (1.0 - smoothstep(0.0, 0.2, under));
+  ground = mix(ground, uAshCol * (0.55 + 0.75 * relief) * (0.72 + 0.56 * fine.g) * mix(1.0, 0.30, smoothstep(0.80, 0.93, texture2D(tMask, P * 1.13).b) * smoothstep(24.0, 8.0, dist)), ash);
   float bed = smoothstep(0.0, 0.05, under);                            // under water: green-brown, darker with depth, a moving net of light in the shallows
   if (bed > 0.0) {
     vec2 cu = P * 0.55 + (fine.rg - 0.5) * 0.5;
@@ -194,6 +201,7 @@ const GROUND_NORMAL = /* glsl */`
   normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
 `;
 export const SKY_LOOK = /* glsl */`
+uniform vec4 uSkyDeep[2];
 vec3 skyAt(vec3 d, float lod) {
   float el = asin(clamp(d.y, 0.0, 1.0)) / 1.5707963;
   vec2 uv = vec2(atan(d.x, d.z) * 0.15915494 + uSkyTurn, 1.0 - pow(el, 0.86) * 0.97 - 0.028);
@@ -201,7 +209,7 @@ vec3 skyAt(vec3 d, float lod) {
   if (uSkyMix.x > 0.002) c += textureLod(tSkies, vec3(uv, 0.0), lod).rgb * uSkyMix.x;
   if (uSkyMix.y > 0.002) c += textureLod(tSkies, vec3(uv, 1.0), lod).rgb * uSkyMix.y;
   if (uSkyMix.z > 0.002) c += textureLod(tSkies, vec3(uv, 2.0), lod).rgb * uSkyMix.z;
-  return c * 3.0;
+  return c * 3.0 * mix(uSkyDeep[1].xyz, uSkyDeep[0].xyz, smoothstep(0.02, 0.55, d.y));
 }
 `;
 /** What a puddle shows: the last picture where the way of the mirrored light meets something in it, else a dark line of trees under the sky. */
@@ -256,14 +264,14 @@ const GROUND_END = /* glsl */`
 export function groundMaterial(low, relief) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   m.defines = low ? { REAL_LOW: 1 } : relief ? { REAL_RELIEF: 1 } : {};
-  return patch(m, `ground${low ? 'Low' : relief ? 'Relief' : ''}`, pick(...(relief ? ['tLast', 'tLastZ', 'uLastVP', 'uLast'] : []), 'uSunDir', 'uFires', 'tGround', 'tGroundN', 'tMap', 'tMask', 'tLit', 'uMask', 'tSkies', 'uSkyTurn', 'uSkyMix', 'uWater', 'uEye', 'uWarm', 'uFlick'), [
+  return patch(m, `ground${low ? 'Low' : relief ? 'Relief' : ''}`, pick(...(relief ? ['tLast', 'tLastZ', 'uLastVP', 'uLast'] : []), 'uGrassFar', 'uSunDir', 'uFires', 'tGround', 'tGroundN', 'tMap', 'tMask', 'tLit', 'uMask', 'tSkies', 'uSkyTurn', 'uSkyMix', 'uSkyDeep', 'uWater', 'uEye', 'uWarm', 'uFlick'), [
     ['#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;'],
     ['#include <begin_vertex>', '#include <begin_vertex>\nvW = transformed; vWN = normal;'],
   ], [
     ['#include <common>', `#include <common>
 precision highp sampler2DArray;
 uniform sampler2DArray tGround; uniform sampler2DArray tGroundN; uniform sampler2D tMap; uniform sampler2D tMask; uniform sampler2D tLit; uniform sampler2DArray tSkies; uniform vec4 uSkyMix; uniform vec4 uWater;
-uniform vec4 uMask; uniform float uSkyTurn; uniform vec3 uEye; uniform vec3 uSunDir; uniform vec4 uFires[4]; uniform float uTime; uniform vec3 uWarm; uniform float uFlick;
+uniform vec4 uMask; uniform float uGrassFar; uniform float uSkyTurn; uniform vec3 uEye; uniform vec3 uSunDir; uniform vec4 uFires[4]; uniform float uTime; uniform vec3 uWarm; uniform float uFlick;
 varying vec3 vW; varying vec3 vWN;
 vec3 layerTint(int i) { return i == 0 ? vec3(0.55, 0.67, 0.42) : i == 2 ? vec3(0.80, 0.90, 0.98) : i == 3 ? vec3(0.84, 0.92, 0.98) : i == 4 ? vec3(0.86, 0.90, 0.95) : i == 5 ? vec3(0.72, 0.74, 0.78) : i == 7 ? vec3(0.95, 0.93, 0.86) : vec3(1.0); }
 float layerSize(int i) { return i == 0 ? 2.6 : i == 1 ? 2.3 : i == 2 ? 2.9 : i == 3 ? 2.6 : i == 5 ? 2.9 : i == 6 ? 1.7 : i == 7 ? 2.2 : 5.5; }
@@ -427,7 +435,9 @@ ${SIGHT_PARS}${HASH}`],
           normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
         }
         gGloss = 0.018 + 0.05 * foot;
-      #endif`], ...NO_ENV,
+      #endif`],
+    ['#include <opaque_fragment>', /* glsl */`{ float glare = max(dot(outgoingLight, vec3(0.30, 0.55, 0.15)) - 0.16, 0.0); outgoingLight *= 1.0 / (1.0 + glare * 2.6); }          // a wall in the low sun keeps its drawing
+      #include <opaque_fragment>`], ...NO_ENV,
   ]);
 }
 
@@ -467,14 +477,14 @@ const CUT = (cut, boost) => /* glsl */`
 const LEAF_VERT = (kind) => [
   ['#include <common>', `#include <common>\nattribute vec4 aCol; attribute vec2 aUv; ${kind === 'tree' ? '' : 'attribute vec2 iU;'} attribute float aWind;
 uniform vec4 uFeet[8]; uniform float uGrassFar; uniform sampler2D tLit; uniform vec4 uMask; varying float vAsh; uniform float uAshes;
-varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen;\n${INSTANCE}${WIND}`],
+varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen;${kind === 'bush' ? ' varying float vTip;' : ''}\n${INSTANCE}${WIND}`],
   ['#include <beginnormal_vertex>', 'vec3 objectNormal = turn(normal);'],
   ['#include <begin_vertex>', `float iS = iA.w;
     ${kind === 'grass' ? `{ float d = distance(iA.xyz, uEye), reach = uGrassFar * (1.0 - 0.86 * pow(iB.w, 0.42)); iS *= smoothstep(reach, reach * 0.72, d);
 }` : ''}
     vec3 transformed = blow(turn(position${kind === 'grass' ? ' * vec3(1.15, 0.92 + 0.5 * iB.w, 1.15)' : ''}) * iS + iA.xyz, aWind * ${kind === 'tree' ? '1.0' : kind === 'grass' ? 'iS * 1.5' : 'iA.w'}, iB.w, ${kind === 'grass' ? '0.12' : '0.0'});
     vSheen = ${kind === 'grass' ? 'gustAt(iA.xz) * aWind' : '0.0'};
-    vAsh = uAshes * ${kind === 'grass' ? '(0.10 + 0.50 * aWind)' : 'smoothstep(0.15, 1.0, objectNormal.y) * 0.42'};
+    vAsh = uAshes * ${kind === 'grass' ? '(0.34 + 0.52 * aWind)' : kind === 'bush' ? 'smoothstep(0.15, 1.0, objectNormal.y) * 0.42 * (1.0 - 0.65 * aWind); vTip = aWind' : 'smoothstep(0.15, 1.0, objectNormal.y) * 0.42'};
     ${kind === 'tree' ? '' : `for (int i = 0; i < 8; i++) {                              // under a foot everything gives way: outwards and down
       vec4 f = uFeet[i];
       if (f.w > 0.0) { vec2 fd = transformed.xz - f.xz; float fl = length(fd), fk = 1.0 - smoothstep(f.w * 0.30, f.w, fl), up = max(transformed.y - iA.y, 0.0);
@@ -491,10 +501,10 @@ export function leafMaterial(kind, through = 0.6) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
   const uni = { ...pick(...LEAF_UNI), uThrough: { value: through } };
   return patch(m, `leaf-${kind}`, uni, LEAF_VERT(kind), [
-    ['#include <common>', `#include <common>\nuniform sampler2D tPlants; uniform vec3 uWarm; uniform float uFlick; uniform float uSoft; varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen; varying float vAsh; uniform sampler2D tMask;\n${SIGHT_PARS}${HASH}`],
+    ['#include <common>', `#include <common>\nuniform sampler2D tPlants; uniform vec3 uWarm; uniform float uFlick; uniform float uSoft; varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen; varying float vAsh; uniform sampler2D tMask;${kind === 'bush' ? ' varying float vTip;' : ''}\n${SIGHT_PARS}${HASH}`],
     ['#include <clipping_planes_fragment>', `${kind === 'grass' ? '' : FADE}${sightBody(kind === 'grass' ? '0.5, 2.2' : '0.6, 2.4', 0.1)}`],
     ['#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${LEAF_LIGHT}`],
-    ['#include <map_fragment>', `${CUT('0.42', kind === 'grass' ? '0.10' : kind === 'tree' ? '0.15' : '0.22')} vec3 leaf = lT.rgb;
+    ['#include <map_fragment>', `${CUT(kind === 'bush' ? '(0.42 + 0.40 * vTip * min(lm * 0.33, 1.0))' : '0.42', kind === 'grass' ? '0.10' : kind === 'tree' ? '0.15' : '0.22')} vec3 leaf = lT.rgb;
       ${kind === 'grass' ? 'float lum = dot(leaf, vec3(0.30, 0.55, 0.15)); leaf = mix(leaf, vec3(lum) * vec3(1.0, 1.0, 0.90), 0.70 * smoothstep(0.08, 0.30, lum)) * (1.0 - 0.44 * smoothstep(0.12, 0.40, lum));          // seed heads are pale straw, not gold' : ''}
       diffuseColor.rgb = leaf * vC * (1.0 + 0.55 * vSheen);
       if (vAsh > 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, uAshCol, clamp(vAsh * (0.35 + 1.2 * ${kind === 'grass' ? 'lT.g' : 'texture2D(tMask, vU * 9.0).r'}), 0.0, 0.7));`],
@@ -556,7 +566,7 @@ void main() {                                              // one triangle over 
 export function skyMaterial() {
   return new THREE.ShaderMaterial({
     name: 'real:sky', side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false,
-    uniforms: { ...pick('tSkies', 'uSkyTurn', 'uSkyMix', 'tMask', 'uTime'), uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uHaze: { value: 1 } },
+    uniforms: { ...pick('tSkies', 'uSkyTurn', 'uSkyMix', 'uSkyDeep', 'tMask', 'uTime'), uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uHaze: { value: 1 } },
     vertexShader: DOME_VERT,
     fragmentShader: /* glsl */`
 precision highp sampler2DArray;
@@ -576,7 +586,7 @@ void main() {
     vec3 q = d * 86.0, cell = floor(q); float h = h1(dot(cell, vec3(1.0, 57.0, 113.0)));
     vec3 at = cell + 0.5 + 0.32 * vec3(h1(h * 91.0), h1(h * 47.0), h1(h * 23.0)) - 0.16;
     float star = smoothstep(0.17, 0.03, length(q - at)) * step(0.945, h) * (0.35 + 0.65 * h1(h * 311.0)) * (0.78 + 0.22 * sin(uTime * (2.0 + 4.0 * h1(h * 17.0)) + h * 60.0));
-    c += vec3(0.80, 0.90, 1.10) * star * uSkyMix.w * 2.4 * smoothstep(0.06, 0.40, d.y) * smoothstep(0.42, 0.10, dot(c, vec3(0.333)));
+    c += vec3(0.80, 0.90, 1.10) * star * uSkyMix.w * 3.4 * smoothstep(0.06, 0.36, d.y) * smoothstep(0.60, 0.12, dot(c, vec3(0.333)));
   }
   // low scud, dark against the sky and lit from below towards the sun
   vec2 q = d.xz / (d.y + 0.16);
@@ -590,7 +600,7 @@ void main() {
   float a = atan(d.x, d.z), up = d.y;
   float a2 = abs(a);                                                 // mirrored: no seam behind the camera
   float hFar = ridge(a2, 3.0) * 0.115 + 0.055, hNear = ridge(a2, 11.0) * 0.085 + 0.022 + 0.006 * abs(fract(a2 * 55.0 + n1(a2 * 90.0)) * 2.0 - 1.0) * n1(a2 * 31.0);
-  c = mix(c, haze, exp(-max(up, 0.0) * 9.0) * uHaze * 0.75);
+  c = mix(c, haze, exp(-max(up, 0.0) * 9.0) * uHaze * 0.75 * uSkyDeep[1].w);
   c = mix(c, mix(haze, vec3(0.085, 0.095, 0.12), 0.34), smoothstep(0.0025, -0.0025, up - hFar) * 0.92);
   c = mix(c, mix(haze, vec3(0.035, 0.045, 0.05), 0.62), smoothstep(0.0018, -0.0018, up - hNear) * 0.95);
   c = mix(c, haze, smoothstep(0.05, -0.02, up) * uHaze);

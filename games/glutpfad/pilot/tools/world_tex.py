@@ -85,6 +85,39 @@ def quad(parts):
     return np.vstack([np.hstack(parts[:2]), np.hstack(parts[2:])])
 
 
+def plaster():
+    """Lime plaster (s5): the fine grit of a scanned path, bleached, with a relief of its own: trowel marks, a net of hair cracks that comes and goes, flaked spots, damp stains."""
+    def noise(f, seed=0):
+        a = np.random.default_rng(seed).random((f, f))
+        return np.asarray(Image.fromarray(np.tile(a, (3, 3)).astype('f4')).resize((3072, 3072), Image.BICUBIC))[1024:2048, 1024:2048]
+    fbm = lambda f, s: sum(noise(f * 2 ** k, s + k) * .5 ** k for k in range(4)) / 1.875
+    di = img(G2 + 'grass_path_3/1k/', 'diff', 1024) @ LUM
+    grit = (di - soft(di, 12))
+    st = np.clip((fbm(5, 1) - .5) * 3.2, -1, 1)
+    # hair cracks: borders of irregular fields, wavy, broken up, of changing width
+    rng, y, x = np.random.default_rng(12), *np.mgrid[0:1024, 0:1024].astype('f4') / 1024
+    wx, wy = x + (fbm(9, 50) - .5) * .075 + (fbm(30, 55) - .5) * .02, y + (fbm(9, 60) - .5) * .075 + (fbm(30, 65) - .5) * .02
+    f1, f2 = np.full((1024, 1024), 9., 'f4'), np.full((1024, 1024), 9., 'f4')
+    for px, py in rng.random((34, 2)):
+        dx, dy = np.abs(wx - px), np.abs(wy - py)
+        d = np.hypot(np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy))
+        f2 = np.where(d < f1, f1, np.minimum(f2, d))
+        f1 = np.minimum(f1, d)
+    there = np.clip((fbm(4, 30) - .47) * 7, 0, 1) * np.clip((fbm(22, 33) - .36) * 6, 0, 1)
+    crack = np.clip(1 - (f2 - f1) / (.0016 + .0032 * fbm(16, 36)), 0, 1) * there
+    # flaked spots: the coat has come off in thin scales, the coarse coat below is darker
+    q = fbm(11, 70) * .6 + fbm(40, 75) * .4
+    scale = np.clip((q - .628) / .020, 0, 1) * np.clip((fbm(4, 78) - .40) * 6, 0, 1)
+    hue = np.array([.60, .545, .455]) * (1 + .13 * st + .60 * grit + .10 * (fbm(60, 80) - .5))[..., None]
+    hue = hue * (1 - .30 * crack[..., None]) * (1 - scale[..., None] * np.array([.08, .12, .17]))
+    damp = np.clip((fbm(3, 20) - .52) * 5, 0, 1)[..., None]
+    hue = hue * (1 - damp * np.array([.18, .21, .26]))
+    H = fbm(14, 40) * .9 + grit * (.5 + .8 * scale) - crack * .16 - scale * .16
+    gx, gy = (np.roll(H, 1, 1) - np.roll(H, -1, 1)) * 9, (np.roll(H, -1, 0) - np.roll(H, 1, 0)) * 9
+    s = 1 / np.sqrt(gx ** 2 + gy ** 2 + 1)
+    save_layer('s5', grade(np.clip(hue, 0, 1), .27, .8, (1, .98, .93), 1.0), gx * s * .5 + .5, gy * s * .5 + .5, np.clip(.9 + .1 * grit, 0, 1), q=74, npx=512, nq=82)
+
+
 def solid():
     T = {'s0': (S2 + 'medieval_blocks_05/1k/', .135, .42, (.98, 1.0, 1.02), 1.0, .5),      # masonry of houses and well
          's1': (S2 + 'mossy_stone_wall/1k/', .085, .7, (1, 1, .97), 1.1, .4),              # dry field wall
@@ -107,26 +140,7 @@ def solid():
     src = W3 + 'pine_bark/1k/'
     arm, n = img(src, 'arm', 1024), img(src, 'nor', 1024)
     save_layer('s17', grade(img(src, 'diff', 1024), .062, .34, (1.04, .99, .92), 1.05, arm[..., 0], .4), n[..., 0], n[..., 1], arm[..., 1], q=74, npx=512, nq=80)
-    # lime plaster: the fine grit of a scanned path, bleached, with a relief of its own (trowel marks, cracks, damp stains)
-    rng = np.random.default_rng(4)
-
-    def noise(f, seed=0):
-        a = np.random.default_rng(seed).random((f, f))
-        return np.asarray(Image.fromarray(np.tile(a, (3, 3)).astype('f4')).resize((3072, 3072), Image.BICUBIC))[1024:2048, 1024:2048]
-    fbm = lambda f, s: sum(noise(f * 2 ** k, s + k) * .5 ** k for k in range(4)) / 1.875
-    di = img(G2 + 'grass_path_3/1k/', 'diff', 1024) @ LUM
-    grit = (di - soft(di, 12))
-    st = np.clip((fbm(5, 1) - .5) * 3.2, -1, 1)
-    c1 = np.abs(fbm(4, 9) - .5)
-    crack = np.clip(1 - c1 / .006, 0, 1) * (noise(5, 30) > .55)
-    hue = np.array([.60, .545, .455]) * (1 + .15 * st + .55 * grit)[..., None]
-    hue = hue * (1 - .45 * crack[..., None])
-    damp = np.clip((fbm(3, 20) - .52) * 5, 0, 1)[..., None]
-    hue = hue * (1 - damp * np.array([.22, .26, .32]))
-    H = fbm(14, 40) * .9 + grit * .5 - crack * .25
-    gx, gy = (np.roll(H, 1, 1) - np.roll(H, -1, 1)) * 9, (np.roll(H, -1, 0) - np.roll(H, 1, 0)) * 9
-    s = 1 / np.sqrt(gx ** 2 + gy ** 2 + 1)
-    save_layer('s5', grade(np.clip(hue, 0, 1), .27, .8, (1, .98, .93), 1.0), gx * s * .5 + .5, gy * s * .5 + .5, np.clip(.9 + .1 * grit, 0, 1), q=74, npx=512, nq=82)
+    plaster()
     # scanned things with their own unwrapping: rock set (whole layer) and four half-size ones (one layer)
     R = CC0 + NATURE5 + 'rock_moss_set_02/1k/textures/rock_moss_set_02_'
     f = lambda k, m='RGB': np.asarray(Image.open(R + k + '_1k.jpg').convert(m)).astype('f4') / 255

@@ -3,17 +3,21 @@
 //   const mood = createMood({ world });  mood.place(chapter);  mood.at('title'|'start', seconds?);  mood.cut();  mood.update(dt, camera) per picture
 import { G } from '../../src/core/ctx.js';
 
+let current = null;
+/** The air of one shot (values of world.setMood, e.g. { fogDensity, mist }), or null: the air of the place again. For director.js. */
+export function airOfShot(values) { current?.air(values); }
+
 const STEP = 14, PAUSE = 7, BLEND = 6;           // metres on the way before the light is asked for again, seconds between two times, seconds it takes
 
 export function createMood({ world }) {
   const R = G.renderer, plain = R.applyEnv.bind(R), sky = G.sky.applyEnv.bind(G.sky);
-  let title = false, story = null, asked = null, wait = 0, cut = false;
+  let title = false, story = null, asked = null, wait = 0, cut = false, extra = null;
 
   function send(seconds, p = G.player?.pos) {
     const w = world();
     if (!w) return;
     asked = p ? { x: p.x, z: p.z } : null; wait = PAUSE;
-    w.setMood(title ? 'title' : story ?? {}, seconds);
+    w.setMood(title ? 'title' : extra ? { ...(story ? w.moods?.[story] : null), ...extra } : story ?? {}, seconds);
     mood.name = title ? 'title' : story ?? `z${Math.round(p?.z ?? 0)}`;
   }
   // The game's own changes (chapter start, way back to a checkpoint, the step after the great fire) mean the painted world.
@@ -40,8 +44,10 @@ export function createMood({ world }) {
       const far = asked ? Math.hypot(p.x - asked.x, p.z - asked.z) : Infinity;
       if (jump ? far > 6 : far > STEP && wait <= 0) send(jump || !asked ? 0 : BLEND, p);
     },
+    air(values) { if (!values === !extra && (!values || JSON.stringify(values) === JSON.stringify(extra))) return; extra = values ?? null; send(0, asked ?? undefined); },
     /** Another shot begins, or everybody stands somewhere else: the light of the place is there at once. */
     cut() { cut = true; },
   };
+  current = mood;
   return mood;
 }

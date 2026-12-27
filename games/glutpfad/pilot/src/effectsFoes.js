@@ -12,20 +12,30 @@ import { loadAsset } from './glb.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const DUST = [0.46, 0.39, 0.30], PALE = [0.44, 0.47, 0.51], EARTH = [0.29, 0.245, 0.19], COLD = [1.6, 4.4, 9], EMBER = [9, 2.6, 0.42];
+const DUST = [0.46, 0.39, 0.30], PALE = [0.44, 0.47, 0.51], EARTH = [0.29, 0.245, 0.19], COLD = [1.6, 4.4, 9], EMBER = [9, 2.6, 0.42], GLINT = [7, 8, 9.5], FAR_COLD = [0.6, 3.2, 9], FAR_WARM = [9, 1.8, 0.12];
 const SHAPES = { circle: 0, cone: 1, line: 2 };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _c = new THREE.Color(), Z = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
 
 // ───────────────────────────── a warning: the ground heats up from inside, cracks run to the edge of what will be hit ─────────────────────────────
 const WARN_VERT = /* glsl */`
-varying vec2 vAt; varying vec3 vWorld;
-void main() { vAt = uv; vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+attribute float aRise; varying vec2 vAt; varying vec3 vWorld; varying float vRise;
+void main() { vAt = uv; vWorld = position; vRise = aRise; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
 const WARN_FRAG = /* glsl */`
 layout(location = 1) out highp vec4 fxExtra;                 // second output of post.js, see effects.js
 #define FX_MAIN main
-uniform sampler2D uGrain; uniform vec3 uColor; uniform vec4 uDim; uniform float uShape, uGrow, uShow, uTime, uSeed;
-varying vec2 vAt; varying vec3 vWorld;
+uniform sampler2D uGrain; uniform vec3 uColor; uniform vec4 uDim; uniform float uShape, uGrow, uShow, uTime, uSeed, uFriend;
+varying vec2 vAt; varying vec3 vWorld; varying float vRise;
+/** What stands over the rim, so that tall grass cannot hide it: low licks of heat (metres along, height 0..1). */
+void skirt() {
+  float h = vRise, s = vAt.x, t = uTime * (1.0 + 0.8 * uGrow);
+  float n = texture2D(uGrain, vec2(s * 0.42 + uSeed, h * 0.16 - t * 0.42)).r, m = texture2D(uGrain, vec2(s * 1.15 - uSeed, h * 0.38 - t * 0.85)).g;
+  float tall = 0.28 + 0.62 * uGrow, k = n * 0.62 + m * 0.38 + 0.10 - (h / tall) * 0.52, lick = smoothstep(0.30, 0.62, k) * smoothstep(1.0, 0.7, h), veil = exp(-h * 5.0) * 0.10;
+  vec3 c = mix(uColor * 0.9, vec3(1.0, 0.50, 0.14), 0.55 * lick) * lick * lick * 1.5 + uColor * veil * 1.2;
+  c = mix(c, uColor * (veil * 1.4 + 0.10 * smoothstep(0.35, 0.8, n) * exp(-h * 3.0)), uFriend);
+  gl_FragColor = vec4(c * uShow * smoothstep(0.0, 0.05, h + 0.02), 0.0); fxExtra = vec4(lick > 0.5 ? 6.0 * (1.0 - uFriend) : 0.0, 0.0, 0.0, 0.0);
+}
 void FX_MAIN() {
+  if (vRise >= 0.0) { skirt(); return; }
   vec2 p = vAt; float d, along;                            // d = metres inside of the edge, along = 0 where it starts … 1 at the far edge
   if (uShape < 0.5) { float r = length(p); d = uDim.x - r; along = r / uDim.x; }
   else if (uShape < 1.5) {
@@ -43,6 +53,10 @@ void FX_MAIN() {
   float inside = smoothstep(0.0, 0.10, d), pulse = 0.85 + 0.15 * sin(uTime * (5.0 + 9.0 * uGrow) + n * 6.0);
   float heat = edge * (0.35 + 0.95 * coal) + inside * (crack * reach * (0.5 + 0.8 * coal) + front * coal * 0.55 + reach * 0.35 * pow(n3, 5.0) * coal);
   heat *= pulse;
+  if (uFriend > 0.5) {                                     // our own: only a thin pale line and light on the ground, nothing burns
+    float line = exp(-pow(max(abs(d - 0.06) - 0.004, 0.0) / 0.022, 2.0)) * (0.35 + 0.8 * smoothstep(0.35, 0.65, n2));
+    gl_FragColor = vec4(uColor * (line * 0.85 + halo * 0.05 + inside * 0.012 * (0.5 + n2)) * uShow, 0.0); fxExtra = vec4(0.0); return;
+  }
   float dark = inside * (0.16 + 0.44 * reach) * (0.65 + 0.7 * n2) + edge * 0.45;
   vec3 light = uColor * (heat * 1.5 + halo * 0.05 + inside * reach * 0.004) + mix(uColor, vec3(1.0, 0.55, 0.16), 0.62) * heat * heat * 1.5;
   float a = clamp(dark, 0.0, 0.78) * uShow;
@@ -50,19 +64,22 @@ void FX_MAIN() {
   fxExtra = vec4(0.0, 0.0, 0.0, a);
 }`;
 
-const PATCHES = 10, N = 15;
+const PATCHES = 10, N = 15, EDGE = 56, SKIRT = 0.62;
 function createWarnings({ root, groundAt, spark, count }) {
   const list = [], grain = getNoiseTexture();
   function patch() {
     const g = new THREE.BufferGeometry(), index = [];
     for (let y = 0; y < N - 1; y++) for (let x = 0; x < N - 1; x++) { const a = y * N + x; index.push(a, a + N, a + 1, a + 1, a + N, a + N + 1); }
-    g.setIndex(index); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * N * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(N * N * 2), 2));
-    const uniforms = { uGrain: { value: grain }, uColor: { value: new THREE.Color() }, uDim: { value: new THREE.Vector4() }, uShape: { value: 0 }, uGrow: { value: 0 }, uShow: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 } };
+    const all = N * N + (EDGE + 1) * 2, high = new Float32Array(all).fill(-1);
+    for (let i = 0; i <= EDGE; i++) { const a = N * N + i * 2; high[a] = 0; high[a + 1] = 1; if (i < EDGE) index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    g.setIndex(index); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(all * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(all * 2), 2)); g.setAttribute('aRise', new THREE.BufferAttribute(high, 1));
+    const uniforms = { uGrain: { value: grain }, uColor: { value: new THREE.Color() }, uDim: { value: new THREE.Vector4() }, uShape: { value: 0 }, uGrow: { value: 0 }, uShow: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uFriend: { value: 0 } };
     const m = new THREE.ShaderMaterial({ uniforms, vertexShader: WARN_VERT, fragmentShader: WARN_FRAG, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.visible = false; mesh.name = 'real:fx:warning'; mesh.matrixAutoUpdate = false; root.add(mesh);
     return { mesh, u: uniforms, t: 0, dur: 0, out: 0, live: false, ticket: 0 };
   }
+  for (let i = 0; i < 4; i++) list.push(patch());          // so that their shader is there before the first blow
   return {
     show({ x, z, r = 2, dur = 1, shape = 'circle', yaw = 0, arc = Math.PI / 2, width = 1.5, length, color = 0xff5a2a }) {
       let p = list.find((e) => !e.live);
@@ -74,6 +91,15 @@ function createWarnings({ root, groundAt, spark, count }) {
         const a = (k / (N - 1) * 2 - 1) * w, b = -back + j / (N - 1) * (front + back), wx = x + co * a + si * b, wz = z - si * a + co * b;
         pos.setXYZ(i, wx, groundAt(wx, wz, y0) + 0.045, wz); uv.setXY(i, a, b);
       }
+      const round = shape === 'circle' || half > 3.1, corner = Math.sin(half) * r, deep = Math.cos(half) * r;      // the way around what will be hit, for the licks over the rim
+      const edge = round ? (q) => [Math.sin(q * TAU) * r, Math.cos(q * TAU) * r] : line ? (q) => { const w2 = width / 2, all = 2 * (width + len), s = q * all; return s < len ? [-w2, s] : s < len + width ? [s - len - w2, len] : s < 2 * len + width ? [w2, 2 * len + width - s] : [all - s - w2, 0]; }
+        : (q) => { const bow = 2 * half * r, all = 2 * r + bow, s = q * all; if (s < r) return [-corner * s / r, deep * s / r]; if (s < r + bow) { const c = -half + (s - r) / r; return [Math.sin(c) * r, Math.cos(c) * r]; } const c = (all - s) / r; return [corner * c, deep * c]; };
+      let far = 0, px = 0, pz = 0;
+      for (let k = 0, i = N * N; k <= EDGE; k++) {
+        const [a, b] = edge(k / EDGE), wx = x + co * a + si * b, wz = z - si * a + co * b, y = groundAt(wx, wz, y0); if (k) far += Math.hypot(wx - px, wz - pz); px = wx; pz = wz;
+        for (const h of [0, 1]) { pos.setXYZ(i, wx, y + h * SKIRT, wz); uv.setXY(i++, far, 0); }
+      }
+      const friend = _c.set(color).g > _c.r; u.uFriend.value = friend ? 1 : 0; p.friend = friend;
       pos.needsUpdate = uv.needsUpdate = true;
       u.uShape.value = SHAPES[shape] ?? 0; u.uDim.value.set(line ? width * 0.5 : r, line ? len : half, 0, 0); u.uColor.value.set(color); if (line) u.uColor.value.multiplyScalar(0.42); u.uSeed.value = Math.random() * 7;
       p.rim = shape === 'line' ? (q) => [q < 0.5 ? -width / 2 : width / 2, (q * 2 % 1) * len] : shape === 'cone' && half < 1.5 ? (q) => (q < 0.34 ? [-Math.sin(half) * r * q * 3, Math.cos(half) * r * q * 3] : q < 0.68 ? [Math.sin(half) * r * (q - 0.34) * 3, Math.cos(half) * r * (q - 0.34) * 3] : [Math.sin((q * 6.25 - 5.25) * half) * r, Math.cos((q * 6.25 - 5.25) * half) * r]) : (q) => [Math.sin(q * TAU) * r, Math.cos(q * TAU) * r];
@@ -89,7 +115,7 @@ function createWarnings({ root, groundAt, spark, count }) {
         const u = p.u; u.uGrow.value = clamp(p.t / p.dur, 0, 1); u.uTime.value += dt; u.uShow.value = smooth(0, Math.min(0.14, p.dur * 0.3), p.t) * (1 - smooth(0, 0.22, p.out));
         if (p.out > 0.22) p.live = false;
         p.mesh.visible = p.live;
-        if (p.live && !p.out && dt > 0) for (let i = count(dt * p.size * (2.2 + 4 * u.uGrow.value)); i > 0; i--) {                // embers rise from the rim: seen in tall grass as well
+        if (p.live && !p.out && dt > 0 && !p.friend) for (let i = count(dt * p.size * (2.2 + 4 * u.uGrow.value)); i > 0; i--) {                // embers rise from the rim: seen in tall grass as well
           const [a, b] = p.rim(Math.random()), wx = p.x + p.co * a + p.si * b, wz = p.z - p.si * a + p.co * b;
           spark(wx, groundAt(wx, wz, 0) + 0.05, wz, rnd(-0.15, 0.15), rnd(0.5, 1.5), rnd(-0.15, 0.15), rnd(0.45, 0.95), rnd(0.006, 0.013), p.tone, 1, false);
         }
@@ -118,8 +144,8 @@ function createSlabs(root) {
   const free = () => list.reduce((a, b) => (a.t / (a.life || 1) > b.t / (b.life || 1) ? a : b));
   return {
     /** A clod that the blow pushes up out of the ground and that sinks back after a while. */
-    stand(x, y, z, out, tilt, size, colour, life) {
-      const s = free(); s.t = 0; s.life = life; s.vel.set(0, 0, 0); s.spin = 0; s.rise = size * 0.55; s.floor = y; s.pos.set(x, y - size * 0.6, z);
+    stand(x, y, z, out, tilt, size, colour, life, wait = 0) {
+      const s = free(); s.t = -wait; s.life = life; s.vel.set(0, 0, 0); s.spin = 0; s.rise = size * 0.55; s.floor = y; s.pos.set(x, y - size * 0.6, z);
       s.q.setFromAxisAngle(_v.set(Math.cos(out), 0, -Math.sin(out)), tilt).multiply(_q.setFromAxisAngle(UP, rnd(0, TAU))); s.size.set(size * rnd(0.8, 1.3), size * rnd(0.7, 1.1), size * rnd(0.6, 1.0));
       mesh.setColorAt(list.indexOf(s), colour);
     },
@@ -177,13 +203,13 @@ function createSpears(root, kit) {
     if (asked) return; asked = true;
     spearShape().then((s) => {
       if (!s) return; reach = s.reach;
-      mesh = new THREE.InstancedMesh(s.geometry, s.material, SPEARS); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'real:fx:spears'; root.add(mesh);
+      mesh = new THREE.InstancedMesh(s.geometry, s.material, SPEARS); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'real:fx:spears'; root.add(mesh); kit.warm?.(mesh);
     }).catch((err) => { console.warn(`[pilot] no spear: ${err?.message ?? err}`); });
   };
   return {
     ask, get ready() { return !!mesh; },
     /** `p` = the game's projectile: it goes on hitting and flying, only its picture is ours. */
-    follow(p, size) { if (list.length >= SPEARS) list.shift(); p.scale = 0; const s = { p, born: p.born, size, t: 0, stuck: 0, pos: p.pos.clone(), dir: p.vel.clone().normalize(), sway: 0, trail: 0 }; list.push(s); },
+    follow(p, size) { if (list.length >= SPEARS) list.shift(); p.scale = 0; p.taken = p.born; const s = { p, born: p.born, size, t: 0, stuck: 0, pos: p.pos.clone(), dir: p.vel.clone().normalize(), sway: 0, trail: 0 }; list.push(s); },
     update(dt) {
       if (!mesh) return;
       let n = 0;
@@ -215,8 +241,8 @@ function createSpears(root, kit) {
 const _qa = new THREE.Quaternion();
 
 export function createFoeEffects(kit) {
-  const { root, puff, bit, spark, mark, count, groundAt, dirt } = kit;
-  const warnings = createWarnings(kit), slabs = createSlabs(root), spears = createSpears(root, kit), seen = new WeakMap(), shine = new THREE.Color();
+  const { root, puff, bit, spark, gleam, mark, count, groundAt, dirt } = kit;
+  const warnings = createWarnings(kit), slabs = createSlabs(root), spears = createSpears(root, kit), seen = new WeakMap(), fresh = new WeakSet(), shine = new THREE.Color();
   const CLAY = [0x8a4a30, 0x9c8a6c, 0x5b5f66, 0x54301f], stone = new THREE.Color();
   let active = false, ownTelegraph = null, ownSpawn = null, near = null;
   const soil = (x, z) => (dirt(x, z) > 0.3 ? stone.setHex(0x6a543c) : stone.setHex(0x4a3a26)).multiplyScalar(rnd(0.55, 1.0));
@@ -280,11 +306,25 @@ export function createFoeEffects(kit) {
     for (const a of G.enemies ?? G.actors ?? []) {
       const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash) continue;
       let s = seen.get(a);
-      if (!s) { seen.set(a, s = { act: null, t: 0, rise: 0, uFade: null }); if (real.tpl.id === 'wicht_speer') spears.ask(); if (a.noReward && a.alive && a.opacity !== 0) rise(a, s); }
+      if (!s) { seen.set(a, s = { act: null, t: 0, rise: 0, uFade: null }); if (real.tpl.id === 'wicht_speer') spears.ask(); if ((a.noReward || fresh.has(a)) && a.alive && a.opacity !== 0) rise(a, s); }
       if (s.rise) rising(a, s, dt);
+      if (a.alive && dt > 0 && a.group.visible) {          // from afar one is told from the other by his light: stolen embers in the cage of the Fahlwicht, a cold glint on the tip of the spear
+        const cam = G.camera.position, d = Math.hypot(a.pos.x - cam.x, a.pos.z - cam.z), far = smooth(8, 15, d) * smooth(70, 45, d), spear = real.tpl.id === 'wicht_speer';
+        if (far > 0.02 && real.tpl.id !== 'haeuptling') {
+// the light sits a hand's breadth towards the camera, so that body and cage do not swallow it
+          const w = (s.wink ??= rnd(0, 9)) + performance.now() * 0.001, l = 0.32 / Math.max(d, 1), beat = 0.75 + 0.25 * Math.sin(w * 7) * Math.sin(w * 2.7);
+          const lamp = real.bones.head?.matrixWorld.elements, tip = spear ? real.bones.sock_weaponTip?.matrixWorld.elements : null;
+          if (lamp) gleam(lamp[12] + (cam.x - lamp[12]) * l, lamp[13] + (spear ? 0.10 : 0.02), lamp[14] + (cam.z - lamp[14]) * l, a.elite ? 0.34 : 0.26, spear ? FAR_COLD : FAR_WARM, far * (a.elite ? 0.26 : 0.18) * beat, dt);
+          if (tip) { const g = Math.max(0, Math.sin(w * 1.3)) ** 10; if (g > 0.05) gleam(tip[12], tip[13], tip[14], 0.05 + 0.09 * g, GLINT, far * 0.45 * g, dt); }
+        }
+      }
       const act = a.act ? a._act : null, def = act?.def;
       if (def && a.alive) {
         const wind = def.windup ?? 1, fresh = s.act !== def || act.t < s.t, was = fresh ? 0 : s.t;
+        if (act.t < wind && real.tpl.id !== 'haeuptling') {   // sparks fly out of his cage as he draws back: seen above the hero who stands in front of him
+          const e = (real.bones.sock_back ?? real.bones.chest)?.matrixWorld.elements;
+          if (e) for (let i = count(dt * (26 + 40 * act.t / wind)); i > 0; i--) spark(e[12] + rnd(-0.12, 0.12), e[13] + rnd(-0.05, 0.25), e[14] + rnd(-0.12, 0.12), rnd(-0.5, 0.5), rnd(1.0, 2.6), rnd(-0.5, 0.5), rnd(0.35, 0.8), rnd(0.007, 0.012), EMBER, rnd(0.9, 1.5), false);
+        }
         if (was < wind && act.t >= wind && real.tpl.id === 'haeuptling') {
           if (def.kind === 'slam') slam(act.sx, act.sz, def.r ?? 2.6, def.shape === 'cone' ? 0.6 : 1);
           else if (def.kind === 'melee') { const e = real.bones.sock_weaponTip?.matrixWorld.elements; if (e) { const y = groundAt(e[12], e[14], e[13]); if (e[13] - y < 0.8) for (let i = count(4); i > 0; i--) puff(e[12], y + 0.1, e[14], rnd(-0.8, 0.8), rnd(0.3, 0.9), rnd(-0.8, 0.8), rnd(0.7, 1.2), 0.25, 0.9, EARTH, 0.45); } }
@@ -296,7 +336,11 @@ export function createFoeEffects(kit) {
   }
 
   const api = {
-    foes, slam, warn: (o) => warnings.show(o),
+    foes, slam, slabs, soil,
+    /** Is it Knochenknacker who strikes the ground here? Then slam() draws it, not the game's ring. */
+    breaks: (p) => (G.enemies ?? []).some((a) => a.visual?.real?.active && a.visual.real.tpl.id === 'haeuptling' && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 6),
+    /** The game lets him step out of a cloud: he rises out of ash instead (true = nobody has seen him yet). */
+    raise(a) { if (seen.has(a) || !a.visual?.real?.active) return false; fresh.add(a); return true; }, warn: (o) => warnings.show(o),
     setActive(on) {
       if (on === active) return; active = on;
       const fx = G.fx, shots = G.projectiles;

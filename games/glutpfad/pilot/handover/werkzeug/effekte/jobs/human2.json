@@ -1,0 +1,47 @@
+[
+{
+"name": "blitz",
+"foes": [
+{
+"f": 5
+},
+{
+"f": 7,
+"s": 2
+},
+{
+"f": 6,
+"s": -2.5
+}
+],
+"do": "X.cast('kettenblitz')",
+"n": 12,
+"every": 0.05,
+"hero": "human"
+},
+{
+"name": "ring",
+"foes": [
+{
+"f": 3
+},
+{
+"f": 2.5,
+"s": 2
+},
+{
+"f": 2.5,
+"s": -2.5
+}
+],
+"do": "X.cast('feuerring')",
+"n": 12,
+"every": 0.1
+},
+{
+"name": "stufe",
+"do": "G.fx.burst('levelup',{x:G.player.pos.x,y:G.player.pos.y+0.2,z:G.player.pos.z},{count:40})",
+"n": 6,
+"every": 0.25
+}
+]

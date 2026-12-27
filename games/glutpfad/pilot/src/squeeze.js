@@ -3,7 +3,10 @@
 // texture inside is another one: no material, shader or format changes. Pictures without alpha only.
 //   const press = createSqueezer(renderer);  press.ready → can this device do it (tried out with a small picture)
 //   press.squeeze([textures of one picture]) → bytes saved, 0 when it is left alone (alpha, odd size, not on the graphics card yet)
+//   press.squeezeSoftly([…])                 the same in small pieces while somebody plays
 //   press.gather(roots, more) → lists for squeeze(): every picture that materials below `roots` use, those of one source together
+// No chip is trusted: every packed picture is drawn next to the original and compared at 4096 points per layer and step before it
+// takes its place; if colours, brightness or alpha are off, the original stays and nobody notices.
 // A block: one line through colour space, ends with 8 bits per channel, sixteen places on it with 3 bits. The ends come from the main
 // axis of the sixteen colours and one round of least squares.
 
@@ -68,137 +71,254 @@ void main() {
   o = bits;
 }`;
 
+/** Same places of both pictures side by side: how far apart, 128 = equal (sRGB pictures are compared as the eye sees them). */
+const LOOK = 64;                       // points per side that are compared, per layer and step
+const JUDGE = (array, srgb) => `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray;
+uniform ${array ? 'sampler2DArray' : 'sampler2D'} tSrc, tNew; uniform int uLayer, uLevel; uniform ivec2 uSize, uFrom;
+out vec4 o;
+vec3 eye(vec3 c) { c = clamp(c, 0.0, 1.0); return ${srgb ? 'mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c))' : 'c'}; }
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy) - uFrom, p = min((q * uSize) / ${LOOK} + ((q.yx * 5) & 3), uSize - 1);
+  o = vec4((eye(texelFetch(tNew, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel).rgb) - eye(texelFetch(tSrc, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel).rgb)) * 0.5 + 0.50196, texelFetch(tNew, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel).a);
+}`;
+/** What a block of four by four points may cost: mean of all differences, shift of one channel, share of points that are far off (out of 255). */
+const FINE = { mean: 7, shift: 2.5, far: 44, share: 0.03 };
+/** The smallest steps (up to 16 points wide) are a handful of blocks that mix everything; nobody sees them, only gross mistakes count. */
+const TINY = { mean: 40, shift: 40, far: 44, share: 1 };
+
 export function createSqueezer(renderer) {
   const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_compressed_texture_astc'), programs = new Map();
   const left = new WeakSet(), RGBA = 1023, BYTES = 1009;
-  let frame = null, page = null, vao = null, checked = null;
+  let frame = null, vao = null, checked = null;
 
-  function program(array, srgb) {
-    const key = `${array}${srgb}`;
+  function program(kind, array, srgb) {
+    const key = `${kind}${array}${srgb}`;
     if (programs.has(key)) return programs.get(key);
     const p = gl.createProgram();
-    for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG(array, srgb)]]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); gl.deleteShader(s); }
+    for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, (kind === 'judge' ? JUDGE : FRAG)(array, srgb)]]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); gl.deleteShader(s); }
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`squeeze: ${gl.getProgramInfoLog(p)}`);
-    const u = Object.fromEntries(['tSrc', 'uLayer', 'uLevel', 'uSize', 'uFrom'].map((n) => [n, gl.getUniformLocation(p, n)]));
+    const u = Object.fromEntries(['tSrc', 'tNew', 'uLayer', 'uLevel', 'uSize', 'uFrom'].map((n) => [n, gl.getUniformLocation(p, n)]));
     const e = { p, u }; programs.set(key, e);
     return e;
   }
-
-  /** WebGL texture with all its smaller steps → a packed one. */
-  function pack(from, { width, height, depth, levels, array, srgb }) {
-    const target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, format = srgb ? ext.COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR : ext.COMPRESSED_RGBA_ASTC_4x4_KHR;
-    const { p, u } = program(array, srgb), bw = Math.ceil(width / 4), bh = Math.ceil(height / 4);
+  /** A page to draw on and read back. */
+  function sheet(format, w, h) {
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
+    return t;
+  }
+  function onto(t) {
     frame ??= gl.createFramebuffer(); vao ??= gl.createVertexArray();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('squeeze: no target');
+    for (const cap of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.SAMPLE_ALPHA_TO_COVERAGE]) gl.disable(cap);
+    gl.colorMask(true, true, true, true); gl.bindVertexArray(vao); for (const i of [1, 0]) { gl.bindSampler(i, null); gl.activeTexture(gl.TEXTURE0 + i); }
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null); gl.pixelStorei(gl.PACK_ALIGNMENT, 4);
+  }
+  /** What was drawn, as numbers: at once, or (soft) as soon as the graphics chip has got that far. */
+  function* read(soft, w, h, format, type, out) {
+    if (!soft) { gl.readPixels(0, 0, w, h, format, type, out); return; }
+    const buffer = gl.createBuffer();
+    try {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.bufferData(gl.PIXEL_PACK_BUFFER, out.byteLength, gl.STREAM_READ);
+      gl.readPixels(0, 0, w, h, format, type, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+      yield sync;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
+    } finally { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(buffer); }
+  }
+
+  /** WebGL texture with all its smaller steps → a packed one that was looked at again and found equal; throws when it is not. Every `yield` is a place to stop for a while. */
+  function* pack(from, { width, height, depth, levels, array, srgb }, soft = false) {
+    const target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, format = srgb ? ext.COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR : ext.COMPRESSED_RGBA_ASTC_4x4_KHR;
+    const bw = Math.ceil(width / 4), bh = Math.ceil(height / 4);
     // all steps of one picture on one page: the first below, the smaller ones side by side above it; so it is read back once
     const steps = [], high = bh + (levels > 1 ? Math.ceil(bh / 2) : 0);
     for (let level = 0, x = 0; level < levels; level++) { const w = Math.max(1, width >> level), h = Math.max(1, height >> level), nx = Math.ceil(w / 4), ny = Math.ceil(h / 4); steps.push({ level, w, h, nx, ny, x: level ? x : 0, y: level ? bh : 0 }); if (level) x += nx; }
     const wide = Math.max(bw, ...steps.map((e) => e.x + e.nx)), data = new Uint32Array(wide * high * 4);
-    page = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, page); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, wide, high);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, page, 0);
-    const to = gl.createTexture();
+    let page = null, seen = null, to = null, good = false;
     try {
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('squeeze: no target');
-      gl.bindTexture(target, to);
+      while (gl.getError()) { /* not ours */ }
+      page = sheet(gl.RGBA32UI, wide, high);
+      to = gl.createTexture(); gl.bindTexture(target, to);
       if (array) gl.texStorage3D(target, levels, format, width, height, depth); else gl.texStorage2D(target, levels, format, width, height);
-      for (const cap of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.SAMPLE_ALPHA_TO_COVERAGE]) gl.disable(cap);
-      gl.colorMask(true, true, true, true); gl.bindVertexArray(vao); gl.useProgram(p); gl.uniform1i(u.tSrc, 0);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null); gl.pixelStorei(gl.PACK_ALIGNMENT, 4);
       for (let z = 0; z < depth; z++) {
+        const { p, u } = program('pack', array, srgb);
+        onto(page); gl.useProgram(p); gl.uniform1i(u.tSrc, 0);
         gl.bindTexture(target, from); gl.uniform1i(u.uLayer, z);
         for (const e of steps) { gl.viewport(e.x, e.y, e.nx, e.ny); gl.uniform1i(u.uLevel, e.level); gl.uniform2i(u.uSize, e.w, e.h); gl.uniform2i(u.uFrom, e.x, e.y); gl.drawArrays(gl.TRIANGLES, 0, 3); }
-        gl.readPixels(0, 0, wide, high, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
-        gl.bindTexture(target, to);
+        yield* read(soft, wide, high, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
+        gl.activeTexture(gl.TEXTURE0); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null); gl.bindTexture(target, to);
         for (const e of steps) {
           const part = new Uint32Array(e.nx * e.ny * 4);
           for (let y = 0; y < e.ny; y++) part.set(data.subarray(((e.y + y) * wide + e.x) * 4, ((e.y + y) * wide + e.x + e.nx) * 4), y * e.nx * 4);
           const bytes = new Uint8Array(part.buffer);
           if (array) gl.compressedTexSubImage3D(target, e.level, 0, 0, z, e.w, e.h, 1, format, bytes); else gl.compressedTexSubImage2D(target, e.level, 0, 0, e.w, e.h, format, bytes);
         }
+        if (soft) yield null;
       }
+      // Trust nobody: every layer and every step, compared with what it was (of many layers each step on some of them).
+      const looks = []; for (let z = 0; z < depth; z++) for (let level = 0; level < levels; level++) if (!level || depth < 4 || (level + z) % 4 === 0) looks.push([z, level]);
+      const cols = Math.min(16, looks.length), rows = Math.ceil(looks.length / cols), across = LOOK * cols * 4, part = new Uint8Array(LOOK * LOOK * 4);
+      const back = new Uint8Array(across * LOOK * rows), { p, u } = program('judge', array, srgb);
+      seen = sheet(gl.RGBA8, LOOK * cols, LOOK * rows); onto(seen); gl.useProgram(p); gl.uniform1i(u.tSrc, 0); gl.uniform1i(u.tNew, 1);
+      gl.bindTexture(target, from); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(target, to);
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+      looks.forEach(([z, level], i) => { const x = (i % cols) * LOOK, y = Math.floor(i / cols) * LOOK; gl.viewport(x, y, LOOK, LOOK); gl.uniform1i(u.uLayer, z); gl.uniform1i(u.uLevel, level); gl.uniform2i(u.uSize, Math.max(1, width >> level), Math.max(1, height >> level)); gl.uniform2i(u.uFrom, x, y); gl.drawArrays(gl.TRIANGLES, 0, 3); });
+      yield* read(soft, LOOK * cols, LOOK * rows, gl.RGBA, gl.UNSIGNED_BYTE, back);
+      for (let i = 0; i < looks.length; i++) {
+        const from = Math.floor(i / cols) * LOOK * across + (i % cols) * LOOK * 4;
+        for (let y = 0; y < LOOK; y++) part.set(back.subarray(from + y * across, from + y * across + LOOK * 4), y * LOOK * 4);
+        judge(part, looks[i], Math.max(width, height) >> looks[i][1] <= 16 ? TINY : FINE);
+      }
+      const e = gl.getError(); if (e) throw new Error(`squeeze: WebGL error ${e}`);
+      good = true;
       return to;
-    } catch (err) { gl.deleteTexture(to); throw err; } finally { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteTexture(page); page = null; }
+    } finally { gl.bindFramebuffer(gl.FRAMEBUFFER, null); for (const t of [page, seen, good ? null : to]) if (t) gl.deleteTexture(t); }
+  }
+  function judge(d, where, most) {
+    const n = d.length / 4, shift = [0, 0, 0]; let sum = 0, far = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      let worst = 0;
+      for (let k = 0; k < 3; k++) { const e = (d[i + k] - 128) * 2; shift[k] += e; sum += Math.abs(e); worst = Math.max(worst, Math.abs(e)); }
+      if (worst > most.far) far++;
+      if (d[i + 3] < 254) throw new Error(`squeeze: holes at ${where}`);
+    }
+    const mean = sum / n / 3, off = Math.max(...shift.map((x) => Math.abs(x) / n));
+    if (mean > most.mean || off > most.shift || far / n > most.share) throw Object.assign(new Error(`squeeze: not the same picture (${mean.toFixed(1)}, ${off.toFixed(1)}, ${(far / n).toFixed(3)}) at ${where}`), { mild: mean < 24 && off < 8 });
+    if (most === FINE) press.worst = { mean: Math.max(press.worst.mean, mean), shift: Math.max(press.worst.shift, off), share: Math.max(press.worst.share, far / n) };
+  }
+  const atOnce = (work) => { for (;;) { const r = work.next(); if (r.done) return r.value; } };
+  /** The picture was put away or changed meanwhile. */
+  const gone = ({ list, from }) => list.some((t) => { const now = renderer.properties.get(t).__webglTexture; return now !== undefined && now !== from; }) || !list.some((t) => renderer.properties.get(t).__webglTexture === from);
+  /** In small pieces between the pictures of the game; its state is put back at every stop. */
+  async function between(work, job) {
+    for (;;) {
+      let r;
+      try { r = work.next(); } finally { renderer.resetState(); }
+      if (r.done) return r.value;
+      const sync = r.value;
+      for (let i = 0; ; i++) {
+        await new Promise((done) => { setTimeout(done, 12); });
+        if (gl.isContextLost() || gone(job)) { if (sync) gl.deleteSync(sync); try { work.return(); } finally { renderer.resetState(); } return null; }
+        if (!sync || i > 250 || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED) break;
+      }
+      if (sync) gl.deleteSync(sync);
+    }
   }
 
   /** Holes in a picture show in its small steps, too. */
-  function solid(from, { width, height, depth, levels, array }) {
+  function* solid(from, { width, height, depth, levels, array }, soft) {
     const level = Math.max(0, Math.min(levels - 1, Math.floor(Math.log2(Math.max(width, height))) - 4)), w = Math.max(1, width >> level), h = Math.max(1, height >> level), data = new Uint8Array(w * h * 4);
-    frame ??= gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    frame ??= gl.createFramebuffer();
     try {
       for (let z = 0; z < depth; z++) {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.pixelStorei(gl.PACK_ALIGNMENT, 4); gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
         if (array) gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, from, level, z); else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, from, level);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        yield* read(soft, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
         for (let i = 3; i < data.length; i += 4) if (data[i] < 254) return false;
       }
       return true;
     } finally { gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   }
 
-  /** Pack a small picture, look at it again and compare: only a device that gives back what went in is trusted. */
+  /** A small picture of every kind (hard edges, loud colours, soft slopes; sRGB, layers, small steps) goes through the whole way first. */
   function tryOut() {
     if (!ext || !ext.getSupportedProfiles?.().includes('ldr')) return false;
-    const n = 16, data = new Uint8Array(n * n * 4), src = gl.createTexture();
-    for (let i = 0; i < n * n; i++) { const x = i % n, y = (i / n) | 0; data.set([40 + x * 11, 60 + x * 8 + y, 30 + x * 6 + y * 2, 255], i * 4); }
-    let packed = null, seen = null, view = null;
+    const n = 256, tests = [];
     try {
-      while (gl.getError());
-      gl.activeTexture(gl.TEXTURE0); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      gl.bindTexture(gl.TEXTURE_2D, src); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, n, n); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      packed = pack(src, { width: n, height: n, depth: 1, levels: 1, array: false, srgb: false });
-      // draw it plainly into a small target and read that
-      view = gl.createProgram();
-      for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; uniform sampler2D t; out vec4 o; void main() { o = texelFetch(t, ivec2(gl_FragCoord.xy), 0); }']]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(view, s); gl.deleteShader(s); }
-      gl.linkProgram(view); gl.useProgram(view);
-      seen = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, seen); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, n, n);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, seen, 0);
-      gl.bindTexture(gl.TEXTURE_2D, packed); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.viewport(0, 0, n, n); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
-      const back = new Uint8Array(n * n * 4); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, back);
-      let worst = 0; for (let i = 0; i < back.length; i++) worst = Math.max(worst, Math.abs(back[i] - data[i]));
-      press.worst = worst;
-      return worst <= 12 && gl.getError() === 0;
-    } catch (err) { console.warn(`[kapitel1] ${err?.message ?? err}`); return false; } finally {
+      while (gl.getError()) { /* not ours */ }
+      const data = new Uint8Array(n * n * 4), loud = [[230, 40, 30], [30, 200, 60], [40, 60, 220], [240, 230, 40], [250, 250, 250], [6, 5, 8], [128, 128, 255], [200, 30, 190]];
+      for (let i = 0; i < n * n; i++) {
+        const x = i % n, y = (i / n) | 0, c = loud[(x >> 6) + 4 * ((y >> 6) & 1)];
+        data.set(y < 128 ? [...c, 255] : [40 + x * 0.75, 200 - x / 2 + ((y >> 2) & 15), 30 + x / 2 + y / 4, 255], i * 4);
+      }
+      for (const [array, srgb] of [[false, true], [false, false], [true, true]]) {
+        const target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, src = gl.createTexture(), format = srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, levels = 5;                   // down to one block per colour
+        tests.push(src);
+        gl.activeTexture(gl.TEXTURE0); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        for (const k of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES, gl.UNPACK_IMAGE_HEIGHT]) gl.pixelStorei(k, 0);
+        gl.bindTexture(target, src);
+        if (array) { gl.texStorage3D(target, levels, format, n, n, 2); for (const z of [0, 1]) gl.texSubImage3D(target, 0, 0, 0, z, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, data); } else { gl.texStorage2D(target, levels, format, n, n); gl.texSubImage2D(target, 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data); }
+        gl.generateMipmap(target); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        tests.push(atOnce(pack(src, { width: n, height: n, depth: array ? 2 : 1, levels, array, srgb })));
+      }
+      return gl.getError() === 0;
+    } catch (err) { console.info(`[kapitel1] pictures stay as they are: ${err?.message ?? err}`); return false; } finally {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      for (const t of [src, packed, seen]) if (t) gl.deleteTexture(t);
-      if (view) gl.deleteProgram(view);
+      for (const t of tests) if (t) gl.deleteTexture(t);
       renderer.resetState();
     }
   }
 
+  /** Is this a picture that can be packed? → what pack() needs to know, or null. */
+  function plan(list, upload) {
+    if (gl.isContextLost() || !press.ready) return null;
+    if (upload && list.every((t) => t.version > 0 && t.format === RGBA && t.type === BYTES && t.image?.width >= 256)) for (const t of list) renderer.initTexture(t);
+    if (!list.some((t) => renderer.properties.get(t).__webglTexture)) return null;
+    for (const t of list) if (!renderer.properties.get(t).__webglTexture) renderer.initTexture(t);      // three.js would hand the old storage to whoever comes later
+    const [texture] = list, props = list.map((t) => renderer.properties.get(t)).filter((q) => q.__webglTexture), from = props[0]?.__webglTexture, { width, height, depth = 1 } = texture.image ?? {};
+    if (!from || left.has(from) || texture.format !== RGBA || texture.type !== BYTES || !width || width % 4 || height % 4 || width < 256) return null;
+    if (props.some((q) => q.__webglTexture !== from)) { left.add(from); return null; }                  // the same picture lies there twice in two ways
+    const array = !!texture.isDataArrayTexture, what = { width, height, depth: array ? depth : 1, array, srgb: texture.colorSpace === 'srgb', levels: texture.generateMipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1 };
+    return { list, from, what };
+  }
+  /** The packed picture takes the place of the old one. @returns {number} bytes saved */
+  function swap({ list, from, what }, to) {
+    const target = what.array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
+    if (gone({ list, from })) { gl.deleteTexture(to); return 0; }
+    const props = list.map((t) => renderer.properties.get(t)).filter((q) => q.__webglTexture === from);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(target, from);
+    const keep = [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER, gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].map((k) => [k, gl.getTexParameter(target, k)]), any = gl.getExtension('EXT_texture_filter_anisotropic');
+    const sharp = any ? gl.getTexParameter(target, any.TEXTURE_MAX_ANISOTROPY_EXT) : 1;
+    gl.bindTexture(target, to);
+    for (const [k, v] of keep) gl.texParameteri(target, k, v);
+    if (any && sharp > 1) gl.texParameterf(target, any.TEXTURE_MAX_ANISOTROPY_EXT, sharp);
+    renderer.resetState();
+    gl.deleteTexture(from);
+    for (const q of props) q.__webglTexture = to;
+    left.add(to);
+    const saved = what.width * what.height * what.depth * 3 * (what.levels > 1 ? 1.333 : 1);
+    press.saved += saved; press.count++;
+    return saved;
+  }
+  /** This picture stays as it is (mild: it is only too busy for blocks); when the chip itself got it wrong, nothing more is packed on this device. */
+  function refuse({ from, list }, err) {
+    left.add(from); press.refused++;
+    console.info(`[kapitel1] ${list[0].name || 'a picture'} ${list[0].image?.width} stays as it is: ${err?.message ?? err}`);
+    if (!err?.mild || press.refused > 8 && press.refused > press.count / 2) checked = false;
+    return 0;
+  }
+
+  let busy = false;
   const press = {
-    worst: -1, saved: 0, count: 0,
+    /** Largest differences found so far in pictures that were looked at (out of 255; share of points far off). */
+    worst: { mean: 0, shift: 0, share: 0 }, saved: 0, count: 0, refused: 0,
     get ready() { return (checked ??= tryOut()); },
+    get busy() { return busy; },
     /** @param {import('three').Texture[]} list textures that share one picture (three.js keeps one WebGL texture for them), already uploaded with all mip steps */
     squeeze(list, upload = false) {
-      if (gl.isContextLost() || !press.ready) return 0;
-      if (upload && list.every((t) => t.version > 0 && t.format === RGBA && t.type === BYTES && t.image?.width >= 256)) for (const t of list) renderer.initTexture(t);
-      if (!list.some((t) => renderer.properties.get(t).__webglTexture)) return 0;
-      for (const t of list) if (!renderer.properties.get(t).__webglTexture) renderer.initTexture(t);      // three.js would hand the old storage to whoever comes later
-      const [texture] = list, props = list.map((t) => renderer.properties.get(t)).filter((q) => q.__webglTexture), from = props[0]?.__webglTexture, { width, height, depth = 1 } = texture.image ?? {};
-      if (!from || left.has(from) || texture.format !== RGBA || texture.type !== BYTES || !width || width % 4 || height % 4 || width < 256) return 0;
-      if (props.some((q) => q.__webglTexture !== from)) { left.add(from); return 0; }                  // the same picture lies there twice in two ways
-      const array = !!texture.isDataArrayTexture, what = { width, height, depth: array ? depth : 1, array, srgb: texture.colorSpace === 'srgb', levels: texture.generateMipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1 }, target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
+      const job = plan(list, upload);
+      if (!job) return 0;
       let to;
+      try { if (!atOnce(solid(job.from, job.what, false))) { left.add(job.from); return 0; } to = atOnce(pack(job.from, job.what)); } catch (err) { return refuse(job, err); } finally { renderer.resetState(); }
+      return swap(job, to);
+    },
+    /** The same while somebody plays: a little per picture of the game. */
+    async squeezeSoftly(list) {
+      if (busy) return 0;
+      const job = plan(list, false);
+      if (!job) return 0;
+      busy = true;
       try {
-        if (!solid(from, what)) { left.add(from); return 0; }
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(target, from);
-        const keep = [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER, gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].map((k) => [k, gl.getTexParameter(target, k)]), any = gl.getExtension('EXT_texture_filter_anisotropic');
-        const sharp = any ? gl.getTexParameter(target, any.TEXTURE_MAX_ANISOTROPY_EXT) : 1;
-        to = pack(from, what);
-        gl.bindTexture(target, to);
-        for (const [k, v] of keep) gl.texParameteri(target, k, v);
-        if (any && sharp > 1) gl.texParameterf(target, any.TEXTURE_MAX_ANISOTROPY_EXT, sharp);
-      } catch (err) { console.warn(`[kapitel1] ${err?.message ?? err}`); checked = false; return 0; } finally { renderer.resetState(); }
-      gl.deleteTexture(from);
-      for (const q of props) q.__webglTexture = to;
-      left.add(to);
-      const saved = width * height * what.depth * 3 * (what.levels > 1 ? 1.333 : 1);
-      press.saved += saved; press.count++;
-      return saved;
+        const whole = await between(solid(job.from, job.what, true), job);
+        if (!whole) { if (whole === false) left.add(job.from); return 0; }
+        const to = await between(pack(job.from, job.what, true), job); return to ? swap(job, to) : 0;
+      } catch (err) { return refuse(job, err); } finally { busy = false; }
     },
     gather(roots, more = []) {
       const by = new Map(), add = (t) => { if (!t?.isTexture || t.isRenderTargetTexture) return; if (!by.has(t.source)) by.set(t.source, new Set()); by.get(t.source).add(t); };
@@ -211,9 +331,20 @@ export function createSqueezer(renderer) {
   return press;
 }
 
+/** Can this device do it? Tried out on a small canvas of its own before anything is loaded; phones that cannot are given smaller pictures. */
+export function canSqueeze() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: false });
+    if (!gl) return false;
+    const good = createSqueezer({ getContext: () => gl, resetState() {} }).ready;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return good;
+  } catch { return false; }
+}
+
 /** When to pack. root(): what is being drawn; more: tables of uniforms with further pictures. */
 export function createPress({ renderer, root, more = [], on = true }) {
-  let press = null, due = false, at = 0;
+  let press = null, due = false, at = 0, waiting = false;
   const ready = () => on && (press ??= createSqueezer(renderer())).ready, lists = () => press.gather([root()], more);
   return {
     get stats() { return press; },
@@ -224,16 +355,17 @@ export function createPress({ renderer, root, more = [], on = true }) {
       for (const list of lists()) if (press.squeeze(list, upload) && ++n % 4 === 0) await new Promise((done) => { setTimeout(done); });
       due = false;
     },
-    /** One picture that has just been uploaded. */
-    now(list) { if (press && ready()) press.squeeze(list); },
+    /** One picture that has just been uploaded while somebody plays. */
+    async now(list) { if (!press || !ready()) return; for (let i = 0; press.busy && i < 100; i++) await new Promise((done) => { setTimeout(done, 30); }); await press.squeezeSoftly(list); },
     /** Finer pictures came while somebody plays: one() then takes one of them now and then. */
     later() { due = true; },
     one() {
       const now = performance.now();
       if (!due || now < at || !ready()) return;
       at = now + 250;
-      for (const list of lists()) if (press.squeeze(list)) return;
-      due = false;
+      if (press.busy || waiting) return;
+      waiting = true;
+      (async () => { for (const list of lists()) if (await press.squeezeSoftly(list)) return; due = false; })().finally(() => { waiting = false; });
     },
   };
 }

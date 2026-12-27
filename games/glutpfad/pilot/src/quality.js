@@ -109,7 +109,7 @@ export function createQuality(o) {
     meter.slow = state.fps < FPS_FLOOR ? meter.slow + 1 : 0;
     if (meter.slow < 2 || meter.advised === state.tier) return;
     meter.advised = state.tier;
-    const now = Math.round(state.fps);
+    const now = Math.max(2, Math.round(state.fps));
     if (isUltra()) o.note(`Mit „Ultra“ sind es hier nur ${now} Bilder pro Sekunde. „Hoch“ läuft flüssiger.`, 'Auf „Hoch“ stellen', () => o.run(() => choose('high')));
     else o.note(`Es sind gerade nur ${now} Bilder pro Sekunde. Mit „Auto“ sucht das Spiel selbst die passende Qualität.`, 'Auf „Auto“ stellen', () => o.run(() => choose('auto')));
   }

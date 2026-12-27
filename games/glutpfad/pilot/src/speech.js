@@ -144,7 +144,7 @@ class Voice {
     if (s) {
       const list = mood === 'stern' || mood === 'calm' ? ['talk4', 'talk1', 'talk3'] : mood === 'urgent' || mood === 'humour' || mood === 'menace' ? ['talk2', 'talk3', 'talk1'] : ['talk1', 'talk4', 'talk2'];
       if (s.w < 0.08) { s.clip = list[Math.floor(Math.random() * list.length)]; s.u = Math.random(); }
-      s.energy = MOODS[mood].energy; s.on = text.length > 14 ? 1 : 0.45;
+      s.energy = MOODS[mood].energy; s.on = mood === 'grief' ? 0.14 : text.length > 14 ? 1 : 0.45;                          // grief keeps the hands still
       if (s.w < 0.08) { s.left = Math.random() < 0.35 ? 0.35 : 1; s.right = 1; }
     }
   }
@@ -310,6 +310,9 @@ export function installActing() {
   let left = 0;
   const frame = (dt) => {
     strides(dt);
+    let hat = null;                                                                                 // whoever has the hat in the hand holds it where one sees it
+    for (const m of G.script?.things?.byId?.values?.() ?? []) if (m.userData?.kind === 'hat') hat = m.parent;
+    for (const a of [G.halfling, ...(G.npcs ?? [])]) { const m = bodyOf(a)?.motion; if (m) m.holding = hat && a.rig?.sockets?.handR === hat ? 1 : 0; }
     const now = G.player?._potionLeft ?? 0;
     if (now > left + 0.5) drink(G.player);
     left = now;
@@ -328,8 +331,7 @@ const standing = () => typeof document !== 'undefined' && !!document.querySelect
 function deedsOf(actor, text) {
   const body = bodyOf(actor);
   if (actor === G.halfling && body) {
-    if (text.startsWith('Er wollte doch nur')) body.act('weep', { dur: 0 });
-    else if (/^(Das grobe Holz zuerst|Voll nasser)/.test(text)) body.act(null);
+    if (/^(Das grobe Holz zuerst|Voll nasser)/.test(text)) body.act(null);
   }
 }
 
@@ -413,6 +415,7 @@ function handle(o) {
 }
 function strides(dt) {
   if (soon && --soon.n <= 0) { const { object } = soon; soon = null; useObject(object, true); }
+  if (raised && G.player && G.halfling && Math.hypot(G.player.pos.x - G.halfling.pos.x, G.player.pos.z - G.halfling.pos.z) > 2.4) raisedT = 0;       // the story has moved on (skipped)
   if (raised && G.state !== 'paused' && (raisedT -= dt) <= 0) { raised.end(); raised = null; armed(G.player); }
   if (coming > 0 && G.state !== 'paused') {
     const hero = G.player, milo = G.halfling;

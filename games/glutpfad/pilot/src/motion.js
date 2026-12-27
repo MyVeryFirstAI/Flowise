@@ -30,6 +30,7 @@ const ARMS = {
   run: [[0, 0, 0], [24, 6, 20], [-74, 0, 0], [26, 0, 0]],                    // running: the blade trails beside the hip, clear of the ground
   lantern: [[0, 0, 3], [-34, -4, 10], [-62, 0, 0], [0, 0, 0]],
   lanternHigh: [[0, 0, 8], [-66, -6, 14], [-58, 0, 0], [0, 0, 0]],
+  show: [[0, 0, 3], [-28, -10, 8], [-58, 0, 0], [6, 0, 0]],                  // something in the hand that everybody shall see
   close: [[0, 0, 6], [-24, -30, 4], [-92, 0, 0], [0, 0, 0]],                 // hand at the chest
   loose: [[0, 0, 2], [3, 0, 9], [-24, 0, 0], [0, 0, 0]],                      // empty hands, hanging
   bow: [[0, 0, 2], [6, 4, 15], [-26, 0, 0], [-30, -14, 4]],                  // carried by the grip beside the leg, upper limb forward
@@ -57,14 +58,14 @@ const ARMS = {
  */
 const STYLE = {
   human: {
-    gaits: ['walk0', 'walk1', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'idle', guard: 'ready', crouch: 'cower', sneak: 'walk0',
+    gaits: ['walk0', 'walk1', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'idle', idles: ['idle', 'stout', 'idle', 'grace'], guard: 'ready', crouch: 'cower', sneak: 'walk0',
     shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.024 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.027 }, attack3: { clip: 'strike3', legs: 0.8, pull: 0.5 },
       heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
     right: 'sword', breath: 1, lean: 1, run: 0.17, bow: [16, 24, 15],
   },
   halfling: {
-    gaits: ['step', 'tread', 'jog', 'scurry'], back: 'back', side: ['sideL', 'sideR'], idle: 'wary', guard: 'look', crouch: 'cower', sneak: 'creep',
-    shots: { down: { clip: 'kneel', free: false, loop: true }, death: { clip: 'crumple', free: true } }, left: 'lantern', breath: 1.35, lean: 0.5, fear: 1, short: 0.82, bow: [10, 18, 10],
+    gaits: ['step', 'tread', 'jog', 'scurry'], back: 'back', side: ['sideL', 'sideR'], idle: 'wary', idles: ['wary', 'idle', 'wary', 'stout'], guard: 'look', crouch: 'cower', sneak: 'creep',
+    shots: { down: { clip: 'kneel', free: false, loop: true }, death: { clip: 'crumple', free: true } }, left: 'lantern', breath: 1.35, lean: 0.5, fear: 1, short: 0.82, reach: 0.72, bow: [10, 18, 10],
   },
   wicht: {
     gaits: ['stalk', 'rush'], idle: 'lurk', guard: 'lurk', crouch: 'lurk', sneak: 'stalk',
@@ -76,13 +77,13 @@ Object.assign(STYLE.human.shots, { throw: { clip: 'throw', legs: 0.5, pull: 0.3 
 Object.assign(STYLE.halfling.shots, { throw: { clip: 'throw', legs: 0.4, pull: 0.2 } });
 Object.assign(STYLE, {
   elf: {
-    gaits: ['stroll', 'trip', 'jog', 'sprint'], back: 'back', side: ['sideL', 'sideR'], idle: 'grace', guard: 'ready', crouch: 'cower', sneak: 'stroll',
+    gaits: ['stroll', 'trip', 'jog', 'sprint'], back: 'back', side: ['sideL', 'sideR'], idle: 'grace', idles: ['grace', 'idle', 'grace', 'shift'], guard: 'ready', crouch: 'cower', sneak: 'stroll',
     shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.02 }, attack3: { clip: 'strike3', legs: 0.8, pull: 0.5 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 },
       dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
     archer: true, left: { rest: 'bow', guard: 'bowGuard', run: 'bowRun' }, breath: 0.9, lean: 1.1, run: 0.13, bow: [7, 14, 9], waits: { every: 2.6, wide: 1.3, down: 0.12 },
   },
   dwarf: {
-    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', guard: 'ready', crouch: 'cower', sneak: 'trudge',
+    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'idle'], guard: 'ready', crouch: 'cower', sneak: 'trudge',
     shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.5, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.5, lag: 0.02 }, attack3: { clip: 'chop', legs: 0.9, pull: 0.55, bend: 0.85 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.55 },
       throw: { clip: 'throw', legs: 0.6, pull: 0.3 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
     right: { rest: 'axe', guard: 'axeGuard', run: 'axeRun' }, left: { rest: 'shield', guard: 'shieldGuard', run: 'shield' },
@@ -93,15 +94,15 @@ Object.assign(STYLE, {
     breath: 1.5, lean: 0.4, short: 0.8, bow: [26, 26, 28], hunch: 20, tremble: 1, waits: { every: 4.2, wide: 0.6, down: 0.3 },
   },
   villager_eldress: {
-    gaits: ['stroll', 'trip', 'jog'], back: 'back', side: ['sideL', 'sideR'], idle: 'folded', guard: 'folded', crouch: 'cower', sneak: 'stroll', shots: { death: { clip: 'crumple', free: true } },
+    gaits: ['stroll', 'trip', 'jog'], back: 'back', side: ['sideL', 'sideR'], idle: 'folded', idles: ['folded', 'folded', 'grace'], guard: 'folded', crouch: 'cower', sneak: 'stroll', shots: { death: { clip: 'crumple', free: true } },
     breath: 0.9, lean: 0.8, bow: [4, 8, 6], waits: { every: 2.2, wide: 1.0, down: 0.1 },
   },
   villager_f: {
-    gaits: ['stroll', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', guard: 'folded', crouch: 'cower', sneak: 'stroll', shots: { death: { clip: 'crumple', free: true } },
+    gaits: ['stroll', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', idles: ['shift', 'folded', 'grace'], guard: 'folded', crouch: 'cower', sneak: 'stroll', shots: { death: { clip: 'crumple', free: true } },
     breath: 1, lean: 0.8, bow: [9, 12, 10], waits: { every: 2, wide: 1.1, down: 0.15 },
   },
   villager_m: {
-    gaits: ['trudge', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'ease', guard: 'ease', crouch: 'cower', sneak: 'trudge', shots: { death: { clip: 'crumple', free: true } },
+    gaits: ['trudge', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'idle', 'ease'], hug: 0.16, guard: 'stout', crouch: 'cower', sneak: 'trudge', shots: { death: { clip: 'crumple', free: true } },
     breath: 1.2, lean: 0.8, sway: 0.7, bow: [12, 14, 13], waits: { every: 3, wide: 0.9, down: 0.22 },
   },
   wicht_speer: {
@@ -269,6 +270,7 @@ class Motion {
     this.deed = null; this.partner = null; this.partnerT = 0; this.speak = { on: 0, energy: 0.5, clip: 'talk1', u: Math.random(), w: 0 };
     this.sway = 0; this.moodPose = { back: 0, head: 0 };
     this.close = armPose('close', -1);
+    this.shows = armPose('show', -1); this.holding = 0; this.held = 0;                               // holding: 1 while a thing of the story is in the right hand
     if (style.archer) this.loose = [armPose('loose', 1), armPose('loose', -1)];                     // in the recording both hands were busy in front of the chest
     this.hang = style.hang ? [new Pendulum(this.reach, 2.6), new Pendulum(this.reach, 2.6)] : null;
     const pivot = body.bones.lanternPivot, light = body.bones.sock_lantern;
@@ -312,9 +314,10 @@ class Motion {
 
   mood(dt, name) {
     if ((this.senseT = (this.senseT ?? 0) - dt) <= 0) { this.senseT = 0.25; this.actor = (G.actors ?? []).find((a) => a.visual === this.body.character) ?? null; this.danger(); }
-    const fight = this.foe && this.foeD < 9 || /^(attack|heavy|block|cast|dodge)/.test(name) ? 1 : 0;
-    this.guard = damp(this.guard, fight, fight ? 5 : 1.1, dt);
-    this.fear = damp(this.fear, this.style.fear && this.foe ? smooth(11, 4, this.foeD) : 0, 2, dt);
+    const tale = G.state === 'cutscene' || G.state === 'dialogue' && !this.foe?.isBoss;             // while they talk nobody stands ready to strike at a foe two gardens away
+    const fight = !tale && this.foe && this.foeD < 9 || /^(attack|heavy|block|cast|dodge)/.test(name) ? 1 : 0;
+    this.guard = damp(this.guard, fight, fight ? 5 : tale ? 9 : 1.1, dt);
+    this.fear = damp(this.fear, !tale && this.style.fear && this.foe ? smooth(11, 4, this.foeD) : 0, 2, dt);
     const work = /^(attack|heavy|dodge|cast)/.test(name) ? 0.42 : smooth(2.2, 6.5, this.speed / this.leg) * 0.1;
     this.effort = clamp(this.effort + (work - 0.075) * dt * (work > 0.075 ? 1 : 1.3), 0, 1);
     this.breathT += dt * (1.45 + 3.1 * this.effort + 1.2 * this.fear);
@@ -369,13 +372,31 @@ class Motion {
     if (rest > 0.001 && bow) this.add(clips[bow], bow === 'aim' ? this.idleT / clips.aim.dur * 0.5 : this.anim.time01, rest);
     else if (rest > 0.001) {
       const g = this.guard * (style.guard ? 1 : 0), idle = clips[style.idle], ready = clips[style.guard], down = clips[style.crouch], c = this.low * 0.8;
-      this.add(idle, this.idleT / idle.dur, rest * (1 - g) * (1 - c));
+      this.wait(dt, idle, rest * (1 - g) * (1 - c));
       this.add(ready, this.idleT / ready.dur, rest * g * (1 - c));
       this.add(down, this.idleT / down.dur * 0.5, rest * c);
     }
     if (this.walk > 0.001) this.go(dt, this.walk);
     this.take();
     this.strafe();
+  }
+
+  /** Standing: never the same few seconds again and again. One way of standing goes over into another after a while, each at its own pace. */
+  wait(dt, first, share) {
+    const all = this.style.idles, w = this.waiting ??= { a: first, b: null, ua: Math.random(), ub: 0, k: 0, pa: 1, pb: 1, t: 4 + Math.random() * 5 };
+    w.ua += dt / w.a.dur * w.pa * (1 + 0.25 * this.effort);
+    if (!all || all.length < 2) { this.add(w.a, w.ua, share); return; }
+    if (!w.b && (w.t -= dt) <= 0) {
+      const name = all[Math.floor(Math.random() * all.length)], b = this.clips[name];
+      w.t = 4 + Math.random() * 7;
+      if (b && b !== w.a) { w.b = b; w.ub = Math.random(); w.pb = 0.82 + Math.random() * 0.3; w.k = 0; } else w.pa = 0.82 + Math.random() * 0.3;
+    }
+    if (w.b) {
+      w.ub += dt / w.b.dur * w.pb; w.k = Math.min(1, w.k + dt / 1.7);
+      const k = w.k * w.k * (3 - 2 * w.k);
+      this.add(w.a, w.ua, share * (1 - k)); this.add(w.b, w.ub, share * k);
+      if (w.k >= 1) { w.a = w.b; w.ua = w.ub; w.pa = w.pb; w.b = null; }
+    } else this.add(w.a, w.ua, share);
   }
 
   go(dt, share) {
@@ -410,7 +431,7 @@ class Motion {
     // Pace beyond (or below) the recording: half of it is quicker steps, half longer ones.
     const own = rate / this.size, far = Math.max(0.15, slow / pace);
     let beat = own * Math.pow(far, 0.52) / (style.short ?? 1), long = v / this.leg / (stride * beat);
-    const most = Math.min(1.5, Math.max(0.7, 1.12 / reach));                          // no leg reaches farther than this while its foot stands
+    const most = Math.min(1.5, Math.max(0.6, (style.reach ?? 1.12) / reach));                          // no leg reaches farther than this while its foot stands
     if (long > most) { beat *= long / most; long = most; }
     if (long < 0.55) { beat *= long / 0.55; long = 0.55; }
     this.stretch = damp(this.stretch, long, 14, dt);
@@ -532,8 +553,25 @@ class Motion {
     s.w = damp(s.w, s.on * (1 - 0.7 * this.walk) * (this.deed ? 0 : 1), s.on > s.w ? 3.2 : 2.4, dt);
     if (s.w < 0.004 || !clip) return;
     s.u = frac(s.u + dt / clip.dur * (0.75 + 0.35 * s.energy));
-    const { anim } = this, busyL = clamp(anim._holdW[0], 0, 1), busyR = clamp(anim._holdW[1], 0, 1), w = s.w * (0.45 + 0.5 * s.energy);
-    this.overlay(clip, s.u, w, { left: (1 - busyL) * (s.left ?? 1), right: (1 - busyR) * (s.right ?? 1), back: 0.3 });
+    const { anim } = this, L = (1 - clamp(anim._holdW[0], 0, 1)) * (s.left ?? 1), R = (1 - clamp(anim._holdW[1], 0, 1)) * (s.right ?? 1) * (1 - this.held), w = s.w * (0.62 + 0.38 * s.energy);
+    this.overlay(clip, s.u, w, { left: L, right: R, back: 0.3 });
+    const beat = this.body.voice?.pulse ?? 0;
+    if (L > 0.02) this.near(ARML, 1, w * L, 0.5 + 0.5 * s.energy, beat);
+    if (R > 0.02) this.near(ARMR, -1, w * R, 0.5 + 0.5 * s.energy, beat);
+  }
+
+  /** Hands of a talk stay in front of the body: elbows close, forearms free, palms open instead of turned to the ground; stressed words get a small stroke. */
+  near(arm, side, w, wide, beat) {
+    const { q } = this, d = _v.set(0, -1, 0).applyQuaternion(q[arm]), down = Math.max(0.05, -d.y);
+    const soft = (v, most) => most * Math.tanh(v / most);
+    let out = Math.atan2(d.x * side, down), fore = Math.atan2(d.z, down);
+    out = out > 0 ? 0.10 + soft(out, 0.36 * wide) : out * 0.4 + 0.10; fore = fore > 0 ? soft(fore, 0.55 * wide + 0.1) : soft(fore, 0.22);
+    _v2.set(Math.tan(out) * side, -1, Math.tan(fore)).normalize();
+    q[arm].premultiply(_q2.identity().slerp(_q3.setFromUnitVectors(d, _v2), w));
+    const f = q[arm + 1], twist = 2 * Math.atan2(f.y, f.w), want = side * (-0.55 - 0.5 * beat) ;
+    f.multiply(_q.setFromAxisAngle(UP, near180(want - twist) * 0.85 * w));
+    before(f, -(0.10 + 0.16 * beat) * w, 0, 0);
+    q[arm + 2].slerp(_q2.setFromEuler(_e.set(-0.12 - 0.2 * beat, 0, side * 0.06, 'YXZ')), 0.7 * w);
   }
 
   /** The upper half of the driver over living legs: casting, reaching for something, taking a hit. */
@@ -572,7 +610,8 @@ class Motion {
     const hit = marks.hit ?? 0.5, a = marks.start ?? hit - 0.08, b = marks.end ?? hit + 0.08;
     const w = Math.max(smooth(a - 0.16, a - 0.01, t) * (1 - smooth(b + 0.02, b + 0.2, t)), (def.pull ?? 0) * smooth(0, 0.16, t) * (1 - (this.style.stoop ? smooth(b, b + 0.2, t) : smooth(0.7, 1, t))));
     this.driverHand();
-    if (def.lag) this.later(def.lag);
+    // the blade hangs back while it is drawn and after the blow, but at the moment of the hit it is where the game counts it
+    if (def.lag) this.later(def.lag * (1.1 - smooth(hit - 0.2, hit - 0.05, t) * (1 - smooth(b, b + 0.12, t))));
     const { tpl } = body, k = tpl.rest[ARMR].y / (body.dRest.y + body.dLocal[1].y + body.dLocal[2].y + body.dLocal[9].y + body.dLocal[10].y);
     this.reachFor(ARMR, _v2.copy(this.dp).multiplyScalar(k), w, this.dq);
   }
@@ -737,7 +776,13 @@ class Motion {
       if (this.walk > 0.01) { before(q[HIPS], 0, -0.62 * this.walk, 0); this.overlay(clip, BOW[name] === 'aim' ? this.idleT / clip.dur * 0.5 : anim.time01, this.walk, { back: 0, world: 1 }); }
     } else if (upper) for (let i = SPINE; i <= HANDR; i++) q[i].copy(this.body.driver[i].quaternion);
     else if (mode === 'over') this.over();
+    if (loco && !upper && style.hug) for (const [arm, side] of [[ARML, 1], [ARMR, -1]]) {               // arms that hang, not such as stand off
+      const d = _v.set(0, -1, 0).applyQuaternion(q[arm]), out = Math.atan2(d.x * side, Math.max(0.05, -d.y)), less = Math.max(0, out - style.hug) * 0.85 * (1 - this.walk);
+      if (less > 0.001) q[arm].premultiply(_q.setFromAxisAngle(_v4.set(0, 0, 1), -less * side));
+    }
     if (mode === 'loco' && !upper) this.gesture(dt, name); else this.speak.w = damp(this.speak.w, 0, 6, dt);
+    this.held = damp(this.held, this.holding, 5, dt);
+    if (loco && !upper) this.carry(SHR, this.shows, this.held * 0.94, 0.12, null);
     const d = this.deed;
     if (d?.now?.upper) this.overlay(this.clips[d.now.clip], d.u, smooth(0, 0.16, d.u) * (1 - smooth(0.86, 1, d.u)), { left: (d.arms ?? d.now.arms) === 'R' ? 0 : 1, right: (d.arms ?? d.now.arms) === 'L' ? 0 : 1, back: 0.6, swap: d.swap });
     else if (mode === 'act' && d?.now?.arms && this.left?.light) this.carry(SHL, this.left.rest, anim._holdW[0] * 0.96, 0, null);

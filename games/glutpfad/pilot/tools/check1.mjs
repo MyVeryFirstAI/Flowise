@@ -9,9 +9,13 @@
 //     shots     budgets, old figures and faces in every shot of every cutscene; --slice 1/3 … 3/3 splits it
 //     places    budgets and traces of the old look at 14 places in 2 directions
 //     memory    bytes of textures and targets on the way (--quality ultra for the big one)
-//     broken    files that fail: once, always, during the game
+//     squeeze   packed pictures on phones: equal to the originals; a chip that packs or shows them wrongly keeps the originals
+//     broken    files that fail: once, always, during the game; a line that breaks off or stands still
+//     away      the page in the background and back; the device takes the graphics away
+//   --url k=v&…  further settings of the page, e.g. squeeze=0
 //   --lenient   bodies whose files do not exist yet are only told, not counted as wrong
 //   node pilot/tools/check1.mjs --list   names of all parts
+import fs from 'node:fs';
 import { openPilot, parseArgs, MOBILE, GPU_LEDGER } from './lib.mjs';
 
 const args = parseArgs(), hero = args.hero ?? 'human', quality = args.quality ?? 'high';
@@ -26,7 +30,7 @@ const only = (list) => [...new Set(list)];
 /** Files that do not exist yet are no error of the page while people still make them. */
 const real = (errors) => only(errors).filter((e) => !(args.lenient && /404/.test(e)));
 const quiet = (s) => { const e = real(s.errors); say(!e.length, `no errors in the console${e.length ? `:\n${e.slice(0, 6).join('\n').slice(0, 3000)}` : ''}`); const w = only(s.warnings).filter((x) => !/KHR_parallel|no realistic body/.test(x)); if (w.length) console.log(`      warnings: ${w.slice(0, 6).join('\n                ').slice(0, 1200)}`); };
-const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobile: true, timeout: 240000, query: { quality, ...(args.lenient ? {} : { strict: 1 }), ...query }, ...more });
+const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobile: true, timeout: 240000, query: { quality, ...(args.lenient ? {} : { strict: 1 }), ...Object.fromEntries(new URLSearchParams(args.url || '')), ...query }, ...more });
 
 // ───────────────────────────── parts ─────────────────────────────
 
@@ -193,9 +197,41 @@ const PARTS = {
       const most = Math.max(...trail.map((t) => t[1]));
       say(most <= LIMIT.bytes, `textures and targets on a phone (1688 × 780), tier "${quality}": at most ${Math.round(most / 1e6)} MB (${LIMIT.bytes / 1e6})`);
       for (const t of trail) console.log(`      step ${t[0]}: ${Math.round(t[1] / 1e6)} MB, ${(t[2] / 1e6).toFixed(1)} MB downloaded, highest moment on the way there ${Math.round(t[4] / 1e6)} MB, bodies ${t[3].join(' ')}`);
-      if (args.verbose) console.log(await s.page.evaluate(() => { const by = new Map(); for (const [n, l] of window.__gpu.live.values()) { const e = by.get(l) ?? [0, 0]; e[0] += n; e[1]++; by.set(l, e); } return [...by].sort((a, b) => b[1][0] - a[1][0]).slice(0, 26).map(([l, [n, c]]) => `      ${(n / 1e6).toFixed(1).padStart(6)} MB  ${c} × ${l}`).join('\n'); }));
+      if (args.verbose) console.log(await s.page.evaluate(() => { const by = new Map(); for (const [n, l] of window.__gpu.live.values()) { const e = by.get(l) ?? [0, 0]; e[0] += n; e[1]++; by.set(l, e); } return [...by].sort((a, b) => b[1][0] - a[1][0]).slice(0, 26).map(([l, [n, c]]) => `      ${(n / 1e6).toFixed(1).padStart(6)} MB  ${c} × ${l}`).join('\n'); }), `\n${s.infos.slice(0, 40).join('\n')}`);
       quiet(s);
     } finally { await s.close(); }
+  },
+  async squeeze() {
+    // `spoil`: what a bad driver could do to a packed picture, from the n-th step on that is handed over
+    const spoiled = ([kind, from]) => {
+      const G2 = WebGL2RenderingContext.prototype; let n = 0; window.__spoiled = 0;
+      for (const name of ['compressedTexSubImage2D', 'compressedTexSubImage3D']) {
+        const old = G2[name];
+        G2[name] = function (...a) {
+          if (n++ >= from) { window.__spoiled++; const b = a[a.length - 1] = a[a.length - 1].slice(); if (kind === 'black') b.fill(0); else if (kind === 'colour') for (let i = 0; i < b.length; i += 16) { b[i + 3] ^= 0x60; b[i + 5] ^= 0x18; } else if (kind === 'steps' && a[1] > 1) b.fill(0); }
+          return old.apply(this, a);
+        };
+      }
+    };
+    const look = async (query, init) => {
+      const s = await open({ hero, beat: 12, ...query }, { route: async (c) => { if (init) await c.addInitScript(spoiled, init); } });
+      try {
+        const r = await s.page.evaluate(async () => { const P = window.__pilot, { G } = P; P.hush(); P.go('dorfplatz'); await P.everybody(); await P.step(1 / 30, 30); for (let i = 0; i < 400 && P.pilot.press.stats?.busy; i++) await new Promise((r) => setTimeout(r, 20)); P.draw(3); const q = P.pilot.press.stats; return { q: q && { ready: q.ready, worst: q.worst, count: q.count, refused: q.refused, saved: Math.round(q.saved / 1e6) }, err: G.renderer.three.getContext().getError(), spoiled: window.__spoiled }; });
+        const shot = await s.page.screenshot({ timeout: 90000 }); quiet(s); if (args.verbose) console.log(s.infos.map((x) => `      ${x}`).join('\n'));
+        return { ...r, shot: shot.toString('base64') };
+      } finally { await s.close(); }
+    };
+    const apart = async (a, b) => { const s = await openPilot({ file: 'styles.css', wait: false, viewport: { width: 200, height: 100 } }); try { return await s.page.evaluate(async ([a, b]) => { const px = async (d) => { const i = new Image(); i.src = `data:image/png;base64,${d}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; }; const p = await px(a), q = await px(b); let n = 0; for (let i = 0; i < p.length; i++) n += Math.abs(p[i] - q[i]); return n / p.length; }, [a, b]); } finally { await s.close(); } };
+    const plain = await look({ squeeze: 0 }), packed = await look({});
+    say(plain.q === null || !plain.q?.count, 'squeeze=0 leaves everything as it is');
+    say(packed.q?.ready && packed.q.count > 20 && !packed.err, `${packed.q?.count} pictures packed, ${packed.q?.saved} MB saved, ${packed.q?.refused} left as they are; largest differences found: mean ${packed.q?.worst.mean.toFixed(1)}, shift of a channel ${packed.q?.worst.shift.toFixed(2)}, points far off ${(100 * packed.q?.worst.share).toFixed(2)} %`);
+    const keep = (shot, name) => { fs.mkdirSync(args.out, { recursive: true }); fs.writeFileSync(`${args.out}/squeeze-${name}.png`, Buffer.from(shot, 'base64')); };
+    if (args.out) { keep(plain.shot, 'plain'); keep(packed.shot, 'packed'); }
+    const d = await apart(plain.shot, packed.shot); say(d < 4, `the finished picture differs by ${d.toFixed(2)} of 255 on average (ash and wind move)`);
+    for (const [kind, from, text] of [['black', 0, 'shows nothing'], ['colour', 0, 'shows wrong colours'], ['steps', 0, 'spoils the small steps'], ['colour', 300, 'begins to fail later']]) {
+      const r = await look({}, [kind, from]), e = await apart(plain.shot, r.shot); if (args.out) keep(r.shot, `${kind}${from}`);
+      say(r.spoiled > 0 && !r.q.ready && e < 4 && (from || !r.q.count), `a chip that ${text}: ${r.q.count} packed, then left alone (${r.spoiled} spoiled parts, none shown: ${e.toFixed(2)} apart)`);
+    }
   },
   async broken() {
     const told = (s) => s.page.evaluate(() => document.querySelector('#pilot .k1-note.is-on, #ui .k1-retry')?.textContent ?? '');
@@ -221,6 +257,33 @@ const PARTS = {
       say(/Verbindung/.test(await told(l)), `a file fails while playing: „${await told(l)}“`);
       gone = false; say(await until(l, "P.bodyStats().templates.some((t) => t.id === 'wicht')", 60000), 'and is here as soon as the connection is back');
     } finally { await l.close(); }
+    // the line breaks off twice in the middle of the biggest file and stands still once: only the rest is fetched again
+    const big = 'pilot/assets/world/world.glb';
+    const r = await open({ hero, beat: 0 }, { route: async (c, server) => { server.breaks.set(big, [0.4, 0.5]); server.breaks.set('pilot/assets/milo.glb', [-0.3]); } });
+    try {
+      const at = r.server.ranges.filter((x) => x[0] === big).map((x) => Math.round(x[1] / 1e5) / 10), milo = r.server.ranges.some((x) => x[0] === 'pilot/assets/milo.glb');
+      say(at.length === 2 && at[1] > at[0] && await r.page.evaluate(() => window.__pilot.G.level.isReal === true || !!window.__pilot.pilot.world), `the line breaks twice: goes on at ${at.join(' and ')} MB`);
+      say(milo && await r.page.evaluate(() => !!window.__pilot.G.halfling.visual.real?.active), 'and a line that stands still is given up and taken anew'); r.errors.splice(0, r.errors.length, ...r.errors.filter((e) => !/ERR_CONTENT_LENGTH_MISMATCH|ERR_INCOMPLETE/.test(e))); quiet(r);
+    } finally { await r.close(); }
+  },
+  /** The page goes to the background and comes back; the device takes the graphics away, with the page before one's eyes and behind. */
+  async away() {
+    const s = await open({ hero, beat: 26 }), p = s.page, G = (js) => p.evaluate(`(() => { const P = window.__pilot, G = P.G; return ${js}; })()`);
+    const hide = (on) => p.evaluate((on) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }, on);
+    const lose = async () => { await p.evaluate(() => { const gl = window.__pilot.G.renderer.three.getContext(); window.__lose = gl.getExtension('WEBGL_lose_context') ?? window.__lose; window.__lose.loseContext(); }); await p.waitForTimeout(600); };
+    const box = () => p.evaluate(() => { const b = document.getElementById('boot'); return { on: !b.hidden, text: document.getElementById('boot-text').textContent, button: [...b.querySelectorAll('button')].some((x) => !x.hidden && x.getClientRects().length) }; });
+    try {
+      await p.evaluate(async () => { const P = window.__pilot; P.G.game.autoPause = true; P.skip(); await P.step(1 / 30, 30); P.follow(); P.G.game.manual = false; }); await until(s, "G.state === 'playing'", 20000);
+      await hide(true); say(await G("G.state === 'paused'"), 'in the background the game rests');
+      const t0 = await G('G.time'); await p.waitForTimeout(2500); await hide(false); await p.waitForTimeout(400);
+      say(await G("G.state === 'paused'") && (await G('G.time')) - t0 < 0.3, 'and waits for the finger on the way back, no time has passed');
+      say(await press(s, 'Weiter') && await until(s, "G.state === 'playing'", 8000), '"Weiter" goes on');
+      await lose(); const lost = await box(); say(lost.on && /wiederhergestellt/.test(lost.text) && await G("G.state === 'paused'"), `the graphics are gone: „${lost.text}“`);
+      await p.evaluate(() => window.__lose.restoreContext()); await p.waitForTimeout(2500);
+      const back = await box(); say(back.on && back.button && /gesichert/.test(back.text), `they come back: „${back.text}“, with a button`);
+      say(await p.evaluate(() => { let n = 0; for (let i = 0; i < localStorage.length; i++) if (/kapitel1/.test(localStorage.key(i))) n++; return n > 0; }), 'the save is kept');
+      const errors = s.errors.filter((x) => !/context|CONTEXT/.test(x)); say(!errors.length, `no errors${errors.length ? `: ${errors.slice(0, 3).join(' | ').slice(0, 700)}` : ''}`);
+    } finally { await s.close(); }
   },
 };
 

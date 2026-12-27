@@ -24,7 +24,7 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
 
   function meet(actor, real) {
     const id = real.tpl.id, n = count++, seed = (n * 0.618034 + 0.13) % 1;
-    const s = { id, seed, set: 'abc'[(n * 2) % 3], elite: !!actor.elite, stage: 0, open: [0, 0], flare: 0, beat: 0, fell: false, applied: '', real, arms: null };
+    const s = { id, seed, set: 'abc'[(n * 2) % 3], elite: !!actor.elite, stage: 0, open: [0, 0], flare: 0, beat: 0, fell: false, hot: 0, wasHot: 0, applied: '', real, arms: null };
     looks.set(actor, s);
     if (id === 'wicht' || id === 'wicht_speer') { const k = 0.94 + 0.12 * ((seed * 7.3) % 1); if (!actor.elite) real.rig.group.scale.multiplyScalar(k); }
     return s;
@@ -47,6 +47,14 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
       for (const b of [fore, hand]) if (b) { const y = b.userData.restY ??= b.position.y; b.position.y = y * def.arms; }
     }
     s.def = def;
+  }
+
+  /** Before he strikes, the coals in his cage and the cracks in the ash blaze up: that can be read over any grass. */
+  function kindle(actor, s, dt) {
+    const act = actor.act ? actor._act : null, up = act?.def?.windup ?? 0, wind = actor.alive && up && act.t < up ? clamp(act.t / up, 0, 1) : 0, to = wind > 0 ? 0.35 + 0.65 * wind : 0;
+    s.hot = to > s.hot ? to : Math.max(to, s.hot - dt * 5);
+    if (s.hot === s.wasHot) return; s.wasHot = s.hot;
+    for (const m of s.real.materials) { const u = m.userData.uniforms?.uFoe; if (u) { u.value.z = s.def.seams * (1 + 2.6 * s.hot); u.value.w = s.def.fire * (1 + 2.2 * s.hot) + 0.8 * s.hot; } }
   }
 
   /** Stoop on top of the clip: the bodies write their joints anew for every picture. */
@@ -88,7 +96,7 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
         const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash) continue;
         let s = looks.get(a); if (!s || s.real !== real) s = meet(a, real);
         if (s.id === 'haeuptling') { wounds(a, s, dt); continue; }
-        wear(s); hold(s);
+        wear(s); kindle(a, s, dt); hold(s);
       }
     },
   };

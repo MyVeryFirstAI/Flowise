@@ -1,0 +1,104 @@
+[
+{
+"name": "klinge",
+"foes": [
+{
+"f": 3
+}
+],
+"do": "X.cast('flammenklinge')",
+"acts": [
+[
+0.6,
+"X.press('attack')"
+],
+[
+0.9,
+"X.press('attack')"
+]
+],
+"n": 4,
+"every": 0.35,
+"hero": "human",
+"cols": 3
+},
+{
+"name": "stoss",
+"foes": [
+{
+"f": 3
+},
+{
+"f": 5
+}
+],
+"do": "X.press('attack',0.7)",
+"n": 5,
+"every": 0.2,
+"hero": "human",
+"cols": 3
+},
+{
+"name": "blitz",
+"foes": [
+{
+"f": 5
+},
+{
+"f": 7,
+"s": 2
+},
+{
+"f": 6,
+"s": -2.5
+}
+],
+"do": "X.cast('kettenblitz')",
+"n": 4,
+"every": 0.1,
+"hero": "human",
+"cols": 3
+},
+{
+"name": "ring",
+"foes": [
+{
+"f": 3
+},
+{
+"f": 2.5,
+"s": 2
+},
+{
+"f": 2.5,
+"s": -2.5
+}
+],
+"do": "X.cast('feuerring')",
+"n": 6,
+"every": 0.16,
+"hero": "human",
+"cols": 3
+},
+{
+"name": "glut",
+"foes": [
+{
+"f": 4
+},
+{
+"f": 5,
+"s": 3
+},
+{
+"f": 3,
+"s": -3
+}
+],
+"do": "G.halfling.ember=100;G.halfling.glutstoss()",
+"n": 5,
+"every": 0.2,
+"hero": "human",
+"cols": 3
+}
+]

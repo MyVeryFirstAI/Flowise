@@ -27,7 +27,7 @@ export function outPath(file) { const abs = path.resolve(ROOT, file); fs.mkdirSy
 
 /** Serve the game folder; `mounts` maps URL folders to other folders. Notes every file that is asked for. */
 export function serve(mounts = {}) {
-  const asked = new Map();
+  const asked = new Map(), breaks = new Map(), ranges = [];       // breaks: file → shares after which its next answers break off
   const server = http.createServer((req, res) => {
     const p = path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
     const mount = Object.keys(mounts).find((m) => p.startsWith(`/${m}/`));
@@ -35,11 +35,16 @@ export function serve(mounts = {}) {
     fs.readFile(file, (err, data) => {
       asked.set(p.slice(1), err ? -1 : data.length);
       if (err) { res.writeHead(404); res.end('not found'); return; }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Length': data.length, 'Content-Security-Policy': CSP });
-      res.end(data);
+      const head = { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, 'Accept-Ranges': 'bytes', ETag: `"${data.length}"` };
+      const from = Number(/^bytes=(\d+)-$/.exec(req.headers.range ?? '')?.[1] ?? 0), part = from > 0 && from < data.length && req.headers['if-range'] === head.ETag;
+      const body = part ? data.subarray(from) : data, broken = breaks.get(p.slice(1));
+      if (part) ranges.push([p.slice(1), from]);
+      res.writeHead(part ? 206 : 200, { ...head, 'Content-Length': body.length, ...(part ? { 'Content-Range': `bytes ${from}-${data.length - 1}/${data.length}` } : {}) });
+      if (broken?.length) { const n = broken.shift(); res.write(body.subarray(0, Math.floor(body.length * Math.abs(n)))); if (n >= 0) setTimeout(() => res.destroy(), 300); return; }        // breaks off, or (negative) stands still
+      res.end(body);
     });
   });
-  return new Promise((resolve) => server.listen(Number(process.env.PILOT_PORT ?? 0), () => resolve({ base: `http://localhost:${server.address().port}/`, asked, stop: () => server.close() })));
+  return new Promise((resolve) => server.listen(Number(process.env.PILOT_PORT ?? 0), () => resolve({ base: `http://localhost:${server.address().port}/`, asked, breaks, ranges, stop: () => server.close() })));
 }
 
 /** Both pages. @param {{file?:string, viewport?:object, mobile?:boolean, dpr?:number, query?:object, wait?:boolean}} o `file`: pilot.html or kapitel1.html; `query.assets` may be a folder on disk */
@@ -50,8 +55,8 @@ export async function openPilot(o = {}) {
   const context = await browser.newContext({ viewport: o.viewport ?? DESKTOP, deviceScaleFactor: o.dpr ?? 1, ...(o.mobile ? { hasTouch: true, isMobile: true } : {}) });
   if (o.route) await o.route(context, server);
   if (o.storage) await context.addInitScript((kept) => { try { for (const [k, v] of Object.entries(kept)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v); } catch { /* none */ } }, o.storage);
-  const page = await context.newPage(), errors = [], warnings = [];
-  page.on('console', (m) => { const t = m.text(); if (NOISE.test(t)) return; if (m.type() === 'error') errors.push(t); else if (m.type() === 'warning') warnings.push(t); });
+  const page = await context.newPage(), errors = [], warnings = [], infos = [];
+  page.on('console', (m) => { const t = m.text(); if (NOISE.test(t)) return; if (m.type() === 'error') errors.push(t); else if (m.type() === 'warning') warnings.push(t); else if (m.type() === 'info') infos.push(t); });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ''}`));
   const close = async () => { await browser.close(); server.stop(); };
   try {
@@ -63,7 +68,7 @@ export async function openPilot(o = {}) {
       await page.evaluate(() => { const { G } = window.__pilot; G.game.autoPause = false; G.game.manual = true; });
     }
   } catch (err) { console.error(`the page says: ${await page.evaluate(() => [...document.querySelectorAll('#boot-text, #boot-detail, #ui .k1-retry')].map((e) => e.textContent).join(' ')).catch(() => '?')}`, warnings.slice(0, 6).join('\n').slice(0, 1500)); console.error(errors.slice(0, 4).join('\n').slice(0, 4000)); await close(); throw err; }
-  return { page, browser, context, server, errors, warnings, close };
+  return { page, browser, context, server, errors, warnings, infos, close };
 }
 
 /** Route for openPilot(): counts what WebGL is asked to keep, textures and render targets, in bytes (window.__gpu). */

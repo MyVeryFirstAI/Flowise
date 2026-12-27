@@ -1,0 +1,12 @@
+[
+{"name":"combo","hero":"human","foes":[{"f":2.2},{"f":2.6,"s":1.2}],"do":"X.press('attack')","acts":[[0.25,"X.press('attack')"],[0.55,"X.press('attack')"]],"n":12,"every":0.08},
+{"name":"klinge","foes":[{"f":3}],"do":"X.cast('flammenklinge')","acts":[[0.6,"X.press('attack')"],[0.9,"X.press('attack')"]],"n":12,"every":0.12},
+{"name":"stoss","foes":[{"f":3},{"f":5}],"do":"X.press('attack',0.7)","n":12,"every":0.12},
+{"name":"blitz","foes":[{"f":5},{"f":7,"s":2},{"f":6,"s":-2.5}],"do":"X.cast('kettenblitz')","n":12,"every":0.05},
+{"name":"ring","foes":[{"f":3},{"f":2.5,"s":2},{"f":2.5,"s":-2.5}],"do":"X.cast('feuerring')","n":12,"every":0.1},
+{"name":"block","foes":[{"f":1.6}],"do":"X.press('block',3); X.attack(0)","n":12,"every":0.08},
+{"name":"treffer","foes":[{"f":1.6}],"do":"X.attack(0)","n":9,"every":0.1},
+{"name":"glut","foes":[{"f":4},{"f":5,"s":3},{"f":3,"s":-3}],"do":"G.halfling.ember=100;G.halfling.glutstoss()","n":12,"every":0.12},
+{"name":"trank","do":"G.player.hp=20;G.profile.potions=3;G.player._potionCd=0;X.press('potion')","n":6,"every":0.25},
+{"name":"stufe","do":"G.fx.burst('levelup',{x:G.player.pos.x,y:G.player.pos.y+0.2,z:G.player.pos.z},{count:40})","n":6,"every":0.25}
+]

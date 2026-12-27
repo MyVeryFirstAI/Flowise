@@ -12,3 +12,5 @@ Alles eigene Arbeit und frei verwendbar (CC0 1.0): keine Fotos, keine Filmaufnah
 | `marks.webp` | verbrannte Erde, glühende Risse, Abdruck von Stiefel und bloßem Fuß, verwehter Staub | nach Formeln gezeichnet, `build_fx.py things` |
 
 Werkzeug: Python mit numpy (BSD) und Pillow (MIT-CMU). Alles neu bauen: `python pilot/tools/build_fx.py all` (etwa eine halbe Stunde, mit `--quick` grob in wenigen Minuten).
+
+Die Wirkungen der Helden (`pilot/src/effectsHeroes.js`: aufbrechende Erde, eingebrannte Lampenzeichen, Dornenranken, Tau, Feuerzunge, Glutwelle) sind im Programm gebaut und benutzen nur die Bilder oben; das Lampenzeichen folgt der Zeichnung des fertigen Spiels.

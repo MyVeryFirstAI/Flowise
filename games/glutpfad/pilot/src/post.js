@@ -328,30 +328,29 @@ const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
  * runs towards white; shadows get a breath of blue-green, lights of amber; greens a little less loud. Pauses after every layer.
  */
 const GRADE = 33;
+let screenTable = null;                                   // linear light → what the screen wants, by the root of the light
 function* gradeTable(look, data) {
-  const N = GRADE, half = THREE.DataUtils.toHalfFloat;
+  const N = GRADE, half = THREE.DataUtils.toHalfFloat, one = half(1), { pow, max, min } = Math;
   // tone(x) = x^a / (x^(a d) b + c): slope a in the middle, meets grey and white where asked
-  const a = 1.30 * look.contrast, d = 0.955, white = 11, mi = 0.18, mo = 0.178;
-  const b = (-(mi ** a) + white ** a * mo) / ((white ** (a * d) - mi ** (a * d)) * mo), c = (white ** (a * d) * mi ** a - white ** a * mi ** (a * d) * mo) / ((white ** (a * d) - mi ** (a * d)) * mo);
-  const tone = (x) => (x <= 0 ? 0 : Math.min(1, x ** a / (x ** (a * d) * b + c)));
-  const axis = Float64Array.from({ length: N }, (_, i) => 2 ** (i / (N - 1) * 16 - 10)), rgb = [0, 0, 0];
-  const srgb = (x) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
+  const a = 1.30 * look.contrast, d = 0.955, ad = a * d, white = 11, mi = 0.18, mo = 0.178;
+  const b = (-(mi ** a) + white ** a * mo) / ((white ** ad - mi ** ad) * mo), c = (white ** ad * mi ** a - white ** a * mi ** ad * mo) / ((white ** ad - mi ** ad) * mo);
+  const tone = (x) => (x <= 0 ? 0 : min(1, pow(x, a) / (pow(x, ad) * b + c)));
+  screenTable ??= Uint16Array.from({ length: 4097 }, (_, i) => { const x = (i / 4096) ** 2; return half(x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055); });
+  const screen = (x) => screenTable[(Math.sqrt(clamp01(x + look.lift * (1 - x))) * 4096 + 0.5) | 0];
+  const axis = Float64Array.from({ length: N }, (_, i) => 2 ** (i / (N - 1) * 16 - 10) * look.gain), sat = look.saturation, [t0, t1, t2] = look.tint;
   for (let k = 0, n = 0; k < N; k++) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++, n += 4) {
-    let r = axis[i] * look.gain, g = axis[j] * look.gain, bl = axis[k] * look.gain;
-    let l = lum(r, g, bl);
-    const sat = look.saturation; r = Math.max(0, l + (r - l) * sat); g = Math.max(0, l + (g - l) * sat); bl = Math.max(0, l + (bl - l) * sat);
-    const peak = Math.max(r, g, bl, 1e-7), t = tone(peak);
+    let r = axis[i], g = axis[j], u = axis[k], l = lum(r, g, u);
+    r = max(0, l + (r - l) * sat); g = max(0, l + (g - l) * sat); u = max(0, l + (u - l) * sat);
+    const peak = max(r, g, u, 1e-7), t = tone(peak);
     // hue is kept; near white the colour lets go
-    const toWhite = smooth(0.45, 1.0, t) ** 2.2 * 0.92;
-    rgb[0] = r / peak; rgb[1] = g / peak; rgb[2] = bl / peak;
-    for (let q = 0; q < 3; q++) { const own = tone([r, g, bl][q]); rgb[q] = (rgb[q] + (1 - rgb[q]) * toWhite) * t * 0.62 + own * 0.38; }
-    l = lum(...rgb);
-    const lo = 1 - smooth(0.0, 0.28, l), hi = smooth(0.22, 0.85, l), green = Math.max(0, rgb[1] - Math.max(rgb[0], rgb[2])) / (rgb[1] + 1e-4);
-    const cool = look.split * lo, warm = look.split * hi;
-    rgb[0] *= 1 - 0.16 * cool + 0.034 * warm + 0.10 * green; rgb[1] *= 1 + 0.005 * cool + 0.012 * warm - 0.05 * green; rgb[2] *= 1 + 0.17 * cool - 0.085 * warm - 0.10 * green;
-    for (let q = 0; q < 3; q++) { const x = rgb[q] * look.tint[q]; data[n + q] = half(srgb(clamp01(x + look.lift * (1 - x)))); }
-    data[n + 3] = half(1);
+    const near = smooth(0.45, 1.0, t), toWhite = near > 0 ? pow(near, 2.2) * 0.92 : 0, or = tone(r), og = tone(g), ou = tone(u);
+    r /= peak; g /= peak; u /= peak;
+    r = (r + (1 - r) * toWhite) * t * 0.62 + or * 0.38; g = (g + (1 - g) * toWhite) * t * 0.62 + og * 0.38; u = (u + (1 - u) * toWhite) * t * 0.62 + ou * 0.38;
+    l = lum(r, g, u);
+    const cool = look.split * (1 - smooth(0.0, 0.28, l)), warm = look.split * smooth(0.22, 0.85, l), green = max(0, g - max(r, u)) / (g + 1e-4);
+    r *= 1 - 0.16 * cool + 0.034 * warm + 0.10 * green; g *= 1 + 0.005 * cool + 0.012 * warm - 0.05 * green; u *= 1 + 0.17 * cool - 0.085 * warm - 0.10 * green;
+    data[n] = screen(r * t0); data[n + 1] = screen(g * t1); data[n + 2] = screen(u * t2); data[n + 3] = one;
   }
   yield k;
   }
@@ -429,7 +428,7 @@ export function installPost(R) {
 
   const T = {};                                            // targets by name
   const want = { bloom: true, bloomDiv: 4, samples: 0, sharpen: true };
-  let active = false, mine = false, width = 2, height = 2, built = '', deep = false, frame = 0, still = 0, rush = 0, table = null, tableKey = '', tableJob = null, graded = false;
+  let active = false, mine = false, width = 2, height = 2, built = '', deep = false, frame = 0, still = 0, rush = 0, table = null, tableKey = '', tableJob = null, graded = false; const tables = new Map();       // the last few colour tables: cuts go back and forth between the same lights
   const prevVP = m4(), nowVP = m4(), jitVP = m4(), eye = new THREE.Vector3(1e9, 0, 0), turn = new THREE.Quaternion(), black = new THREE.Color(0, 0, 0), grey = new THREE.Color(), clear = new THREE.Color(), d = new THREE.Vector3();
 
   const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false, stencilBuffer: false, ...o });
@@ -480,11 +479,13 @@ export function installPost(R) {
     if (!tableJob) {
       if (key === tableKey) return;
       tableKey = key;
+      const old = tables.get(key);
+      if (old) { table.image.data.set(old); tables.delete(key); tables.set(key, old); graded = true; table.needsUpdate = true; return; }
       tableJob = gradeTable({ contrast, saturation: look.saturation * params.saturation, lift: look.lift * 0.4, tint: [look.tint.x, look.tint.y, look.tint.z], split: params.split, gain }, table.image.data);
     }
     const now = still === 0 || !graded;
     if (now && key !== tableKey) { tableJob = null; grade(); return; }           // a cut in the middle of a fade: only the new values count
-    for (let i = 0; now || i < 3; i++) if (tableJob.next().done) { tableJob = null; graded = true; table.needsUpdate = true; return; }
+    for (let i = 0; now || i < 3; i++) if (tableJob.next().done) { tableJob = null; graded = true; table.needsUpdate = true; if (now) { tables.set(tableKey, table.image.data.slice()); if (tables.size > 8) tables.delete(tables.keys().next().value); } return; }
   }
 
   /** Flames, lantern and lit windows that make the haze glow. */
@@ -658,7 +659,7 @@ export function installPost(R) {
     /** Somebody new will appear later: link his shaders now without holding up the picture, then hand over his pictures one per frame. */
     async warm(object, uploaded = null) {
       if (!active) return;
-      build(); light.prepare();
+      build(); light.prepare(object);
       const before = three.getRenderTarget();
       three.setRenderTarget(T.scene);
       const linked = three.compileAsync(object, G.camera, G.scene);
@@ -666,7 +667,7 @@ export function installPost(R) {
       await linked;
       const pictures = new Map();                            // those of one source together: uploaded(list) hears when all of them are there
       object.traverse((o) => { for (const m of [o.material ?? []].flat()) for (const key in m) if (m[key]?.isTexture) { const t = m[key]; if (!pictures.has(t.source)) pictures.set(t.source, new Set()); pictures.get(t.source).add(t); } });
-      for (const set of pictures.values()) { if (!object.parent) return; for (const t of set) three.initTexture(t); uploaded?.([...set]); await new Promise((done) => { setTimeout(done, 40); }); }
+      for (const set of pictures.values()) { if (!object.parent) return; for (const t of set) three.initTexture(t); await uploaded?.([...set]); await new Promise((done) => { setTimeout(done, 40); }); }
     },
     /** The next picture has nothing to do with the last one. */
     cut() { still = 0; light.renew(); },

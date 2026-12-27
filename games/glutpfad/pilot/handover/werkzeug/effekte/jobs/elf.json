@@ -1,0 +1,7 @@
+[
+{"name":"schuss","hero":"elf","foes":[{"f":7},{"f":6,"s":2}],"do":"X.press('attack',0.9)","n":12,"every":0.11},
+{"name":"hagel","foes":[{"f":9},{"f":9,"s":2},{"f":7,"s":-1}],"do":"X.cast('pfeilhagel')","n":12,"every":0.18},
+{"name":"ranken","foes":[{"f":4},{"f":7,"s":0.5}],"do":"X.cast('dornenranken')","n":12,"every":0.12},
+{"name":"rankennah","foes":[{"f":3.2}],"cam":{"angle":1.2,"dist":3.2,"up":0.6,"of":0},"do":"X.cast('dornenranken')","n":4,"every":0.45},
+{"name":"tau","foes":[],"do":"X.cast('heilender_tau')","n":9,"every":0.16}
+]

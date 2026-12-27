@@ -1,0 +1,149 @@
+[
+{
+"name": "speer",
+"hero": "human",
+"beat": 18,
+"foes": [
+{
+"type": "wicht_speer",
+"f": 7
+},
+{
+"f": 5,
+"s": -3
+}
+],
+"do": "X.attack(0)",
+"n": 12,
+"every": 0.12,
+"warm": 1.5,
+"crop": [
+0.15,
+0.2,
+0.85,
+1
+]
+},
+{
+"name": "kratzer",
+"foes": [
+{
+"f": 1.7,
+"s": 0.4
+}
+],
+"do": "X.attack(0)",
+"n": 9,
+"every": 0.09,
+"crop": [
+0.25,
+0.2,
+0.75,
+1
+]
+},
+{
+"name": "slam",
+"at": "168,452",
+"foes": [
+{
+"type": "haeuptling",
+"boss": 1,
+"f": 5
+}
+],
+"do": "X.attack(0,{id:'x',kind:'slam',range:6,r:3,windup:1.1,recover:1.2,damage:0.1,clip:'heavy',offset:0.5})",
+"n": 12,
+"every": 0.16,
+"warm": 2,
+"crop": [
+0.15,
+0.1,
+0.85,
+1
+]
+},
+{
+"name": "slamgras",
+"at": "158,96",
+"foes": [
+{
+"type": "haeuptling",
+"boss": 1,
+"f": 5
+}
+],
+"do": "X.attack(0,{id:'x',kind:'slam',range:6,r:3,windup:1.1,recover:1.2,damage:0.1,clip:'heavy',offset:0.5})",
+"n": 12,
+"every": 0.16,
+"warm": 2,
+"crop": [
+0.15,
+0.1,
+0.85,
+1
+]
+},
+{
+"name": "weit",
+"at": "heuacker",
+"foes": [
+{
+"type": "wicht_speer",
+"f": 14,
+"s": -3
+},
+{
+"f": 14,
+"s": -1
+},
+{
+"type": "wicht_speer",
+"f": 14,
+"s": 1
+},
+{
+"f": 14,
+"s": 3
+},
+{
+"f": 14,
+"s": 5,
+"elite": true
+}
+],
+"n": 2,
+"every": 0.4,
+"crop": [
+0.25,
+0.2,
+0.75,
+0.6
+]
+},
+{
+"name": "nah",
+"hero": "human",
+"foes": [
+{
+"type": "wicht_speer",
+"f": 3,
+"s": -1
+},
+{
+"f": 3,
+"s": 1
+}
+],
+"cam": {
+"angle": 0.4,
+"dist": 3,
+"up": 0.3,
+"of": 0,
+"fov": 40
+},
+"do": "X.attack(1);X.attack(0)",
+"n": 4,
+"every": 0.2
+}
+]

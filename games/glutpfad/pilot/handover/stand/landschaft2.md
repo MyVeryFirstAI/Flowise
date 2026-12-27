@@ -1,0 +1,6 @@
+- done: boulders skip built things (worldRock.js), water level lowered to under the deck, ground dug out under the bridge (worldScatter.landOf.dug/bed, world.js ground chunks, worldWater.js)
+- tools: tour.mjs (jobs), go.sh, sheet.py in this folder; walkf.json / walkb.json / shots.json
+- 13:5x: Gips s5 neu (world_tex.py plaster), layers.pack neu; Flicken im Stroh ungleich, Tuerrahmen Turm/Muehle/Warte ungleiche Steine (village.glb neu, world_village.py mend/surround); Saeen in kleinen Schritten (worldScatter make = Generator); Kraehen (worldLife); Sonne sinkt in `final`; Blick zur Muehle frei (views).
+- 14:20: Rundgang neu gesehen (ultra): Kraehen, Asche, Schilf, Abendhimmel, Feuer gut. row.sh: h1 (high, 12 Bilder), cpu1 (Rechenzeit ultra), h2 (high, 14 Bilder). Danach l1/l2 (low/medium), check1 places fuer 4 Stufen.
+- 14:40: row2.sh laeuft: v1 (Ende, Rueckweg ultra), l1 low, l2 medium, places high/low
+- 14:58: Fernstufe 2 der Warte hatte keinen Schaft (rounds bei lod 2): repariert, village.glb neu
