@@ -1,9 +1,10 @@
-// Everything around the story: title with its view over the village, choice of hero with pictures of the realistic figures, the
-// question about the finest quality, settings with the fourth tier, and the closing screen after the chapter.
+// Everything around the story: title with its view over the place of the journey, choice of hero with pictures of the realistic figures, the
+// question about the finest quality, settings with the fourth tier, and the closing screens after the chapters.
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { CLASSES } from '../../src/combat/classes.js';
 import { HERO_NAMES } from '../../src/story/schema.js';
+import { getChapter } from '../../src/story/chapters/index.js';
 import { buildCharacter } from '../../src/entities/characters.js';
 import { button, el, fmtInt, fmtTime, icon, iconFor } from '../../src/ui/kit.js';
 import { SLOT_UI } from '../../src/ui/fallback.js';
@@ -12,15 +13,17 @@ import { heroPicture, watchFaces } from './faces.js';
 import { TIER_NAMES } from './tier.js';
 import { ROOMY } from './glb.js';
 import { SIZES } from './sizes.js';
+import { CHAPTERS, chapterInfo } from './chapters.js';
 
+const LEVEL = 3, PURSE = 80;             // what a hero has who begins with a later chapter: about as much as the way there gives
+
+const noop = async () => {};
 const ORDER = ['elf', 'dwarf', 'human'];
-/** Where Milo stands on the title screen, where he looks, and the way of the camera around him. */
-const VIEW = { at: [174.6, 40], yaw: 3.0, eye: [2.2, 1.1, -2.65], look: [-2.45, 0.95, 0.75], sway: 0.28, speed: 0.10, fov: 38 };
 const LANTERN = { color: 0xffb060, intensity: 15, range: 14, decay: 1.6 };
 
-export function createFrontdoor(page, { run, first, chapter }) {
+export function createFrontdoor(page, { run, first }) {
   const { ui, game } = G, layer = () => document.querySelector('#ui .gp-layer--menu') ?? document.getElementById('ui');
-  let title = null, t = 0;
+  let title = null, t = 0, wish = null, VIEW = null;
 
   watchFaces();
 
@@ -43,6 +46,7 @@ export function createFrontdoor(page, { run, first, chapter }) {
 
   // ───────────────────────────── title ─────────────────────────────
   function backdrop(level) {
+    VIEW = chapterInfo().view;                                              // where Milo stands, where he looks, the way of the camera around him
     const [x, z] = VIEW.at, y = level.heightAt(x, z), milo = buildCharacter('halfling');
     milo.group.position.set(x, y, z);
     milo.group.rotation.y = VIEW.yaw;
@@ -68,27 +72,70 @@ export function createFrontdoor(page, { run, first, chapter }) {
     if (head) page.post.focus = { free: true, subject: { pos: view.milo.group.position, height: view.milo.height, visual: view.milo }, dist: cam.position.distanceTo(new THREE.Vector3(head[12], head[13], head[14])), deep: 0.9, open: 0.45, near: false };
     if (cam.fov !== VIEW.fov) { cam.fov = VIEW.fov; cam.updateProjectionMatrix(); }
   }
+  /** Which place the title shows: that of the journey under way. Saves from the time when there was only chapter 1 go on with the next. */
+  function whereNext() {
+    const p = G.profile, i = p?.chapterIndex ?? 0;
+    if (!p?.classId) return 0;
+    if (p.flags?.finished && !p.parked && p.completed?.includes(i) && CHAPTERS[i + 1] && !p.completed.includes(i + 1)) { Object.assign(p, { chapterIndex: i + 1, checkpoint: null, atCamp: true }); delete p.flags.finished; G.save.saveProfile(); return i + 1; }
+    return CHAPTERS[i] ? i : 0;
+  }
+  /** Whoever begins with a later chapter has made the way there. */
+  function seasoned(index) {
+    const p = G.profile;
+    if (!index || p.level >= LEVEL) return;
+    p.skillPoints = (p.skillPoints ?? 0) + LEVEL - p.level; p.level = LEVEL; p.xp = 0;
+    p.gold = Math.max(p.gold ?? 0, PURSE); p.potions = Math.max(p.potions ?? 0, 3);
+    G.save.saveProfile();
+  }
+  const newGame = game.newGame.bind(game);
+  game.newGame = async (classId, difficulty, index = 0) => {
+    const load = game.loadChapter;
+    game.loadChapter = noop;
+    try { await newGame(classId, difficulty, index); } finally { game.loadChapter = load; }
+    seasoned(index);
+    await game.loadChapter(index);
+  };
   async function titleFlow() {
     const token = game.token;
     for (;;) {
+      G.save?.adoptPending?.();
+      whereNext();
       game.setState('title');
+      wish = null;
       const showing = ui.showTitle();
       dressTitle();
-      const { action } = await showing;
+      const { action } = await showing, index = wish;
       if (token !== game.token) return;
-      if (action === 'continue' && G.profile?.classId) { game.renewFullscreen(); page.playedBy?.(G.profile.classId); await tell(); if (token === game.token) await game.continueGame(); return; }
+      if (G.profile?.classId && (index !== null || action === 'continue')) {
+        game.renewFullscreen(); page.playedBy?.(G.profile.classId);
+        await tell();
+        if (token !== game.token) return;
+        if (index === null) await game.continueGame(); else { seasoned(index); await game.playChapter(index); }
+        return;
+      }
       const pick = await ui.showClassSelect({ allowBack: true });
       if (token !== game.token) return;
-      if (pick?.classId) { page.playedBy?.(pick.classId); prepareCharacter(pick.classId); await tell(); if (token === game.token) await game.newGame(pick.classId, pick.difficulty, chapter); return; }
+      if (pick?.classId) { page.playedBy?.(pick.classId); prepareCharacter(pick.classId); await tell(); if (token === game.token) await game.newGame(pick.classId, pick.difficulty, index ?? 0); return; }
     }
   }
-  /** The title of the game, with one line on what this page is. */
+  /** The title of the game, with one line on where the journey stands, and its own choice of chapters. */
   function dressTitle() {
     const root = document.querySelector('#ui .gp-title');
     if (!root || root.querySelector('.k1-lead')) return;
-    root.querySelector('.gp-title__menu')?.before(el('p', 'k1-lead', 'Kapitel 1 · Asche über Distelgrund'));
-    const all = [...root.querySelectorAll('.gp-title__menu .gp-button')], find = (name) => all.find((b) => b.textContent.trim() === name), chapters = find('Kapitelauswahl');
-    if (chapters) { chapters.hidden = true; Object.defineProperty(chapters, 'hidden', { get: () => true, set() {} }); }            // there is only this one
+    const here = CHAPTERS[whereNext()];
+    root.querySelector('.gp-title__menu')?.before(el('p', 'k1-lead', `${here.name} · ${here.title}`));
+    const all = [...root.querySelectorAll('.gp-title__menu .gp-button')], find = (name) => all.find((b) => b.textContent.trim() === name), chapters = find('Kapitelauswahl'), go = find('Fortsetzen');
+    if (chapters) {
+      Object.defineProperty(chapters, 'hidden', { get: () => true, set() {} });            // the game's own list knows ten chapters
+      chapters.setAttribute('hidden', '');
+      const own = button('Kapitel wählen', { cls: 'gp-button--lg k1-chapters', icon: 'book', onClick: async () => {
+        const p = G.profile, answer = await ask('k1-pick', [el('h2', 'gp-h2', 'Welches Kapitel?'), el('p', 'gp-modal__text', p?.classId ? 'Stufe, Fähigkeiten und Gepäck nimmst du mit.' : 'Du kannst auch gleich mit dem zweiten Kapitel beginnen. Dein Held ist dann schon etwas erfahrener.')],
+          [...CHAPTERS.map((c, i) => ({ id: String(i), name: `${c.name} · ${c.title}`, main: i === whereNext(), text: p?.completed?.includes(i) ? 'abgeschlossen' : '' })), { id: 'back', name: 'Zurück' }]);
+        if (answer === 'back') return;
+        wish = Number(answer); go?.click();
+      } });
+      chapters.after(own);
+    }
     find('Neues Spiel')?.classList.add('k1-fresh');
   }
 
@@ -167,56 +214,60 @@ export function createFrontdoor(page, { run, first, chapter }) {
   };
 
   // ───────────────────────────── after the chapter ─────────────────────────────
+  /** As in the finished game (Game.finishChapter), with the chapters that exist here and an own closing screen. */
   async function finish() {
-    const token = game.token, { profile } = G, stats = game.chapterStats(), hero = profile.classId;
+    const token = game.token, { profile } = G, stats = game.chapterStats(), hero = profile.classId, index = game.chapterIndex, { id } = chapterInfo(index), { parked } = profile;
+    const next = parked ? parked.chapterIndex : CHAPTERS[index + 1] ? index + 1 : -1, live = () => token === game.token;
     profile.stats.secrets += stats.secrets;
     profile.checkpoint = null;
-    for (const key of Object.keys(profile.flags)) if (/^_(cp|c|t):/.test(key)) delete profile.flags[key];
-    if (!profile.completed.includes(chapter)) profile.completed.push(chapter);
-    profile.flags.finished = true;
+    for (const key of Object.keys(profile.flags)) if ([`_cp:${id}`, `_c:${id}:`, `_t:${id}:`].some((x) => key.startsWith(x))) delete profile.flags[key];
+    if (!profile.completed.includes(index)) profile.completed.push(index);
+    if (parked) {
+      const cp = parked.checkpoint;
+      if (parked.flags && cp) for (const [key, value] of Object.entries(profile.flags)) if (key[0] !== '_' && parked.flags[key] !== value) cp.flags[key] = value;
+      Object.assign(profile, { chapterIndex: next, checkpoint: cp, parked: null });
+    } else if (next >= 0) { profile.chapterIndex = next; delete profile.flags.finished; } else profile.flags.finished = true;
+    profile.atCamp = next >= 0;
     game.run = null;
     G.save.saveProfile();
     G.events.emit('chapter:complete', { stats });
     game.setState('chapterEnd');
     G.audio?.setMusic?.('camp', { fade: 2 });
-    const choice = await closing(hero, stats);
-    if (token !== game.token) return;
-    if (choice === 'again') { await game.newGame(hero, profile.difficulty, chapter); return; }
-    if (choice === 'other') {
-      for (;;) {
-        const pick = await ui.showClassSelect({ allowBack: true });
-        if (token !== game.token) return;
-        if (pick?.classId) { await game.newGame(pick.classId, pick.difficulty, chapter); return; }
-        const next = await closing(hero, stats);
-        if (token !== game.token) return;
-        if (next === 'again') { await game.newGame(hero, profile.difficulty, chapter); return; }
-        if (next === 'title') break;
-      }
+    for (;;) {
+      const choice = await closing(hero, stats, index, next);
+      if (!live()) return;
+      if (choice === 'next') { if (await game.camp(getChapter(next))) await game.loadChapter(next, { fromCheckpoint: !!parked }); return; }
+      if (choice === 'again') { profile.atCamp = false; await game.playChapter(index); return; }
+      if (choice === 'title') break;
+      const pick = await ui.showClassSelect({ allowBack: true });
+      if (!live()) return;
+      if (pick?.classId) { await game.newGame(pick.classId, pick.difficulty, index); return; }
     }
     await game.toTitle();
   }
-  function closing(hero, stats) {
+  function closing(hero, stats, index, next) {
+    const info = chapterInfo(index), ahead = CHAPTERS[next];
     return new Promise((resolve) => {
       const done = (id) => { s.close(); resolve(id); };
       const fact = (ico, name, value) => el('div', 'gp-stat', icon(ico), el('dt', '', name), el('dd', '', value));
       const loot = (stats.items ?? []).map((x) => (typeof x === 'string' ? G.items?.[x] : x)).filter(Boolean).map((it) => { const chip = el('span', 'gp-lootchip', iconFor({ icon: SLOT_UI.find((s) => s.id === it.slot)?.icon ?? 'item' }), it.name ?? ''); chip.dataset.rarity = it.rarity ?? 'common'; return chip; });
       const points = G.profile?.skillPoints ?? 0;
-      const again = button('Noch einmal', { cls: 'gp-button--primary', icon: 'retry', sound: 'ui_confirm', onClick: () => done('again') });
+      const onward = ahead ? button(`Weiter: ${ahead.name}`, { cls: 'gp-button--primary', icon: 'travel', sound: 'ui_confirm', onClick: () => done('next') }) : null;
+      const again = button('Noch einmal', { cls: ahead ? '' : 'gp-button--primary', icon: 'retry', sound: 'ui_confirm', onClick: () => done('again') });
       const s = screen('k1-end', el('div', 'k1-end__inner',
-        el('p', 'gp-kicker', 'Kapitel 1 abgeschlossen'), el('h1', 'k1-end__title', 'Das Dorffeuer brennt'),
-        el('p', 'k1-end__text', `${HERO_NAMES[hero] ?? 'Ihr'} und Milo ziehen nach Norden. Hinter ihnen leuchtet der Hügel von Distelgrund.`),
+        el('p', 'gp-kicker', `${info.name} abgeschlossen`), el('h1', 'k1-end__title', info.end.title),
+        el('p', 'k1-end__text', info.end.text(HERO_NAMES[hero] ?? 'Dein Held')),
         el('dl', 'gp-stats k1-end__stats', fact('hourglass', 'Zeit', fmtTime(stats.time)), fact('sword', 'Besiegte Gegner', fmtInt(stats.kills)), fact('eye', 'Geheimnisse', `${stats.secrets} / ${stats.secretsTotal}`), fact('xp', 'Erfahrung', `+${fmtInt(stats.xp)}`), fact('gold', 'Gold', `+${fmtInt(stats.gold)}`)),
         loot.length ? el('div', 'gp-loot k1-end__loot', el('span', 'gp-kicker', 'Beute'), el('div', 'gp-loot__list', loot)) : null,
         points > 0 ? el('p', 'k1-end__points', `${points === 1 ? 'Ein Fähigkeitspunkt ist' : `${points} Fähigkeitspunkte sind`} noch frei. Einsetzen kannst du sie während der Reise im Pausenmenü.`) : null,
-        el('nav', 'k1-end__menu', again, button('Anderer Held', { icon: 'travel', sound: 'ui_confirm', onClick: () => done('other') }), button('Zum Titel', { icon: 'home', onClick: () => done('title') })),
-        el('p', 'gp-sub k1-end__note', 'Bisher ist nur dieses Kapitel in der neuen Grafik gebaut. Die Kapitel 2 bis 10 sind noch nicht umgestellt.')));
+        el('nav', 'k1-end__menu', onward, again, button('Anderer Held', { icon: 'travel', sound: 'ui_confirm', onClick: () => done('other') }), button('Zum Titel', { icon: 'home', onClick: () => done('title') })),
+        el('p', 'gp-sub k1-end__note', ahead ? 'Dein Fortschritt ist gespeichert.' : `Weiter reicht die neue Grafik noch nicht: ${CHAPTERS.length + 1 < 10 ? `Die Kapitel ${CHAPTERS.length + 1} bis 10 sind` : 'Kapitel 10 ist'} noch nicht umgestellt.`)));
     });
   }
 
   const retry = (text) => ask('k1-retry', [el('h2', 'gp-h2', 'Verbindung unterbrochen'), el('p', 'gp-modal__text', text)], [{ id: 'again', name: 'Nochmal versuchen', main: true }]);
 
-  // The title has no chapter selection and no other chapter to go on with: what is there is said by dressTitle().
-  return { backdrop, titleCamera, titleFlow, finish, retry, paintQuality: paint, setQuality };
+  return { whereNext, backdrop, titleCamera, titleFlow, finish, retry, paintQuality: paint, setQuality };
 }
 
 /** Megabytes of the finest quality for one journey on this device: from the same list as the loading bar. */

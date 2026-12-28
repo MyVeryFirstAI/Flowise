@@ -1,7 +1,8 @@
-// Light over the way through chapter 1: when it changes. How it looks at every place is the affair of world.js (MOODS, WAY); this
+// Light over the way through a chapter: when it changes. How it looks at every place is the affair of world.js (MOODS, WAY); this
 // asks for it while somebody walks, at every cut of a film, on the title, and when the story lights the great fire.
 //   const mood = createMood({ world });  mood.place(chapter);  mood.at('title'|'start', seconds?);  mood.cut();  mood.update(dt, camera) per picture
 import { G } from '../../src/core/ctx.js';
+import { chapterInfo } from './chapters.js';
 
 let current = null;
 /** The air of one shot (values of world.setMood, e.g. { fogDensity, mist }), or null: the air of the place again. For director.js. */
@@ -24,7 +25,7 @@ export function createMood({ world }) {
   const listen = (inner) => (env, dur = 0) => {
     if (!world() || typeof env !== 'object' || env.sunDir) { inner(env, dur); return; }
     if (env.weather !== undefined) G.weather?.set?.(env.weather, env.weatherIntensity ?? 1);
-    story = env.exposure > 1.35 ? 'final' : null;
+    story = chapterInfo().story(env);
     send(dur);
   };
   R.applyEnv = listen(plain);
@@ -40,7 +41,7 @@ export function createMood({ world }) {
       wait -= dt;
       const p = G.cam.mode === 'cinematic' ? camera.position : G.player?.pos, jump = cut;
       cut = false;
-      if (!p || (story && asked)) return;                                    // the great fire lights the whole valley, wherever one stands
+      if (!p || (story && asked)) return;                                    // a light of the story (the great fire, the moon) is the same wherever one stands
       const far = asked ? Math.hypot(p.x - asked.x, p.z - asked.z) : Infinity;
       if (jump ? far > 6 : far > STEP && wait <= 0) send(jump || !asked ? 0 : BLEND, p);
     },

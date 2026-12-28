@@ -5,18 +5,13 @@ import { G } from '../../src/core/ctx.js';
 import { buildCharacter } from '../../src/entities/characters.js';
 import { BODIES, dress, hasBody, prepareCharacter } from './realCharacter.js';
 import { isAsleep, setAsleep } from './glb.js';
+import { CHAPTERS, chapterInfo } from './chapters.js';
 
-/**
- * Parts of chapter 1 by position in its script: `from` is the beat at which the first of them can be seen, `to` the last beat
- * with anybody of that body in it. The order is the order of loading.
- */
-export const PARTS = [
-  { id: 'wicht', from: 12, to: 78 }, { id: 'wicht_speer', from: 16, to: 78 }, { id: 'villager_eldress', from: 24, to: 999 },
-  { id: 'villager_m', from: 25, to: 999 },          // the voice behind the door by the square
-  { id: 'villager_elder', from: 28, to: 42 }, { id: 'villager_f', from: 34, to: 999 },
-  { id: 'haeuptling', from: 68, to: 80 },
-];
+/** Bodies of the running chapter, in the order of loading. */
+const parts = () => chapterInfo().parts;
 /** Heroes that somebody played before in this visit. */
+/** Bodies of the other chapters that this one does not need. */
+const strangers = () => CHAPTERS.flatMap((c) => c.parts).filter((p, i, l) => l.findIndex((q) => q.id === p.id) === i && !parts().some((q) => q.id === p.id)).map(({ id }) => ({ id, to: -1 }));
 const HEROES = ['elf', 'dwarf', 'human'].map((id) => ({ id, to: -1 }));
 const AHEAD = 18;                   // steps of the script before somebody appears at which his file is fetched (some minutes of play)
 const NEAR = 60;                    // metres: closer than this nobody may appear undressed
@@ -93,7 +88,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
     if (now < restAt || job) return;
     restAt = now + 1000;
     const beat = G.script?.beatIndex ?? 0;
-    for (const p of [...PARTS, ...HEROES.filter((h) => h.id !== G.profile?.classId)]) {
+    for (const p of [...parts(), ...HEROES.filter((h) => h.id !== G.profile?.classId), ...strangers()]) {
       if (p.to >= beat || !ready(p.id)) continue;
       if (G.actors.some((a) => a.visual?.id === p.id)) { lastSeen.set(p.id, now); continue; }
       if (now - (lastSeen.get(p.id) ?? 0) < REST * 1000) { if (!lastSeen.has(p.id)) lastSeen.set(p.id, now); continue; }
@@ -104,14 +99,14 @@ export function createCast({ failed, spare = true, lenient = false }) {
     }
   }
   /** Whoever appears soon and is not here yet gets in line. */
-  function coming(beat) { for (const p of PARTS) if (p.to >= beat && p.from - beat <= AHEAD && !ready(p.id) && !gone.has(p.id) && job?.id !== p.id && !queue.includes(p.id) && !later.some((l) => l.id === p.id)) queue.push(p.id); }
+  function coming(beat) { for (const p of parts()) if (p.to >= beat && p.from - beat <= AHEAD && !ready(p.id) && !gone.has(p.id) && job?.id !== p.id && !queue.includes(p.id) && !later.some((l) => l.id === p.id)) queue.push(p.id); }
   let lookAt = 0;
   const cast = {
     /** Hear about a body that has just come (its shaders may need warming). */
     arrived: null,
     dressActor, keep, spares, bare, gone,
     /** Bodies that are here and will appear from `beat` on without being on the field now. */
-    absent(beat) { return PARTS.filter((p) => p.to >= beat && ready(p.id) && !G.actors.some((a) => a.visual?.id === p.id)).map((p) => p.id); },
+    absent(beat) { return parts().filter((p) => p.to >= beat && ready(p.id) && !G.actors.some((a) => a.visual?.id === p.id)).map((p) => p.id); },
     /** What the chapter needs from `beat` on, soonest first. */
     plan(beat = 0) { queue = [...new Set([...bare].map((a) => a.visual.id))].filter((id) => !ready(id) && !gone.has(id)); tries.clear(); later = []; coming(beat); },
     /** Load these now. @returns {Promise<string[]>} ids that failed */
@@ -123,7 +118,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
     },
     /** Behind the curtain, nobody on the field: whoever played before makes room on the graphics card before the next hero comes. */
     free(hero, beat = 0) {
-      for (const p of [...HEROES.filter((h) => h.id !== hero), ...PARTS.filter((p) => p.from > beat + AHEAD)]) {
+      for (const p of [...HEROES.filter((h) => h.id !== hero), ...strangers(), ...parts().filter((p) => p.from > beat + AHEAD)]) {
         if (!ready(p.id)) continue;
         const f = spares.get(p.id);
         if (f) { f.group.removeFromParent(); f.dispose?.(); spares.delete(p.id); }
@@ -131,7 +126,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
       }
     },
     /** Ids that must be there when the chapter is entered at `beat`. */
-    at(beat) { return PARTS.filter((p) => p.from <= beat && p.to >= beat).map((p) => p.id); },
+    at(beat) { return parts().filter((p) => p.from <= beat && p.to >= beat).map((p) => p.id); },
     /** A body that is needed at this very moment is not here yet. */
     get waiting() {
       const p = G.player?.pos;

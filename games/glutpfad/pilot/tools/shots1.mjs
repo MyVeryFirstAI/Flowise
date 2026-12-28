@@ -1,5 +1,5 @@
 // Pictures of the realistic chapter: one per cutscene shot and per place, or of any moment.
-//   node pilot/tools/shots1.mjs --out dir [--quality …] [--hero …] [--size 844x390] [--dpr n] [--nohud] [--slice 1/3]
+//   node pilot/tools/shots1.mjs --out dir [--quality …] [--hero …] [--chapter 2] [--size 844x390] [--dpr n] [--nohud] [--slice 1/3]
 //     --shots all | 5,37.2,100      cutscene beats (all their shots) or single shots beat.index      --t 0.5   share of the shot's length that has passed
 //     --strip n                     n moments of each shot instead of one, evenly over its length
 //     --places all | dorfplatz,163,320:1.2   places (poi or x,z), ":" yaw of the camera      --beat n   step of the script the places are seen at (default: as on the way)
@@ -14,9 +14,10 @@ const args = parseArgs(), all = !args.shots && !args.places && !args.title, dir 
 fs.mkdirSync(dir, { recursive: true });
 let [w, h] = args.size ? args.size.split('x').map(Number) : [MOBILE.width, MOBILE.height];
 if (args.upright) [w, h] = [Math.min(w, h), Math.max(w, h)];
-const PLACES = ['start', 'heuacker', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'nordtor', 'exit'];
+const PLACES = Number(args.chapter) === 2 ? ['start', 'gespaltene', 'krumme', 'senke', 'teich', 'koehlerplatz', 'wegstein', 'schlucht', 'schluchtende', 'mondlichtung', 'exit']
+  : ['start', 'heuacker', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'nordtor', 'exit'];
 const s = await openPilot({ file: 'kapitel1.html', viewport: { width: w, height: h }, mobile: !args.desktop, dpr: Number(args.dpr ?? 1), timeout: 240000,
-  query: { quality: args.quality ?? 'high', ...(args.title ? {} : { hero: args.hero ?? 'human', beat: args.beat ?? 5 }), ...(args.assets ? { assets: args.assets } : {}) } });
+  query: { quality: args.quality ?? 'high', ...(args.title ? {} : { hero: args.hero ?? 'human', beat: args.beat ?? (args.chapter ? 0 : 5) }), ...(args.chapter ? { chapter: args.chapter } : {}), ...(args.assets ? { assets: args.assets } : {}) } });
 let bad = 0;
 const p = s.page;
 if (args.nohud) await p.addStyleTag({ content: '#ui, #pilot { opacity: 0 !important; }' });

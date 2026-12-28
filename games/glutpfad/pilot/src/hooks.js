@@ -6,10 +6,13 @@ import { getChapter } from '../../src/story/chapters/index.js';
 import { sleep } from './engine.js';
 import { loadedBytes } from './glb.js';
 import { feature } from './tier.js';
+import { chapterInfo } from './chapters.js';
 import { bodies, bodyStats, updateBodies } from './realCharacter.js';
 
+const voice = (a) => chapterInfo().voices.includes(a.npcId);
+
 export function installHooks({ page, chapter, begin, go, run }) {
-  const script = () => getChapter(chapter).script;
+  const script = () => getChapter(chapter()).script;
   /** Simulate n steps without drawing; run() hands the loop back. */
   const step = async (dt = 1 / 30, n = 1) => { G.game.manual = true; page.stepDt = dt; for (let i = 0; i < n; i++) { G.game.frame(dt, false); if (i % 8 === 7) await sleep(0); } };
   /** Draw n pictures, on top of the ones a tier needs until its picture is finished. */
@@ -54,9 +57,9 @@ export function installHooks({ page, chapter, begin, go, run }) {
     // 'tuer' is only a voice behind a door (things.js hides the figure)
     for (const a of G.actors) {
       const body = a.visual?.real, name = a.npcId ?? a.typeId ?? a.classId ?? a.visual?.id;
-      if (!body?.active) { if (a.visual?.rig && !far(a) && a.npcId !== 'tuer') naked.push(name); continue; }
+      if (!body?.active) { if (a.visual?.rig && !far(a) && !voice(a)) naked.push(name); continue; }
       a.group.traverse((o) => { if (o.isMesh && o.visible && o.layers.mask & 1 && !isBody(o, body) && o === a.rig?.mesh) add(o); });
-      if (a.npcId === 'tuer' || a.removed || a.dead || a.alive === false || body.asleep || body.held || a.airborne || G.state === 'loading' || a === G.player && !a.group.visible) continue;          // the camera at his neck hides the hero (camera.js)
+      if (voice(a) || a.removed || a.dead || a.alive === false || body.asleep || body.held || a.airborne || G.state === 'loading' || a === G.player && !a.group.visible) continue;          // the camera at his neck hides the hero (camera.js)
       let skins = 0; body.group.traverse((o) => { if (o.isSkinnedMesh && o.layers.mask & 1) { for (let p = o; p; p = p.parent) if (!p.visible) return; skins++; } });
       if (!skins) { wrong.push(`${name}: no part of the body is visible`); continue; }
       const feet = ['footL', 'footR'].map((n) => body.bones[n]?.getWorldPosition(_foot).y ?? a.pos.y), over = Math.min(...feet) - a.pos.y;
@@ -76,7 +79,7 @@ export function installHooks({ page, chapter, begin, go, run }) {
   }
 
   window.__pilot = {
-    G, THREE, pilot: page, bodies, bodyStats, loadedBytes, feature, step, draw, follow, begin, go, audit, seen,
+    G, THREE, pilot: page, places: () => chapterInfo().places, bodies, bodyStats, loadedBytes, feature, step, draw, follow, begin, go, audit, seen,
     run() { G.game.manual = false; page.stepDt = null; },
     setQuality: (mode) => run(() => page.quality.choose(mode)),
     /** Put the chapter at step n of the script (the place itself is kept and put back in order). */

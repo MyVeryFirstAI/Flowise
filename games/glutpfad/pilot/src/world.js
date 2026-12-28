@@ -47,9 +47,12 @@ export const MOODS = {
   hill: { sunColor: 0xff9458, sunIntensity: 2.0, ambientSky: 0x6474a6, ambientGround: 0x443a3a, ambientIntensity: 1.50, fogColor: 0x454b6a, fogDensity: 0.0050, exposure: 1.54, saturation: 1.0, sky: [0, 0.45, 0.55], stars: 0.6, ash: 0.42, mist: 0.85, skyTop: [0.34, 0.41, 0.66], skyLow: [0.84, 0.72, 0.72], skyHaze: 0.5 },
   final: { sunDir: [-0.36, 0.088, 0.92], sunColor: 0xff6a38, sunIntensity: 0.75, ambientSky: 0x5c6eaa, ambientGround: 0x4e3a34, ambientIntensity: 0.90, fogColor: 0x343852, fogDensity: 0.0042, exposure: 1.62, tint: [1.02, 1.0, 0.99], saturation: 1.05, bloom: 0.72, sky: [0, 0.14, 0.86], stars: 1, ash: 0.14, mist: 0.6, skyTop: [0.020, 0.034, 0.085], skyLow: [0.26, 0.155, 0.17], skyHaze: 0.36 },
 };
-/** Moods along the way of chapter 1: how far north, and which. */
-const WAY = [[60, 'opening'], [165, 'brook'], [232, 'village'], [290, 'lamp'], [392, 'orchard'], [465, 'hill']];
-const NAMES = { title: 'orchard', start: 'opening' };
+/** Moods along the way of each chapter: how far north, and which. */
+const WAYS = {
+  ch01: [[60, 'opening'], [165, 'brook'], [232, 'village'], [290, 'lamp'], [392, 'orchard'], [465, 'hill']],
+  ch02: [[60, 'opening'], [165, 'brook']],
+};
+const NAMES = { ch01: { title: 'orchard', start: 'opening' }, ch02: { title: 'opening', start: 'opening' } };
 const SUN_U = 0.604;                    // where the sun stands in sky.webp
 
 /** Reach (m) per tier. fine: finest trees and cliffs · near, mid: trees · far: pictures of trees · grass, cover: small plants · blades: real blades of grass
@@ -396,6 +399,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   // ── the light along the way
   const lookOf = (mood) => ({ ...REAL_ENV, ...MOODS.dusk, ...mood });
   const beacon = chapter ? (def.props ?? []).find((p) => p.type === 'beacon')?.id : null;
+  const WAY = WAYS[def.id] ?? WAYS.ch01, names = NAMES[def.id] ?? NAMES.ch01;
   function hereNow(at) {
     if (!chapter) return REAL_ENV;
     if (beacon && level.objects?.[beacon]?.state?.lit) return lookOf(MOODS.final);
@@ -422,7 +426,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   }
   /** Fade light, haze, grading, sky, stars and ash. @param mood name (MOODS, title, start) or values; what is missing comes from the place. */
   function setMood(mood, seconds = 0) {
-    const v = typeof mood === 'string' ? lookOf(MOODS[mood] ?? MOODS[NAMES[mood]] ?? {}) : { ...(chapter ? hereNow() : lookOf({})), ...mood };
+    const v = typeof mood === 'string' ? lookOf(MOODS[mood] ?? MOODS[names[mood]] ?? {}) : { ...(chapter ? hereNow() : lookOf({})), ...mood };
     const { weather, weatherIntensity, ...light } = { ...baseEnv, ...REAL_ENV, ...v };
     if (active) renderer.applyEnv(light, seconds);
     for (const k of SINGLE) { from[k] = now[k]; to[k] = v[k] ?? now[k]; }

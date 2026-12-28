@@ -1,7 +1,7 @@
-// Chapter 1 in the realistic look: the real game with its title, choice of hero, story, saves and defeat, played in the new
+// The chapters in the realistic look (chapters.js): the real game with its title, choice of hero, story, saves and defeat, played in the new
 // world with the new figures. Page: kapitel1.html. What is said and shown around it is in frontdoor.js; who is loaded when in
 // cast.js; the light of the way in mood.js; the camera's eye in director.js; the tiers in quality.js.
-//   URL: ?hero=elf|dwarf|human   start at once, without title   &at=<poi|checkpoint|x,z>   there   &beat=<n>   at that step of the script
+//   URL: ?hero=elf|dwarf|human   start at once, without title   &at=<poi|checkpoint|x,z>   there   &beat=<n>   at that step of the script   &chapter=2
 //        &quality=low|medium|high|ultra|auto   this visit only   &difficulty=story|normal|hard   ?touch=1   ?assets=<dir>   figures from another folder
 //        ?hooks=1   window.__pilot for the tools (hooks.js); a body without file is played by the old figure then, unless &strict=1
 import { G } from '../../src/core/ctx.js';
@@ -11,7 +11,9 @@ import { buildLevel } from '../../src/world/level.js';
 import { warmUp } from '../../src/render/warmup.js';
 import { getChapter } from '../../src/story/chapters/index.js';
 import * as THREE from '../../src/three.js';
-import { SCENES } from './shots.js';
+import { SCENES as CH01 } from './shots.js';
+import { SCENES as CH02 } from './shots2.js';
+import { CHAPTERS, chapterInfo, setCurrent } from './chapters.js';
 import { createEngine, mb, prepareFiles, skyEnvironment, sleep, watchDownload } from './engine.js';
 import { countFetches, loadAsset, loadedBytes, onLoadProgress, setFineTextures } from './glb.js';
 import { isUltra, prepareTier } from './tier.js';
@@ -35,7 +37,10 @@ import { U as WORLD } from './worldMaterials.js';
 import { remember } from './rewind.js';
 
 const params = new URLSearchParams(location.search);
-const CHAPTER = 0;
+/** Index of the chapter that is on: tools name it (?chapter=2), players come to it through the title or the end of the one before. */
+let CHAPTER = Math.max(0, Math.min(CHAPTERS.length - 1, (Number(params.get('chapter')) || 1) - 1));
+setCurrent(CHAPTER);
+function enter(index) { CHAPTER = CHAPTERS[index] ? index : 0; return setCurrent(CHAPTER); }
 const CALM = { low: 210e3, medium: 240e3, high: 550e3, ultra: 550e3 };     // see wrapView
 const noop = () => {};
 const boot = (text, share, detail = '') => window.__pilotBoot?.(text, share, detail);
@@ -50,15 +55,15 @@ const page = {
 
 async function main() {
   if (window.__glutNoWebGL) return;
-  if (params.get('hooks')) (await import('./hooks.js')).installHooks({ page, params, chapter: CHAPTER, begin, go, run });
-  boot('Distelgrund wird vorbereitet …', 0.03);
+  if (params.get('hooks')) (await import('./hooks.js')).installHooks({ page, params, chapter: () => CHAPTER, begin, go, run });
+  boot(`${chapterInfo().place} wird vorbereitet …`, 0.03);
   prepareFiles({ quality: params.get('quality'), assets: params.get('assets') });
   countFetches('pilot/assets/world/'); countFetches('pilot/assets/ultra/');
   if (!QUALITY_MODES.includes('ultra')) QUALITY_MODES.push('ultra');       // the chapter's settings know the fourth tier, too
   const start = directStart();
   playedBy(start?.hero);
   const early = fetchFirst(start);                                         // the big files travel while the place is being built
-  const unwatch = watchDownload(early, (share, detail) => boot('Das Dorf und seine Leute werden geladen …', share * 0.9, detail));
+  const unwatch = watchDownload(early, (share, detail) => boot(chapterInfo().loading, share * 0.9, detail));
   let first = false;
   createEngine({ namespace: params.get('hooks') ? 'kapitel1.test' : 'kapitel1', tune: () => {
     first = !localStorageHas();
@@ -84,14 +89,14 @@ async function main() {
   });
   wrapEngine();
   page.playedBy = playedBy;
-  page.door = createFrontdoor(page, { run, first, start, chapter: CHAPTER });
+  page.door = createFrontdoor(page, { run, first, enter });
   chooseFirstTier();
   shell();
   await early.catch(() => {});
   if (page.missing.length) await askAgain();
   unwatch();
   if (page.quality.state.tier === 'ultra' && !(await page.quality.ready('ultra'))) await withoutUltra();
-  boot('Distelgrund wird aufgebaut …', 0.92);
+  boot(`${chapterInfo().place} wird aufgebaut …`, 0.92);
   await sleep(20);
   if (start) { G.game.showBackdrop = async () => {}; const flow = G.game.titleFlow; G.game.titleFlow = async () => {}; await G.game.boot(); G.game.titleFlow = flow; delete G.game.showBackdrop; shellBackdrop(); await begin(start); }
   else await G.game.boot();
@@ -121,7 +126,7 @@ async function fetchFirst(start) {
   // recorded movements, Veit's hat: small files, but without them the old look would come through
   for (const f of ['motion.json', 'motion.bin', 'things.glb']) jobs.push(loadAsset(`pilot/assets/${f}`).catch((err) => { page.missing.push(f); console.warn(`[kapitel1] ${err?.message ?? err}`); }));
   page.things ??= installThings();
-  jobs.push(import('./world.js').then(async (m) => { worldModule = m; try { await m.preloadRealWorld(undefined, { whole: true }); } catch (err) { if (!lenient()) throw err; console.warn(`[kapitel1] houses or things are missing: ${err?.message ?? err}`); await m.preloadRealWorld(undefined, { whole: false }); } }).catch((err) => { page.missing.push('world'); console.warn(`[kapitel1] no world: ${err?.message ?? err}`); }));
+  jobs.push(import('./world.js').then(async (m) => { worldModule = m; try { await m.preloadRealWorld(undefined, { whole: true, chapter: chapterInfo().id }); } catch (err) { if (!lenient()) throw err; console.warn(`[kapitel1] houses or things are missing: ${err?.message ?? err}`); await m.preloadRealWorld(undefined, { whole: false, chapter: chapterInfo().id }); } }).catch((err) => { page.missing.push('world'); console.warn(`[kapitel1] no world: ${err?.message ?? err}`); }));
   await Promise.all(jobs);
 }
 /** Something did not arrive: without the land there is no chapter, so ask and try again until it is here. */
@@ -148,7 +153,7 @@ function chooseFirstTier() {
 
 /** Level and realistic world of the chapter. The one that stands is played on: as it is when nothing happened in it yet (the title), else put back in order. */
 async function openPlace(chapter, say = noop) {
-  if (page.level && (!page.used || page.rewind())) { page.used = false; G.level = page.level; return page.level; }
+  if (page.level?.chapter === chapter && (!page.used || page.rewind())) { page.used = false; G.level = page.level; return page.level; }
   closePlace();
   const level = await buildLevel(chapter, { onProgress: (p) => say('Gelände und Wege …', p * 0.5) });
   G.level = level;
@@ -239,13 +244,15 @@ function shellBackdrop() {
   const game = G.game;
   /** The title is a view of the chapter's own place: Milo with his lantern at the road, the village below the evening sky. */
   game.showBackdrop = async () => {
-    const token = ++game.token, chapter = getChapter(CHAPTER);
+    const token = ++game.token;
     if (!game.title) {
+      if (!page.level) enter(params.get('chapter') ? CHAPTER : page.door.whereNext());           // later on the title keeps the place that stands
+      const chapter = getChapter(CHAPTER);
       game.loading = true;
       const level = await openPlace(chapter, (text, share) => boot(text, 0.92 + share * 0.08));
       if (token !== game.token) return;
       G.level = level; G.chapter = null;
-      G.weather?.set?.('ash', 0.6);
+      G.weather?.set?.(...chapterInfo().weather);
       page.mood.at('title');
       game.title = page.door.backdrop(level);
       await warmScene('title');
@@ -313,6 +320,7 @@ async function loadChapter(ref, { fromCheckpoint = false } = {}) {
   await sleep(30);
   if (fromCheckpoint && G.chapter === chapter) game.noteFound();
   game.unloadWorld();
+  enter(Math.max(0, CHAPTERS.findIndex((c) => c.id === chapter.id)));
   page.cast.free(profile.classId, fromCheckpoint ? profile.checkpoint?.beat ?? 0 : 0); playedBy(profile.classId);
   game.chapterRef = ref; game.chapterIndex = CHAPTER; profile.chapterIndex = CHAPTER;
   const resume = fromCheckpoint && profile.checkpoint ? profile.checkpoint : null;
@@ -423,7 +431,8 @@ async function rehearse(figures) {
 /** The first scenes look from far off over the valley: what stands there reaches the graphics card behind the curtain, not in the first picture of the scene. */
 function firstViews() {
   const { camera } = G, from = camera.position.clone(), turn = camera.quaternion.clone(), at = ([x, y, z]) => new THREE.Vector3(x, G.level.heightAt(x, z) + y, z);
-  for (const shot of [5, 7].flatMap((n) => [SCENES[n].shots[0]].flat())) {
+  const scenes = [CH01, CH02][CHAPTER];
+  for (const shot of chapterInfo().films.flatMap((n) => [scenes[n]?.shots?.[0] ?? []].flat()).filter((s) => s.from)) {
     camera.position.copy(at(shot.from)); camera.lookAt(at(shot.look)); camera.updateMatrixWorld();
     G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(0);
   }
@@ -432,7 +441,7 @@ function firstViews() {
 async function warmScene(kind) {
   const extras = kind === 'play' ? page.cast.absent(G.script?.beatIndex ?? 0).map((id) => page.cast.keep(id)).filter(Boolean) : [];
   if (isUltra() && await Promise.race([prepareTier('ultra'), sleep(20000).then(() => 0)])) { await withoutUltra(); page.quality.apply(); }                                  // the finer hero and chief are here before the curtain rises, not a moment later
-  const hat = kind === 'play' ? (await Promise.race([page.things, sleep(3000)]))?.sample?.() : null;          // Veit's hat comes in the middle of a scene
+  const hat = kind === 'play' && chapterInfo().hat ? (await Promise.race([page.things, sleep(3000)]))?.sample?.() : null;          // Veit's hat comes in the middle of a scene
   const held = kind === 'play' ? (await import('./speech.js')).handThings() : null;                               // so do the log and the flask in a hand
   if (held) { held.position.copy((G.player ?? G.halfling).group.position).setY((G.player ?? G.halfling).group.position.y + 1.5); G.scene.add(held); }
   if (hat) { hat.position.copy((G.player ?? G.halfling).group.position).setY(hat.position.y + 2.2); G.scene.add(hat); }
@@ -456,14 +465,13 @@ async function run(job) {
 const checkpointBeat = (id) => getChapter(CHAPTER).script.findIndex((b) => b.do === 'checkpoint' && b.id === id);
 
 /** The step of the script that is on when somebody stands at a place for the first time. */
-const PLACE_BEAT = { start: 0, heuacker: 12, muehle: 12, weggabel: 16, bachbruecke: 16, suedtor: 20, dorfplatz: 27, lampenhaus: 34, kuemmelhof: 51, obstgarten: 59, hangweg: 68, feuerhuegel: 68, hillWest: 68, hillOst: 68, hillNord: 68, nordtor: 104, exit: 117 };
-const beatNear = (at) => { if (at in PLACE_BEAT) return PLACE_BEAT[at]; const m = /^(-?[\d.]+),(-?[\d.]+)$/.exec(at); if (!m) return null; let best = 9; for (const [id, p] of Object.entries(getChapter(CHAPTER).pois)) if (id in PLACE_BEAT && Math.hypot(p[0] - m[1], p[1] - m[2]) < 60) best = Math.max(best, PLACE_BEAT[id]); return best; };
+const beatNear = (at) => { const PLACE_BEAT = chapterInfo().places; if (at in PLACE_BEAT) return PLACE_BEAT[at]; const m = /^(-?[\d.]+),(-?[\d.]+)$/.exec(at); if (!m) return null; let best = 9; for (const [id, p] of Object.entries(getChapter(CHAPTER).pois)) if (id in PLACE_BEAT && Math.hypot(p[0] - m[1], p[1] - m[2]) < 60) best = Math.max(best, PLACE_BEAT[id]); return best; };
 
 /** Start a fresh journey at a step of the script, a checkpoint, or simply stand somewhere. */
 async function begin({ hero, at = null, beat = null, difficulty = 'normal' }) {
   const point = at ? checkpointBeat(at) : -1;
   const n = beat ?? (point >= 0 ? point : at ? beatNear(at) : null);
-  if (n === null) { await G.game.newGame(hero, difficulty, CHAPTER); if (at) go(at); return; }
+  if (n === null && !CHAPTER) { await G.game.newGame(hero, difficulty, CHAPTER); if (at) go(at); return; }
   const load = G.game.loadChapter;
   G.game.loadChapter = async () => {};
   await G.game.newGame(hero, difficulty, CHAPTER);
@@ -482,4 +490,4 @@ function go(at, yaw) {
   page.post.cut(); page.mood.cut();
 }
 
-main().catch((err) => { console.error('[kapitel1] boot', err); window.__glutFail?.(/this is not the file|HTTP|Failed to fetch|damaged|decoded/i.test(err?.message ?? '') ? 'Ein Teil der Bilder ist nicht richtig angekommen. Bitte prüfe die Verbindung und lade die Seite neu.' : 'Beim Aufbau des Dorfes ist etwas schiefgegangen. Bitte lade die Seite neu.'); });
+main().catch((err) => { console.error('[kapitel1] boot', err); window.__glutFail?.(/this is not the file|HTTP|Failed to fetch|damaged|decoded/i.test(err?.message ?? '') ? 'Ein Teil der Bilder ist nicht richtig angekommen. Bitte prüfe die Verbindung und lade die Seite neu.' : 'Beim Aufbau der Welt ist etwas schiefgegangen. Bitte lade die Seite neu.'); });

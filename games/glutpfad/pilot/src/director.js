@@ -7,10 +7,12 @@ import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { KEY } from './realMaterials.js';
 import { everyFrame } from './realCharacter.js';
-import { SCENES, TALKS } from './shots.js';
+import * as CH01 from './shots.js';
+import * as CH02 from './shots2.js';
 import { airOfShot } from './mood.js';
 import { setMood } from './speech.js';
 
+const PICTURES = { ch01: CH01, ch02: CH02 };
 const DEG = Math.PI / 180, UP = new THREE.Vector3(0, 1, 0);
 const _h = new THREE.Vector3(), _f = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _k = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
@@ -103,7 +105,8 @@ export function createDirector({ post, onCut }) {
   /** Which entry of shots.js belongs to what the script does now. */
   function entry(shot) {
     const stage = G.script?.stage, list = G.chapter?.script ?? [];
-    if (!stage || G.chapter?.id !== 'ch01') return null;
+    const { SCENES, TALKS } = PICTURES[G.chapter?.id] ?? {};
+    if (!stage || !SCENES) return null;
     const n = list.indexOf(stage.def);
     if (stage.def?.shots) { const scene = SCENES[n]; state.key = `${n}.${stage.i}`; return scene?.shots?.[stage.i] ? { scene, def: scene.shots[stage.i], dur: Math.max(0.1, stage.def.shots[stage.i].dur ?? 3), stage } : null; }
     const talk = G.script.talk, who = talk?.speaker;

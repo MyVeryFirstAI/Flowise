@@ -7,6 +7,7 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { loadAsset } from './glb.js';
+import { chapterInfo } from './chapters.js';
 import { HAT_GRIP } from './motion.js';
 import { everyFrame } from './realCharacter.js';
 
@@ -48,8 +49,8 @@ export async function installThings() {
   const npc = (id) => G.script?.npcs?.get?.(id) ?? (Array.isArray(G.npcs) ? G.npcs.find((n) => n.npcId === id || n.id === id) : null) ?? null;
 
   function update() {
-    const script = G.script, door = npc('tuer');
-    if (door?.group) door.group.visible = false;
+    const script = G.script;
+    for (const id of chapterInfo().voices) { const voice = npc(id); if (voice?.group) voice.group.visible = false; }
     // the hat of the script
     let held = null;
     for (const mesh of script?.things?.byId?.values?.() ?? []) {
