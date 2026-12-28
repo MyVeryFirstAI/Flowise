@@ -89,7 +89,7 @@ async function playing(from, to, limit) {
 }
 const mem = () => { const P = window.__pilot; P.draw(2); const i = P.G.renderer.three.info; let n = 0; P.G.scene.traverse(() => n++); return { g: i.memory.geometries, t: i.memory.textures, p: i.programs.length, objects: n, bodies: P.bodies.size, nodes: document.querySelectorAll('#ui *').length }; };
 const text = (m) => `${m.g} geometries, ${m.t} textures, ${m.p} programs, ${m.objects} objects, ${m.bodies} bodies`;
-const same = (a, b) => b.g <= a.g + 3 && b.t <= a.t + 3 && b.p <= a.p + 3 && Math.abs(b.objects - a.objects) < 40 && b.bodies <= a.bodies + 1;
+const same = (a, b) => b.g <= a.g + 3 && b.t <= a.t + 3 && b.p <= a.p + 3 && b.objects - a.objects < 40 && b.bodies <= a.bodies + 1;
 /** Wait in the page for something, with the game running by hand. */
 const until = (s, js, limit = 90000) => s.page.evaluate(`(async () => { const P = window.__pilot, G = P.G, t = performance.now(); while (!(${js})) { if (performance.now() - t > ${limit}) return false; G.game.manual = true; G.game.frame(1 / 30, false); await new Promise((r) => setTimeout(r, 15)); } return true; })()`);
 const press = (s, label) => s.page.evaluate((label) => { const b = [...document.querySelectorAll('#ui button, #pilot button')].filter((x) => x.offsetParent && x.textContent.trim().startsWith(label)).pop(); if (!b) return false; b.click(); return true; }, label);

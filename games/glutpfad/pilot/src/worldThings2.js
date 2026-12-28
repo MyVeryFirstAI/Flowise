@@ -315,7 +315,7 @@ export async function createThings2(ctx) {
     let item0 = null, taken = false, k = -1, shown = -1, gone = 0;
     steps.push((dt) => {
       const now = G.script?.beatIndex ?? 0;
-      if (!item0 && Math.abs(now - r.step) <= 1) for (const q of Object.values(objects)) if (q.type === 'pickup' && q.kind === 'harz' && !q.state.taken && Math.hypot(q.x - r.x, q.z - r.z) < 0.8) { item0 = q; if (q.group) q.group.visible = false; }      // the old lump that floats
+      if (!item0 && Math.abs(now - r.step) <= 1) for (const q of Object.values(objects)) if (q.type === 'pickup' && q.kind === 'harz' && !q.state.taken && Math.hypot(q.x - r.x, q.z - r.z) < 0.8) { item0 = q; q.group?.traverse((c) => c.layers.disableAll()); }      // the old lump that floats
       if (item0?.state.taken) taken = true; else if (!item0) taken = now > r.step; else if (now < r.step) item0 = null;
       const bright = item0 && !taken ? 0.86 + 0.14 * Math.sin(U.uTime.value * 2.1 + i) : 0.34;
       k = k < 0 ? bright : k + (bright - k) * Math.min(1, dt * 2.5); gone = taken ? (gone < 0 || far(o) > NEAR_SNAP || !item0 ? 1 : Math.min(1, gone + dt / 0.9)) : 0;

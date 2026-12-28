@@ -38,7 +38,8 @@ export function installHooks({ page, chapter, begin, go, run }) {
   /** Everything of the old look that is drawn or would be drawn from here, everybody without a realistic body, and bodies that are not to be seen or do not stand on the ground. */
   function audit() {
     const old = new Map(), naked = [], wrong = [];
-    const add = (o) => { let p = o, name = ''; for (let i = 0; p && i < 4; i++, p = p.parent) name = `${p.name || p.type}/${name}`; old.set(name, (old.get(name) ?? 0) + 1); };
+    const nothing = (o) => { if (!o.isInstancedMesh) return false; const m = o.instanceMatrix.array; for (let i = 0; i < o.count; i++) if (m[i * 16] || m[i * 16 + 1] || m[i * 16 + 2]) return false; return true; };        // shots whose picture is ours fly on with size 0
+    const add = (o) => { if (nothing(o)) return; let p = o, name = ''; for (let i = 0; p && i < 4; i++, p = p.parent) name = `${p.name || p.type}/${name}`; old.set(name, (old.get(name) ?? 0) + 1); };
     if (!seen.size) draw(1, 0);
     for (const o of seen) if (!ours(o)) add(o);
     const FINE = /^(sprites|water|clouds)$/;

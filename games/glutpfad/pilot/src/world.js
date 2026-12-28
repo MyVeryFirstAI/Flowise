@@ -313,7 +313,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   /** Choose detail and visibility for this view. */
   function arrange(camera, step, jump) {
     fading = false; growing = false;
-    const R = wood ? wood.reach(TIERS[tier], camera.position.z) : TIERS[tier], cx = camera.position.x, cz = camera.position.z;
+    const R = wood ? wood.reach(TIERS[tier], camera.position) : TIERS[tier], cx = camera.position.x, cz = camera.position.z;
     pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
     camera.getWorldDirection(dir);
     for (const c of crowds) c.begin();
