@@ -9,6 +9,7 @@ import { KEY } from './realMaterials.js';
 import { everyFrame } from './realCharacter.js';
 import * as CH01 from './shots.js';
 import * as CH02 from './shots2.js';
+import { chapterInfo } from './chapters.js';
 import { airOfShot } from './mood.js';
 import { setMood } from './speech.js';
 
@@ -101,13 +102,15 @@ export function createDirector({ post, onCut }) {
 
   // ── a shot begins ──
 
+  const TALKS = () => PICTURES[G.chapter?.id]?.TALKS ?? {};
   const ground = (x, z) => G.level?.heightAt?.(x, z) ?? 0;
   /** Which entry of shots.js belongs to what the script does now. */
   function entry(shot) {
     const stage = G.script?.stage, list = G.chapter?.script ?? [];
     const { SCENES, TALKS } = PICTURES[G.chapter?.id] ?? {};
     if (!stage || !SCENES) return null;
-    const n = list.indexOf(stage.def);
+    let n = list.indexOf(stage.def);
+    if (n < 0) n = (G.chapter.triggers ?? []).find((t) => t.run?.includes(stage.def))?.id ?? n;        // a scene the way sets off
     if (stage.def?.shots) { const scene = SCENES[n]; state.key = `${n}.${stage.i}`; return scene?.shots?.[stage.i] ? { scene, def: scene.shots[stage.i], dur: Math.max(0.1, stage.def.shots[stage.i].dur ?? 3), stage } : null; }
     const talk = G.script.talk, who = talk?.speaker;
     if (!who) return null;
@@ -120,7 +123,19 @@ export function createDirector({ post, onCut }) {
   G.events.on('dialogue:line', ({ index }) => { talkLine = index; });
   // The runner of the story hears of a new line before this module does: take the number from the source.
   const talk = G.script?.talk, line = talk?.line?.bind(talk);
-  if (line) talk.line = (lines, index) => { talkLine = index; return line(lines, index); };
+  if (line) talk.line = (lines, index) => {
+    talkLine = index;
+    return line(lines, index) || heard(lines[index]?.who, index);
+  };
+  /** A voice without a body: the picture of this line shows the place it comes from and whoever listens. */
+  function heard(who, index) {
+    const stage = G.script.stage, def = TALKS()[G.chapter?.script?.indexOf(stage?.def)]?.lines?.[index], milo = G.halfling;
+    if (!def || !chapterInfo().voices.includes(who) || !milo?.pos) return false;
+    talk.speaker = milo; talk.on = true;
+    const { x, y, z } = milo.pos;
+    cam.cinematic({ from: [x + 2, y + 1.4, z + 2], lookAt: [x, y + 1, z], dur: 9, ease: 'out' })?.catch?.(() => {});
+    return true;
+  }
 
   function partnerOf(lines, index, who) {
     for (let d = 1; d < (lines?.length ?? 0); d++) for (const k of [index + d, index - d]) { const a = actorOf(lines[k]?.who); if (a && a !== who && a.group?.visible !== false) return a; }

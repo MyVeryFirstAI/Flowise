@@ -94,13 +94,18 @@ export function installHooks({ page, chapter, begin, go, run }) {
      */
     async freeze(n, i = 0, t = 0.5) {
       page.frozen = false; G.game.manual = true;
-      const now = () => { const b = G.script.main?.cur; return b?.type === 'cutscene' && G.script.beatIndex === n ? b : null; };
+      const trigger = typeof n === 'string' ? chapterInfo().scenes?.[n] : undefined;        // a scene the way sets off: { step it belongs to, where the hero stands }
+      const now = () => { const b = trigger ? G.script.stage : G.script.main?.cur; return b?.type === 'cutscene' && (trigger || G.script.beatIndex === n) ? b : null; };
+      if (trigger && !now()) {
+        await window.__pilot.jump(trigger.step); G.game.manual = true;
+        await window.__pilot.everybody(); await step(1 / 30, 45); G.player.pos.x = trigger.at[0]; G.player.pos.z = trigger.at[1]; await step(1 / 30, 2);
+      }
       const b0 = now();
-      if (!b0 || b0.i > i || (b0.i === i && b0.t > t)) { await window.__pilot.jump(setup(n)); G.game.manual = true; }
+      if (!trigger && (!b0 || b0.i > i || (b0.i === i && b0.t > t))) { await window.__pilot.jump(setup(n)); G.game.manual = true; }
       for (let k = 0; k < 6000; k++) {
         const b = now();
         if (b && (b.i > i || (b.i === i && b.t >= t))) break;
-        if (G.script.beatIndex > n) return false;
+        if (trigger ? k > 900 : G.script.beatIndex > n) return false;
         G.game.frame(1 / 30, false); if (k % 3 === 0) follow(); if (k % 10 === 9) await sleep(0);
       }
       page.frozen = true;
@@ -117,6 +122,9 @@ export function installHooks({ page, chapter, begin, go, run }) {
       return bot;
     },
     /** Cutscenes of the chapter: [{beat, shots, seconds}] */
-    get beats() { return script().map((b, i) => ({ beat: i, do: b.do, shots: b.shots?.length ?? 0, seconds: b.shots?.map((s) => s.dur) })).filter((b) => b.shots); },
+    get beats() {
+      const own = script().map((b, i) => ({ beat: i, ...b })), set = Object.keys(chapterInfo().scenes ?? {}).map((id) => ({ beat: id, ...getChapter(chapter()).triggers.find((t) => t.id === id).run.find((b) => b.shots) }));
+      return [...own, ...set].map((b) => ({ beat: b.beat, do: b.do, shots: b.shots?.length ?? 0, seconds: b.shots?.map((s) => s.dur) })).filter((b) => b.shots);
+    },
   };
 }

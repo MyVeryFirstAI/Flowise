@@ -114,9 +114,25 @@ const MOODS_CH01 = [
   ['Oh. Nein.', 'fear'], ['Dann putzt du', 'warm'], ['Du trägst, ich', 'humour'], ['Mit so etwas', 'warm'], ['Ich war im Lampenhaus', 'grief'], ['Sein Hut', 'grief'], ['Sie war noch warm', 'grief'], ['Der Hut ist mir', 'grief'], ['Ihm auch', 'warm'],
 ];
 
+/** The same for chapter 2. */
+const MOODS_CH02 = [
+  ['Fast niemand', 'dry'], ['Sie wird kleiner', 'worry'], ['Dann ist sie hungrig', 'calm'], ['Dann füttere sie', 'warm'], ['Was braucht sie', 'humour'], ['Harz. Aber nur', 'grief'], ['Und man muss sie fragen', 'stern'],
+  ['Hast du das gehört', 'awe'], ['Was erlischt, spricht', 'tender'], ['Im Berg hallt', 'dry'], ['Ich habe davon gelesen', 'worry'], ['Dann war das mal', 'grief'], ['Die Wärme lockt', 'calm'], ['Vor dir haben die Angst', 'humour'], ['Sie meiden die Laterne', 'calm'],
+  ['Die hier ist einfach', 'warm'], ['Ihr Harz sitzt', 'worry'], ['Sing. Um den', 'calm'], ['Sing du', 'warm'], ['Sing leise', 'calm'], ['Das kenne ich', 'grief'],
+  ['Das ist Veit', 'grief'], ['Er fragt immer', 'grief'], ['Antworte ihm', 'tender'], ['Na los, Kleiner', 'tender'], ['Dann solltest du ihm', 'tender'], ['Gekürzt, Veit', 'grief'], ['Wer ist da', 'fear'],
+  ['Im Wasser war', 'stern'], ['Wasser, das redet', 'dry'], ['So freundlich', 'stern'], ['Meine Arme', 'worry'], ['Ein bisschen', 'tired'],
+  ['Für eine Pilzpfanne', 'warm'], ['Die leuchten', 'dry'], ['Was leuchtet', 'humour'], ['Sie leuchten', 'dry'], ['Dann eben Butter', 'humour'], ['Sag mal. Du', 'worry'], ['Ich hielt Wache', 'grief'], ['In Tiefenhall', 'grief'], ['Ich war Offizier', 'grief'],
+  ['Und als du', 'worry'], ['Das klingt doch', 'warm'], ['Dafür konntest', 'tender'], ['Da fielen die', 'grief'], ['Gehen ist leicht', 'worry'], ['Das sagen alle', 'tired'], ['Einmal im Jahr', 'tender'], ['Am Hammerfest', 'humour'], ['Auf der Mauer', 'warm'], ['Drei Stunden?', 'humour'],
+  ['Konnte man', 'humour'], ['Worüber denn', 'warm'], ['Das ist mir auf', 'dry'], ['Nein. Aber er', 'humour'], ['Über alles', 'tender'], ['Veit hätte dich', 'tender'],
+  ['Drei Steine', 'calm'], ['Ein Wegstein lässt', 'calm'], ['Bei uns hat', 'dry'], ['Statt eines', 'awe'], ['Das war dreimal', 'grief'], ['Der Wald bewahrt', 'tender'], ['Sag noch mal', 'warm'], ['Und das Loslassen', 'grief'], ['Es geht auf', 'awe'],
+  ['Zu viele', 'urgent'], ['Das ist kein Rudel', 'urgent'], ['Hier können wir', 'urgent'], ['Sie sind stehen', 'fear'], ['Weil hier das', 'worry'], ['Weil vorn', 'worry'], ['Weil sie uns', 'stern'], ['Ich hätte gern', 'dry'],
+  ['Mond, Blumen', 'fear'], ['Grauzahn. Er', 'grief'], ['Na, Großväter', 'tender'], ['Bleib im Licht', 'stern'], ['Seine Augen', 'grief'], ['Ich lege ihm', 'tender'], ['Das hat noch', 'tender'], ['Du bist mir einer', 'warm'], ['Wir haben kaum', 'tender'],
+  ['Hörst du', 'awe'], ['Ja. Ein junger', 'warm'], ['Den Unterschied', 'warm'], ['Der erste seit', 'warm'], ['Da hinten trägt', 'warm'], ['Niemand trägt', 'worry'], ['Der winkt', 'stern'], ['Ein Licht ohne', 'worry'], ['Die arme Seele', 'grief'], ['Moorwacht', 'dry'],
+];
+
 export function moodOf(line, who, text) {
   if (line?.mood && MOODS[line.mood]) return line.mood;
-  for (const [start, mood] of MOODS_CH01) if (text.startsWith(start)) return mood;
+  for (const [start, mood] of G.chapter?.id === 'ch02' ? MOODS_CH02 : MOODS_CH01) if (text.startsWith(start)) return mood;
   if (/\b(Hilfe|Vorsicht|Pass auf|schnell|Lauf|Achtung|Hinter dir)\b/i.test(text)) return 'urgent';
   if (/\b(Angst|dunkel|Fahle|kalt)\b/i.test(text) && who === 'milo') return 'fear';
   return BY_WHO[who] ?? 'calm';

@@ -22,7 +22,15 @@ import { openPilot, parseArgs, MOBILE, GPU_LEDGER } from './lib.mjs';
 
 const args = parseArgs(), hero = args.hero ?? 'human', quality = args.quality ?? 'high';
 const SMALL = { width: 422, height: 195 };                  // the shape of a phone, a quarter of its pixels
-const PLACES = ['start', 'heuacker', 'weggabel', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'hillNord', 'nordtor', 'exit'];
+/** What differs between the chapters: places, steps to begin at, parts to play. */
+const C = Number(args.chapter) === 2 ? {
+  places: ['start', 'gespaltene', 'krumme', 'senke', 'teich', 'koehlerplatz', 'wegstein', 'schlucht', 'schluchtmitte', 'schluchtende', 'mondlichtung', 'exit'],
+  play: [[0, 20], [20, 50], [50, 71], [71, 999]], end: 80, defeat: 11, again: 81, early: 5, shots: 2, look: 48, memory: [0, 11, 23, 40, 54, 66, 75, 84], change: 23, squeeze: [20, 'krumme'], away: 11,
+} : {
+  places: ['start', 'heuacker', 'weggabel', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'hillNord', 'nordtor', 'exit'],
+  play: [[0, 34], [34, 60], [60, 76], [76, 999]], end: 118, defeat: 26, again: 104, early: 8, shots: 5, look: 67, memory: [0, 26, 34, 67, 76, 104], change: 26, squeeze: [12, 'dorfplatz'], away: 26,
+};
+const PLACES = C.places;
 const LIMIT = quality === 'ultra' ? { calls: 300, triangles: 1.6e6, bytes: 560e6 } : { calls: 190, triangles: 750e3, bytes: 400e6 };
 const file = 'kapitel1.html';
 let bad = 0;
@@ -32,7 +40,7 @@ const only = (list) => [...new Set(list)];
 /** Files that do not exist yet are no error of the page while people still make them. */
 const real = (errors) => only(errors).filter((e) => !(args.lenient && /404/.test(e)));
 const quiet = (s) => { const e = real(s.errors); say(!e.length, `no errors in the console${e.length ? `:\n${e.slice(0, 6).join('\n').slice(0, 3000)}` : ''}`); const w = only(s.warnings).filter((x) => !/KHR_parallel|no realistic body/.test(x)); if (w.length) console.log(`      warnings: ${w.slice(0, 6).join('\n                ').slice(0, 1200)}`); };
-const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobile: true, timeout: 240000, query: { quality, ...(args.lenient ? {} : { strict: 1 }), ...Object.fromEntries(new URLSearchParams(args.url || '')), ...query }, ...more });
+const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobile: true, timeout: 240000, query: { quality, ...(args.chapter ? { chapter: args.chapter } : {}), ...(args.lenient ? {} : { strict: 1 }), ...Object.fromEntries(new URLSearchParams(args.url || '')), ...query }, ...more });
 
 // ───────────────────────────── parts ─────────────────────────────
 
@@ -68,7 +76,7 @@ async function playing(from, to, limit) {
   try {
     const r = await s.page.evaluate(play, { to, limit, mortal: !!args.mortal });
     say(r.end || (r.to >= to && !r.late), `${hero}: step ${r.from} to ${r.end ? 'the closing screen' : r.to}, ${r.seconds} s of play in ${r.wall} s${r.late ? ` – too slow or stuck: ${r.late}` : ''}`);
-    if (to > 118) say(!!r.end, 'the closing screen comes');
+    if (to > C.end) say(!!r.end, 'the closing screen comes');
     if (r.stuck.length) console.log(`      stuck for a while: ${r.stuck.join(' | ').slice(0, 600)}`);
     soft(!r.naked.length, `everybody has a realistic body${r.naked.length ? `, except ${r.naked.join(', ')}` : ''}`);
     say(!Object.keys(r.old).length, `no old thing is drawn${Object.keys(r.old).length ? `: ${JSON.stringify(r.old).slice(0, 700)}` : ''}`);
@@ -118,9 +126,9 @@ const PARTS = {
       quiet(again);
     } finally { await again.close(); }
   },
-  play1: () => playing(0, 34, 420), play2: () => playing(34, 60, 420), play3: () => playing(60, 76, 420), play4: () => playing(76, 999, 420),
+  play1: () => playing(...C.play[0], 420), play2: () => playing(...C.play[1], 420), play3: () => playing(...C.play[2], 420), play4: () => playing(...C.play[3], 420),
   async defeat() {
-    const s = await open({ hero, beat: 26 });
+    const s = await open({ hero, beat: C.defeat });
     try {
       const trail = [];
       for (let i = 0; i < 3; i++) {
@@ -138,22 +146,39 @@ const PARTS = {
     } finally { await s.close(); }
   },
   async again() {
-    const s = await open({ hero, beat: 104 });
+    const s = await open({ hero, beat: C.again });
     try {
       const trail = [], end = async () => { const r = await s.page.evaluate(play, { to: 999, limit: 240 }); say(!!r.end, `closing screen after ${r.seconds} s${r.late ? ` (${r.late})` : ''}`); return s.page.evaluate(mem); };
       trail.push(await end());
       const note = await s.page.evaluate(() => document.querySelector('.k1-end__note')?.textContent ?? '');
-      say(/noch nicht umgestellt/.test(note), `it says that the story does not go on yet: „${note}“`);
+      say(Number(args.chapter) === 2 ? /noch nicht umgestellt/.test(note) : /gespeichert/.test(note), `the closing screen says how it goes on: „${note}“`);
       for (const label of ['Noch einmal', 'Noch einmal']) {
-        say(await press(s, label) && await until(s, "!document.querySelector('.k1-end') && !G.game.loading && G.script.running && G.script.beatIndex < 8", 120000), `"${label}": the chapter begins anew`);
-        await s.page.evaluate(() => window.__pilot.jump(104)); trail.push(await end());
+        say(await press(s, label) && await until(s, `!document.querySelector('.k1-end') && !G.game.loading && G.script.running && G.script.beatIndex < ${C.early}`, 120000), `"${label}": the chapter begins anew`);
+        await s.page.evaluate((n) => window.__pilot.jump(n), C.again); trail.push(await end());
       }
       say(same(trail[1], trail[2]), `two runs, same memory: ${trail.map(text).join(' → ')}`);
       say(await press(s, 'Anderer Held') && await until(s, "document.querySelector('#ui .gp-select')", 9000), '"Anderer Held" leads to the choice'); quiet(s);
     } finally { await s.close(); }
   },
+  /** From the end of chapter 1 over the camp into chapter 2 and back to chapter 1: the journey goes on, nothing of the other land stays behind. */
+  async travel() {
+    const s = await open({ hero, beat: 104, chapter: 1 }), G = (js) => s.page.evaluate(`(() => { const G = window.__pilot.G; return ${js}; })()`), trail = [];
+    const settle = () => s.page.evaluate(async () => { const P = window.__pilot; P.skip(); await P.everybody(); await P.step(1 / 30, 30); P.follow(); P.draw(2); });
+    try {
+      await settle(); trail.push(await s.page.evaluate(mem));
+      const r = await s.page.evaluate(play, { to: 999, limit: 240 }); say(!!r.end, `chapter 1 ends after ${r.seconds} s`);
+      const level = await G('G.profile.level');
+      say(await press(s, 'Weiter: Kapitel 2') && await until(s, "document.querySelector('#ui .gp-camp') || /camp/.test(G.state)", 60000), 'the way on leads to the camp');
+      say(await s.page.evaluate(() => { const b = [...document.querySelectorAll('#ui button')].filter((x) => x.offsetParent && /Weiterreisen|Aufbrechen|Weiter/.test(x.textContent)).pop(); b?.click(); return !!b; }) && await until(s, "!G.game.loading && G.chapter?.id === 'ch02' && G.script.running", 150000), 'and from there into chapter 2');
+      say(await G("G.profile.chapterIndex === 1 && G.profile.completed.includes(0) && !G.profile.flags.finished") && (await G('G.profile.level')) >= level, `the hero is the same, level ${level}`);
+      await settle(); const a = await s.page.evaluate(() => window.__pilot.audit()); say(!Object.keys(a.old).length, `no old thing${Object.keys(a.old).length ? `: ${JSON.stringify(a.old).slice(0, 300)}` : ''}`); trail.push(await s.page.evaluate(mem));
+      await s.page.evaluate(async () => { const P = window.__pilot; await P.G.game.playChapter(0); }); await settle(); trail.push(await s.page.evaluate(mem));
+      await s.page.evaluate(async () => { const P = window.__pilot; await P.G.game.playChapter(1); }); await settle(); trail.push(await s.page.evaluate(mem));
+      say(trail[3].t <= trail[1].t + 6 && trail[3].g <= trail[1].g + 12 && Math.abs(trail[3].objects - trail[1].objects) < 60, `there and back leaves nothing behind: ${trail.map(text).join(' → ')}`); quiet(s);
+    } finally { await s.close(); }
+  },
   async shots() {
-    const s = await open({ hero, beat: 5 });
+    const s = await open({ hero, beat: C.shots });
     try {
       const beats = await s.page.evaluate(() => window.__pilot.beats), [k, n] = String(args.slice ?? '1/1').split('/').map(Number), mine = beats.filter((_, i) => i % n === k - 1), rows = [];
       for (const b of mine) for (let i = 0; i < b.shots; i++) {
@@ -172,7 +197,7 @@ const PARTS = {
     } finally { await s.close(); }
   },
   async places() {
-    const s = await open({ hero, beat: 67 });
+    const s = await open({ hero, beat: C.look });
     try {
       const rows = await s.page.evaluate(async (places) => {
         const P = window.__pilot, { G } = P, out = [];
@@ -201,9 +226,9 @@ const PARTS = {
         const phone = r.all + r.px * (1688 * 780 / r.area - 1);
         trail.push([who ? `${beat} (${who})` : beat, phone, r.files, r.bodies, phone - r.all + r.top, r.buffers]);
       };
-      for (const beat of [0, 26, 34, 67, 76, 104]) await at(beat);
+      for (const beat of C.memory) await at(beat);
       // another hero, and a journey that is taken up in the middle: whoever played before must have made room first
-      const next = hero === 'dwarf' ? 'elf' : 'dwarf'; await at(26, next); await at(26, hero);
+      const next = hero === 'dwarf' ? 'elf' : 'dwarf'; await at(C.change, next); await at(C.change, hero);
       const most = Math.max(...trail.map((t) => t[1])), peak = Math.max(...trail.map((t) => t[4]));
       say(most <= LIMIT.bytes, `textures and targets on a phone (1688 × 780), tier "${quality}": at most ${Math.round(most / 1e6)} MB (${LIMIT.bytes / 1e6})`);
       say(peak <= LIMIT.bytes * 1.1, `highest moment behind a curtain: ${Math.round(peak / 1e6)} MB (a tenth more than the budget)`);
@@ -225,9 +250,9 @@ const PARTS = {
       }
     };
     const look = async (query, init) => {
-      const s = await open({ hero, beat: 12, ...query }, { route: async (c) => { if (init) await c.addInitScript(spoiled, init); } });
+      const s = await open({ hero, beat: C.squeeze[0], ...query }, { route: async (c) => { if (init) await c.addInitScript(spoiled, init); } });
       try {
-        const r = await s.page.evaluate(async () => { const P = window.__pilot, { G } = P; P.hush(); P.go('dorfplatz'); await P.everybody(); await P.step(1 / 30, 30); for (let i = 0; i < 400 && P.pilot.press.stats?.busy; i++) await new Promise((r) => setTimeout(r, 20)); P.draw(3); const q = P.pilot.press.stats; return { q: q && { ready: q.ready, worst: q.worst, count: q.count, refused: q.refused, saved: Math.round(q.saved / 1e6) }, err: G.renderer.three.getContext().getError(), spoiled: window.__spoiled }; });
+        const r = await s.page.evaluate(async (place) => { const P = window.__pilot, { G } = P; P.hush(); P.go(place); await P.everybody(); await P.step(1 / 30, 30); for (let i = 0; i < 400 && P.pilot.press.stats?.busy; i++) await new Promise((r) => setTimeout(r, 20)); P.draw(3); const q = P.pilot.press.stats; return { q: q && { ready: q.ready, worst: q.worst, count: q.count, refused: q.refused, saved: Math.round(q.saved / 1e6) }, err: G.renderer.three.getContext().getError(), spoiled: window.__spoiled }; }, C.squeeze[1]);
         const shot = await s.page.screenshot({ timeout: 90000 }); quiet(s); if (args.verbose) console.log(s.infos.map((x) => `      ${x}`).join('\n'));
         return { ...r, shot: shot.toString('base64') };
       } finally { await s.close(); }
@@ -304,7 +329,7 @@ const { PACK } = await import('../src/pack.js'), small = before.filter(([f]) => 
   },
   /** The page goes to the background and comes back; the device takes the graphics away, with the page before one's eyes and behind. */
   async away() {
-    const s = await open({ hero, beat: 26 }), p = s.page, G = (js) => p.evaluate(`(() => { const P = window.__pilot, G = P.G; return ${js}; })()`);
+    const s = await open({ hero, beat: C.away }), p = s.page, G = (js) => p.evaluate(`(() => { const P = window.__pilot, G = P.G; return ${js}; })()`);
     const hide = (on) => p.evaluate((on) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }, on);
     const lose = async () => { await p.evaluate(() => { const gl = window.__pilot.G.renderer.three.getContext(); window.__lose = gl.getExtension('WEBGL_lose_context') ?? window.__lose; window.__lose.loseContext(); }); await p.waitForTimeout(600); };
     const box = () => p.evaluate(() => { const b = document.getElementById('boot'); return { on: !b.hidden, text: document.getElementById('boot-text').textContent, button: [...b.querySelectorAll('button')].some((x) => !x.hidden && x.getClientRects().length) }; });

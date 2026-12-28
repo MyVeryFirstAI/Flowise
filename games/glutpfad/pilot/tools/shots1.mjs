@@ -33,7 +33,7 @@ try {
   if (args.shots || all) {
     const beats = await p.evaluate(() => window.__pilot.beats), jobs = [];
     const wanted = all || args.shots === 'all' ? beats.map((b) => String(b.beat)) : String(args.shots).split(',');
-    for (const x of sliced(wanted)) { const [n, i] = x.split('.'), b = beats.find((e) => e.beat === +n); if (!b) { console.log(`no cutscene at step ${n}`); continue; } for (let k = 0; k < b.shots; k++) if (i === undefined || +i === k) jobs.push([b, k]); }
+    for (const x of sliced(wanted)) { const [n, i] = x.split('.'), b = beats.find((e) => String(e.beat) === n); if (!b) { console.log(`no cutscene at step ${n}`); continue; } for (let k = 0; k < b.shots; k++) if (i === undefined || +i === k) jobs.push([b, k]); }
     for (const [b, i] of jobs) {
       const n = Number(args.strip ?? 1);
       for (let k = 0; k < n; k++) {

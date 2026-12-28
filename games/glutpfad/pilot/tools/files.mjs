@@ -15,8 +15,8 @@ import { openPilot, parseArgs, ROOT } from './lib.mjs';
 const args = parseArgs(), ULTRA = /^pilot\/assets\/ultra\//, ASSET = /^pilot\/assets\//;
 const PAGES = {
   pilot: { html: 'pilot.html', files: 230, basic: 26, ultra: 18 },
-  // one journey with one hero: what is there before the first scene, all of it, and what ultra adds
-  kapitel1: { html: 'kapitel1.html', files: 285, basic: 42, first: 30, ultra: 20, all: 100, single: 25 },
+  // one journey with one hero through one chapter: what is there before the first scene, all of it, and what ultra adds
+  kapitel1: { html: 'kapitel1.html', files: 340, basic: 42, first: 30, ultra: 20, all: 135, single: 25, chapters: { 2: { basic: 46, first: 32, ultra: 20 } } },
 };
 const say = (text) => (args.plain ? console.error(text) : console.log(text));
 /** Bytes that travel. */
@@ -45,12 +45,17 @@ for (const name of args.page ? [args.page] : Object.keys(PAGES)) {
   }
   const mb = (l) => l.reduce((n, [, b]) => n + b, 0) / 1e6, isHero = (id) => ([f]) => f === `pilot/assets/${id}.glb` || f === `pilot/assets/ultra/${id}.glb`;
   if (args.plain) { console.log(files.map(([f]) => f).join('\n')); } else for (const [f, n] of files) console.log(`${String(n).padStart(9)}  ${f}`);
-  const basic = files.filter(([f]) => !ULTRA.test(f)), rich = files.filter(([f]) => ULTRA.test(f)), heroes = ['kael', 'sylwen', 'hilka'];
+  const heroes = ['kael', 'sylwen', 'hilka'];
+  const parts = [[name === 'pilot' ? '' : 'chapter 1: ', asked.one ?? asked.all, asked.first, limit], ...Object.entries(limit.chapters ?? {}).map(([n, l]) => [`chapter ${n}: `, asked[n].all, asked[n].first, l])];
+  const rules = [
+    [files.length <= limit.files, `${files.length} files (at most ${limit.files})`], [!limit.all || mb(files) <= limit.all, `${mb(files).toFixed(2)} MB in all${limit.all ? ` (${limit.all})` : ''}`]];
+  for (const [label, map, first, limit] of parts) {
+  const own = files.filter(([f]) => map.has(f) || f === PAGES[name].html || f === also), basic = own.filter(([f]) => !ULTRA.test(f)), rich = own.filter(([f]) => ULTRA.test(f));
   const largest = heroes.map((h) => [h, mb(basic.filter(isHero(h)))]).sort((a, b) => b[1] - a[1])[0], others = (l) => (name === 'pilot' ? l : l.filter((e) => !heroes.some((h) => h !== largest[0] && isHero(h)(e))));
-  const one = mb(others(basic)), more = mb(others(rich)), rules = [
-    [files.length <= limit.files, `${files.length} files (at most ${limit.files})`], [!limit.all || mb(files) <= limit.all, `${mb(files).toFixed(2)} MB in all${limit.all ? ` (${limit.all})` : ''}`],
-    [one <= limit.basic, `${name === 'pilot' ? 'basic set' : `one journey with ${largest[0]}`} ${one.toFixed(2)} MB (${limit.basic})`], [more <= limit.ultra, `ultra adds ${more.toFixed(2)} MB (${limit.ultra})`]];
-  if (limit.first) rules.push([asked.first / 1e6 <= limit.first, `before the first scene ${(asked.first / 1e6).toFixed(2)} MB (${limit.first})`]);
+  const one = mb(others(basic)), more = mb(others(rich));
+  rules.push([one <= limit.basic, `${label}${name === 'pilot' ? 'basic set' : `one journey with ${largest[0]}`} ${one.toFixed(2)} MB (${limit.basic})`], [more <= limit.ultra, `ultra adds ${more.toFixed(2)} MB (${limit.ultra})`]);
+  if (limit.first) rules.push([first / 1e6 <= limit.first, `before the first scene ${(first / 1e6).toFixed(2)} MB (${limit.first})`]);
+  }
   if (limit.single) { const big = files.filter(([, n]) => n > limit.single * 1e6); rules.push([!big.length, `largest file ${(Math.max(...files.map((f) => f[1])) / 1e6).toFixed(2)} MB (${limit.single})`]); }
   say(`\n${limit.html}: ${rules.map(([ok, t]) => `${ok ? '' : 'TOO MUCH '}${t}`).join(' · ')}`);
   if (rules.some(([ok]) => !ok)) bad = 1;
@@ -74,23 +79,29 @@ async function runPilot() {
     return { all: new Map(s.server.asked) };
   } finally { await s.close(); }
 }
+/** Both chapters, each on a page of its own: what one of them asks for is what somebody downloads who plays it. */
 async function runChapter() {
-  const tests = /src\/(pilot\/)?(hooks\.js|debug\/)|pilot\/src\/hooks\.js/;
-  const s = await openPilot({ file: 'kapitel1.html', viewport: { width: 320, height: 160 }, timeout: 300000, query: { quality: 'high', hero: 'human', beat: 0, pack: 1 } });
+  const [one, two] = await Promise.all([visit(1), visit(2)]);
+  return { all: new Map([...one.all, ...two.all]), one: one.all, first: one.first, 2: two };
+}
+async function visit(chapter) {
+  const tests = /src\/(pilot\/)?(hooks\.js|debug\/)|pilot\/src\/hooks\.js/, { chapterInfo } = await import('../src/chapters.js');
+  const s = await openPilot({ file: 'kapitel1.html', viewport: { width: 320, height: 160 }, timeout: 300000, query: { quality: 'high', hero: 'human', beat: 0, pack: 1, chapter } });
   try {
     // whoever comes later is only asked for when the curtain is up (cast.js), but this page is looked at a moment after that
-    const later = /assets\/(wicht|speerwicht|veit|henna|grete|jost|knacker)\.glb$/, sum = () => [...s.server.asked].filter(([f, n]) => n > 0 && !tests.test(f) && !later.test(f)).reduce((n, [f, b]) => n + size(f, b), 0), first = sum();
-    await s.page.evaluate(async () => {
-      const P = window.__pilot, { G } = P, { prepareCharacter } = await import('./pilot/src/realCharacter.js'), { heroPicture, faceOf } = await import('./pilot/src/faces.js');
+    const later = /assets\/(wicht|speerwicht|veit|henna|grete|jost|knacker|schamane|fahlwolf|grauzahn)\.glb$/, sum = () => [...s.server.asked].filter(([f, n]) => n > 0 && !tests.test(f) && !later.test(f)).reduce((n, [f, b]) => n + size(f, b), 0), first = sum();
+    const finer = fs.readdirSync(path.join(ROOT, 'pilot/assets/ultra')).filter((f) => (chapter === 1 ? /^(sylwen|hilka|knacker)\.glb$/ : /^(sylwen|hilka|wicht|speerwicht|schamane|fahlwolf|grauzahn)\.glb$/).test(f));
+    await s.page.evaluate(async ([chapter, parts, finer]) => {
+      const P = window.__pilot, { prepareCharacter } = await import('./pilot/src/realCharacter.js'), { heroPicture, faceOf } = await import('./pilot/src/faces.js');
       await P.everybody(200000);
       for (const id of ['human', 'elf', 'dwarf']) { await prepareCharacter(id); await heroPicture(id); await faceOf(id); }
-      for (const id of ['halfling', 'villager_elder', 'villager_eldress', 'villager_f', 'villager_m', 'haeuptling']) await faceOf(id);
-      await prepareCharacter('haeuptling');                              // comes with step 68
+      for (const id of chapter === 1 ? ['halfling', 'villager_elder', 'villager_eldress', 'villager_f', 'villager_m', 'haeuptling'] : ['halfling']) await faceOf(id);
+      for (const id of parts) await prepareCharacter(id);                // whoever comes in later steps
       await P.setQuality('ultra'); await P.step(1 / 30, 5);
       const { loadAsset } = await import('./pilot/src/glb.js');          // the finer figures of whoever does not stand there now
-      for (const n of ['sylwen', 'hilka', 'knacker']) await loadAsset(`pilot/assets/ultra/${n}.glb`);
+      for (const n of finer) await loadAsset(`pilot/assets/ultra/${n}`);
       await new Promise((r) => setTimeout(r, 1500));
-    });
+    }, [chapter, chapterInfo(chapter - 1).parts.map((p) => p.id), finer]);
     return { all: new Map([...s.server.asked].filter(([f]) => !tests.test(f))), first };
   } finally { await s.close(); }
 }
