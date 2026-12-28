@@ -16,7 +16,7 @@ const args = parseArgs(), ULTRA = /^pilot\/assets\/ultra\//, ASSET = /^pilot\/as
 const PAGES = {
   pilot: { html: 'pilot.html', files: 230, basic: 26, ultra: 18 },
   // one journey with one hero through one chapter: what is there before the first scene, all of it, and what ultra adds
-  kapitel1: { html: 'kapitel1.html', files: 340, basic: 42, first: 30, ultra: 20, all: 135, single: 25, chapters: { 2: { basic: 46, first: 32, ultra: 20 } } },
+  kapitel1: { html: 'kapitel1.html', files: 460, basic: 42, first: 30, ultra: 20, all: 220, single: 25, chapters: Object.fromEntries([2, 3, 4, 5].map((n) => [n, { basic: 48, first: 34, ultra: 22 }])) },
 };
 const say = (text) => (args.plain ? console.error(text) : console.log(text));
 /** Bytes that travel. */
@@ -79,27 +79,28 @@ async function runPilot() {
     return { all: new Map(s.server.asked) };
   } finally { await s.close(); }
 }
-/** Both chapters, each on a page of its own: what one of them asks for is what somebody downloads who plays it. */
+/** Every chapter on a page of its own: what one of them asks for is what somebody downloads who plays it. Two pages at a time. */
 async function runChapter() {
-  const [one, two] = await Promise.all([visit(1), visit(2)]);
-  return { all: new Map([...one.all, ...two.all]), one: one.all, first: one.first, 2: two };
+  const { CHAPTERS } = await import('../src/chapters.js'), got = {}, line = CHAPTERS.map((_, i) => i + 1);
+  await Promise.all([0, 1].map(async () => { while (line.length) { const n = line.shift(); got[n] = await visit(n); } }));
+  return { ...got, all: new Map(Object.values(got).flatMap((g) => [...g.all])), one: got[1].all, first: got[1].first };
 }
 async function visit(chapter) {
   const tests = /src\/(pilot\/)?(hooks\.js|debug\/)|pilot\/src\/hooks\.js/, { chapterInfo } = await import('../src/chapters.js');
   const s = await openPilot({ file: 'kapitel1.html', viewport: { width: 320, height: 160 }, timeout: 300000, query: { quality: 'high', hero: 'human', beat: 0, pack: 1, chapter } });
   try {
     // whoever comes later is only asked for when the curtain is up (cast.js), but this page is looked at a moment after that
-    const later = /assets\/(wicht|speerwicht|veit|henna|grete|jost|knacker|schamane|fahlwolf|grauzahn)\.glb$/, sum = () => [...s.server.asked].filter(([f, n]) => n > 0 && !tests.test(f) && !later.test(f)).reduce((n, [f, b]) => n + size(f, b), 0), first = sum();
-    const finer = fs.readdirSync(path.join(ROOT, 'pilot/assets/ultra')).filter((f) => (chapter === 1 ? /^(sylwen|hilka|knacker)\.glb$/ : /^(sylwen|hilka|wicht|speerwicht|schamane|fahlwolf|grauzahn)\.glb$/).test(f));
+    const later = /pilot\/assets\/(?!(kael|sylwen|hilka|milo|things)\.glb)\w+\.glb$/, sum = () => [...s.server.asked].filter(([f, n]) => n > 0 && !tests.test(f) && !later.test(f)).reduce((n, [f, b]) => n + size(f, b), 0), first = sum();
+    const finer = fs.readdirSync(path.join(ROOT, 'pilot/assets/ultra')).filter((f) => f.endsWith('.glb') && f !== 'world.glb');
     await s.page.evaluate(async ([chapter, parts, finer]) => {
-      const P = window.__pilot, { prepareCharacter } = await import('./pilot/src/realCharacter.js'), { heroPicture, faceOf } = await import('./pilot/src/faces.js');
+      const P = window.__pilot, { prepareCharacter, BODIES } = await import('./pilot/src/realCharacter.js'), { heroPicture, faceOf } = await import('./pilot/src/faces.js');
       await P.everybody(200000);
       for (const id of ['human', 'elf', 'dwarf']) { await prepareCharacter(id); await heroPicture(id); await faceOf(id); }
-      for (const id of chapter === 1 ? ['halfling', 'villager_elder', 'villager_eldress', 'villager_f', 'villager_m', 'haeuptling'] : ['halfling']) await faceOf(id);
+      for (const id of ['halfling', ...parts]) await faceOf(id);
       for (const id of parts) await prepareCharacter(id);                // whoever comes in later steps
       await P.setQuality('ultra'); await P.step(1 / 30, 5);
       const { loadAsset } = await import('./pilot/src/glb.js');          // the finer figures of whoever does not stand there now
-      for (const n of finer) await loadAsset(`pilot/assets/ultra/${n}`);
+      for (const n of finer) if (['elf', 'dwarf', ...parts].some((id) => BODIES[id]?.file?.endsWith(`/${n}`))) await loadAsset(`pilot/assets/ultra/${n}`);
       await new Promise((r) => setTimeout(r, 1500));
     }, [chapter, chapterInfo(chapter - 1).parts.map((p) => p.id), finer]);
     return { all: new Map([...s.server.asked].filter(([f]) => !tests.test(f))), first };
