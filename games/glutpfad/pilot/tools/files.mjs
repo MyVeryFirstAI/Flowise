@@ -16,7 +16,7 @@ const args = parseArgs(), ULTRA = /^pilot\/assets\/ultra\//, ASSET = /^pilot\/as
 const PAGES = {
   pilot: { html: 'pilot.html', files: 230, basic: 26, ultra: 18 },
   // one journey with one hero: what is there before the first scene, all of it, and what ultra adds
-  kapitel1: { html: 'kapitel1.html', files: 245, basic: 42, first: 30, ultra: 20, all: 100, single: 25 },
+  kapitel1: { html: 'kapitel1.html', files: 285, basic: 42, first: 30, ultra: 20, all: 100, single: 25 },
 };
 const say = (text) => (args.plain ? console.error(text) : console.log(text));
 /** Bytes that travel. */

@@ -30,6 +30,7 @@ Im Repository liegen die Modelle unverpackt, weil die Bauwerkzeuge sie lesen. Ve
 | `touch1.mjs` | Spielt mit Fingern: Knöpfe, Größen, Hochformat |
 | `check.mjs [--desktop] [--ultra]` | Prüft die Probeszene |
 | `files.mjs --write` | Nach jeder Änderung an Modulen oder Dateien: Größen, Vorlade-Listen, Budgets. `--packed` rechnet wie nach dem Packen |
+| `pack.mjs --write --single` | Modelle packen, kleine Bilder einzeln lassen (macht `publish.mjs`: der Seitendienst nimmt keine Sammeldatei mit Bildern an) |
 | `pack.mjs --write --layers` | Nach Änderungen an den kleinen Bildern (`g*`, `s*`, `r*`): `layers.pack` neu |
 | `credits.mjs --write` | Setzt `CREDITS.md` aus `credits/*.md` zusammen; `files.mjs` verweigert die Arbeit, wenn beides nicht zusammenpasst |
 | `publish.mjs` | Verpackte Kopie, siehe oben |

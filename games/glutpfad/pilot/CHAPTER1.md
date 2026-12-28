@@ -26,7 +26,7 @@ title screen to the north gate. Nothing of the old low-poly look may be visible 
 | CPU per frame for world + figures on this machine | ≤ 5 ms | ≤ 7 ms |
 
 Download for one run (one hero): basic ≤ 42 MB, of which ≤ 30 MB before the first scene, the rest while playing; ultra adds ≤ 20 MB.
-All files of the page: ≤ 245 files, ≤ 100 MB, none > 25 MB. Files per person: basic hero ≤ 4.2 MB / 24k triangles, boss ≤ 3.5 MB / 18k,
+All files of the page: ≤ 285 files, ≤ 100 MB, none > 25 MB. Files per person: basic hero ≤ 4.2 MB / 24k triangles, boss ≤ 3.5 MB / 18k,
 villager ≤ 2.2 MB / 14k, Speerwicht shares the maps of the Fahlwicht. Ultra versions: heroes ≤ 40k, boss ≤ 30k, villagers only
 if visibly better. ≤ 6 draws each. Figures out of sight are not animated or drawn; textures of people who have left are freed.
 

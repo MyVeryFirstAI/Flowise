@@ -3,6 +3,7 @@
 // the build scripts write plain files, both kinds load. Pictures are left alone (they are packed already).
 //   node pilot/tools/pack.mjs                 what it would save        --write   do it        --unpack   back to plain files
 //   --layers       only the small pictures
+//   --single       models packed, small pictures left as files of their own (a host that wants to see every picture under its own kind: publish.mjs does this)
 //   --dir folder   another folder than pilot/assets (a copy)           Run files.mjs --write afterwards.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +27,7 @@ if (!args.dir) {
   names.forEach((n, i) => { list[`pilot/assets/world/${n}`] = [at, parts[i].length]; at += parts[i].length; });
   console.log(`layers.pack: ${names.length} pictures, ${(at / 1e6).toFixed(2)} MB`);
   const head = '// Small pictures that travel together in one file. Written by pilot/tools/pack.mjs --write; null: every picture is fetched on its own.\n', file = path.join(world, 'layers.pack');
-  if (args.write) { fs.writeFileSync(file, Buffer.concat(parts)); fs.writeFileSync(path.join(ROOT, 'pilot/src/pack.js'), `${head}export const PACK = { file: 'pilot/assets/world/layers.pack', list: {\n${Object.entries(list).map(([k, v]) => `  '${k}': [${v}],`).join('\n')}\n} };\n`); }
-  if (args.unpack) { fs.rmSync(file, { force: true }); fs.writeFileSync(path.join(ROOT, 'pilot/src/pack.js'), `${head}export const PACK = null;\n`); }
+  if (args.write && !args.single) { fs.writeFileSync(file, Buffer.concat(parts)); fs.writeFileSync(path.join(ROOT, 'pilot/src/pack.js'), `${head}export const PACK = { file: 'pilot/assets/world/layers.pack', list: {\n${Object.entries(list).map(([k, v]) => `  '${k}': [${v}],`).join('\n')}\n} };\n`); }
+  if (args.unpack || (args.write && args.single)) { fs.rmSync(file, { force: true }); fs.writeFileSync(path.join(ROOT, 'pilot/src/pack.js'), `${head}export const PACK = null;\n`); }
 }
 console.log(`${(before / 1e6).toFixed(2)} → ${(after / 1e6).toFixed(2)} MB${args.write || args.unpack ? '' : ' (nothing written)'}`);

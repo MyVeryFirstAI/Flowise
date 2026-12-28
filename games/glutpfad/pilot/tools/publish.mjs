@@ -31,7 +31,7 @@ const last = (text) => console.log(text.trim().split('\n').filter((l) => / Â· |â
 if (!args.reuse) {
   empty(out);
   fs.cpSync(ROOT, out, { recursive: true, filter: (f) => { const r = path.relative(ROOT, f); return !SKIP.test(r) && !/[?&=]/.test(r); } });
-  last(run('pack.mjs', '--write'));
+  last(run('pack.mjs', '--write', '--single'));
   run('credits.mjs', '--write');
   last(run('files.mjs', '--write', '--text', '--page', 'kapitel1'));             // stops here when a limit is broken or a file is missing
 }

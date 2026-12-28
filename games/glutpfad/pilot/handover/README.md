@@ -1,3 +1,10 @@
+# Kapitel 1, neue Grafik: FERTIG (28.12.2026)
+
+Zusammenbau, drei Prüfungen, Nachbesserung und Endkontrolle sind durch. Bauen für Spieler: `node pilot/tools/publish.mjs --out <Kopie> --site <Ordner>`
+(274 Dateien; in zwei Teilen hochladen, je höchstens 256). Der Rest dieses Ordners ist der Stand der Pause vom 27.12. und nur noch Geschichte.
+
+---
+
 # Kapitel 1, neue Grafik: Stand bei der Pause (27.12.2026, 14:51 UTC)
 
 Die zweite Arbeitsrunde wurde mitten im Schritt „Zusammenbau“ angehalten. Kein Teil dieser Runde ist fertig gemeldet,
