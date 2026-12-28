@@ -101,7 +101,7 @@ const MOODS = {
   menace: { browUp: 0, browDown: 0.9, smile: 0.25, fear: 0, lid: 0, lids: 2, back: 6, head: -6, energy: 0.9, loud: 1.35, ease: 0, look: 1 },
 };
 const PACE = { tired: 1.2, grief: 1.25, awe: 1.12, worry: 1.04, warm: 1.06, urgent: 0.92, fear: 0.94, menace: 1.15 };
-const BY_WHO = { veit: 'tired', henna: 'stern', grete: 'warm', jost: 'humour', haeuptling: 'menace', tuer: 'worry' };
+const BY_WHO = { veit: 'tired', henna: 'stern', grete: 'warm', jost: 'humour', haeuptling: 'menace', tuer: 'worry', irla: 'dry', moormutter: 'grief', gerda: 'dry', faehrtensucher: 'calm', rupp: 'worry', tamme: 'humour', hanne: 'dry', varga: 'stern', borgrim: 'stern' };
 /** Lines of chapter 1 whose words do not betray how they are meant: beginning of the line → mood. */
 const MOODS_CH01 = [
   ['Nicht erschrecken', 'worry'], ['Veit schickt mich', 'urgent'], ['Es sind kleine graue', 'fear'], ['Da vorn ist der Heuacker', 'calm'], ['Zu! Die haben', 'fear'], ['Wir wollten nie', 'worry'], ['Morgen ist Lampenfest', 'grief'], ['Die Kerzen in', 'awe'],
@@ -130,9 +130,53 @@ const MOODS_CH02 = [
   ['Hörst du', 'awe'], ['Ja. Ein junger', 'warm'], ['Den Unterschied', 'warm'], ['Der erste seit', 'warm'], ['Da hinten trägt', 'warm'], ['Niemand trägt', 'worry'], ['Der winkt', 'stern'], ['Ein Licht ohne', 'worry'], ['Die arme Seele', 'grief'], ['Moorwacht', 'dry'],
 ];
 
+/** The same for chapters 3 to 5. */
+const MOODS_CH03 = [
+  ['Der Boden schmatzt', 'worry'], ['Geh, wo Binsen', 'calm'], ['Bei uns schmatzt', 'humour'], ['Bleib auf den Bohlen', 'dry'], ['Blasen. Da', 'fear'], ['Stehen bleiben! Tropft', 'stern'], ['Wir tropfen', 'dry'], ['Gut. Irla', 'dry'],
+  ['Wir suchen den', 'calm'], ['Wir wollen zum', 'humour'], ['Wir müssen zum', 'stern'], ['Siehst du den', 'grief'], ['Das ist ja gleich', 'humour'], ['Durchs Wasser', 'worry'], ['Mein Floß', 'dry'], ['Drei Handvoll', 'calm'],
+  ['Natürlich', 'dry'], ['Riecht nach', 'humour'], ['Rein damit', 'urgent'], ['Sie läuft. Auf', 'dry'], ['Ich kann übrigens', 'worry'], ['Kann hier keiner', 'dry'], ['Der Schornstein', 'grief'], ['Wohnt da', 'worry'],
+  ['Enten', 'dry'], ['Alle sind', 'grief'], ['Seit wann ist', 'awe'], ['Seit der Nacht', 'grief'], ['Das Seil hängt', 'urgent'], ['Hier endet', 'calm'], ['Der Spruch', 'calm'], ['Das reimt', 'humour'],
+  ['Hübsch muss', 'dry'], ['Und das Notfeuer', 'warm'], ['Eine Brücke', 'warm'], ['Der Baumstumpf', 'worry'], ['Seit wann hat', 'humour'], ['Der Dicke hat', 'fear'], ['Das Wasser kommt', 'urgent'], ['Schimpfen', 'urgent'],
+  ['Der Damm hält', 'urgent'], ['Meine Hose', 'tired'], ['Zu Hause ist', 'worry'], ['In Glockenhain', 'tender'], ['Ich schwimme', 'humour'], ['Als Rekrut', 'dry'], ['Heute noch', 'worry'], ['Dann gehen wir', 'humour'],
+  ['Und du?', 'worry'], ['Wenn es einen', 'tender'], ['Aber in guter', 'warm'], ['Ich habe am zweiten', 'warm'], ['Was hilft', 'worry'], ['Nichts. Man', 'tender'], ['Jemand, der', 'warm'], ['Eine Aufgabe', 'tender'],
+  ['Ich mochte nie', 'grief'], ['Schau. Der Nebel', 'awe'], ['Da ist er ja', 'tender'], ['Erst trinkt', 'calm'], ['… zuletzt', 'calm'], ['Hörst du das Gurgeln', 'awe'], ['Die Tür liegt', 'worry'], ['Still. Die', 'stern'],
+  ['Wer hat hier', 'worry'], ['Milo. Langsam', 'stern'], ['Kalt ist es', 'grief'], ['Sie … friert', 'grief'], ['Sie war vor', 'grief'], ['Dann machen wir', 'warm'], ['Sie hat also', 'stern'], ['Gebt mir das', 'menace'],
+  ['Sie ist nur', 'tender'], ['Dann soll sie', 'tender'], ['Komm, Glühchen', 'tender'], ['So. Das ist', 'tender'], ['Zwei Winter', 'tender'], ['Unser Wächter', 'grief'], ['Die kenne ich', 'dry'], ['Dann hör', 'stern'],
+  ['Hier, meine', 'calm'], ['Räuber sind', 'dry'], ['Räuber! Endlich', 'humour'], ['Früher hieß', 'dry'], ['Mein Notfeuer', 'warm'], ['Vorher setze', 'tired'], ['Du sitzt', 'dry'], ['Ein Signal', 'worry'],
+  ['So. Jetzt', 'warm'], ['Hier hat jemand', 'awe'], ['Eine Türschwelle', 'grief'], ['Das Haus ist', 'tender'], ['Gutes Fund', 'dry'], ['Tritt trotz', 'tender'],
+];
+const MOODS_CH04 = [
+  ['Räuberpass', 'humour'], ['Namen sind', 'calm'], ['Gänseblümchen', 'humour'], ['Auf den Karten', 'dry'], ['Ein Karren mit', 'worry'], ['Ein Köder', 'stern'], ['Der steht hier', 'dry'], ['Schlampig', 'dry'],
+  ['Nicht hauen', 'fear'], ['Du hältst', 'calm'], ['Du haust', 'humour'], ['Wer bildet', 'dry'], ['Ich war Schäfer', 'grief'], ['Hier. Kartoffel', 'tender'], ['… Oben', 'worry'], ['Der Große', 'stern'],
+  ['Der Dicke', 'humour'], ['Schläger vorn', 'stern'], ['Gerda Salzig', 'dry'], ['Wehgetan', 'dry'], ['Schlimmer ist', 'worry'], ['Einer mit', 'worry'], ['Sehr nett', 'grief'], ['Ihre Hauptfrau', 'calm'],
+  ['Der Hebel ist', 'humour'], ['Halt! Geld', 'fear'], ['Nichts von uns', 'fear'], ['So. Also', 'humour'], ['Tamme. Lass', 'tired'], ['Danke, dass', 'warm'], ['Ein Bolzen', 'dry'], ['Das ist die Räub', 'grief'],
+  ['Ein Feuer für', 'grief'], ['Vierzig', 'grief'], ['Das war ich', 'fear'], ['Schluss! Alle', 'stern'], ['Zwanzig Jahre', 'stern'], ['Und du hast', 'calm'], ['Und da hast', 'stern'], ['Ihr hättet', 'stern'],
+  ['Gewinne ich', 'menace'], ['Habe ich', 'grief'], ['Verloren ist', 'tired'], ['Wenn die Wach', 'tender'], ['Und das glaubst', 'tired'], ['Dienstags', 'tender'], ['Du gibst', 'grief'], ['Zwerge geben', 'grief'],
+  ['Ein Offizier', 'grief'], ['Ein Wolf mit', 'warm'], ['Wer Kindern', 'warm'], ['Ich kannte', 'dry'], ['Hanne, die', 'warm'], ['Wenn euer', 'stern'], ['Dann nehmt', 'grief'], ['Führ deine', 'stern'],
+  ['Ich nehm', 'stern'], ['Ich könnte', 'stern'], ['Sie hat es', 'grief'], ['Der Wind kommt', 'urgent'], ['Ein Schrein', 'tired'], ['Sie ist so', 'grief'], ['Ich will nach', 'grief'], ['Erzähl mir', 'tender'],
+  ['Na, dann', 'tender'], ['Was wäre', 'tender'], ['Veit würde', 'grief'], ['Ich sage nein', 'grief'], ['Nachts gehe', 'tender'], ['Bei uns schlug', 'tender'], ['Mein Haus', 'grief'], ['Milo. Willst', 'tender'],
+  ['Du, Kleiner', 'warm'], ['Herr Distel', 'tender'], ['Was? Es ist', 'tender'], ['Dann bekommst', 'tender'], ['Gut, dann', 'warm'], ['Dann vermerke', 'tender'], ['Der Schrein hat', 'tender'], ['Nur eine', 'tender'],
+  ['Du hast die', 'tired'], ['Ich habe alle', 'tender'], ['Klar! Und', 'warm'], ['Die erste, die', 'dry'], ['Schau zurück', 'warm'], ['Sie hält', 'calm'], ['Ha! Und', 'humour'], ['Vorschrift', 'dry'],
+  ['Das Lager ist', 'worry'], ['Wer fegt', 'calm'], ['Ordentlich', 'grief'], ['Ich hoffe', 'worry'], ['Ein kaltes', 'fear'], ['Das mit dem', 'fear'], ['Danach. Rücken', 'urgent'], ['Eine Zoll', 'humour'],
+  ['Ein kluges', 'dry'], ['Schweine frei', 'humour'], ['Die Schweine', 'dry'], ['Acht kleine', 'tender'], ['Leise. Hier', 'tender'], ['Ach, Amboss', 'grief'], ['Das steht in', 'grief'],
+];
+const MOODS_CH05 = [
+  ['Das Tor steht', 'worry'], ['Das Haupttor', 'urgent'], ['Kein Posten', 'stern'], ['Es regnet', 'dry'], ['Kein Wind', 'worry'], ['Loch? Das', 'humour'], ['Der letzte', 'calm'], ['Du magst', 'warm'],
+  ['Dann leuchte', 'warm'], ['Kein Wachs', 'dry'], ['Da drüben', 'fear'], ['Da klebt', 'calm'], ['Wer in dieser', 'dry'], ['Borgrim Kohl', 'warm'], ['Völlige', 'dry'], ['Für die Esse', 'calm'],
+  ['Halt. Hinter', 'stern'], ['Wer nagelt', 'urgent'], ['Stehen bleiben', 'stern'], ['Über dem Tor', 'awe'], ['Drei Fass', 'calm'], ['Der Lehrlings', 'humour'], ['Drei leere', 'calm'], ['Ich fürchte', 'fear'],
+  ['Links der', 'calm'], ['Sie gehen an', 'awe'], ['Haken an', 'tender'], ['Die Lampenk', 'tender'], ['Eine Nummer', 'calm'], ['Es kommt', 'fear'], ['Halt! Hände', 'menace'], ['Das wird schw', 'humour'],
+  ['Hilka?', 'awe'], ['Da ist Feuer', 'awe'], ['Wir wollen zur', 'calm'], ['Ich hätte', 'grief'], ['Wir bringen', 'stern'], ['Vor der Esse', 'tired'], ['Jetzt hortet', 'grief'], ['Ein Hund', 'grief'],
+  ['Er trug', 'grief'], ['Ein Posten, den', 'grief'], ['Wer hier ein', 'stern'], ['Einen Koch', 'tender'], ['Genug ges', 'stern'], ['Schnee! Hier', 'awe'], ['Hohl. Nur', 'worry'], ['Die sind hohl', 'humour'],
+  ['Das Zeichen', 'worry'], ['Vhar schickt', 'grief'], ['Und?', 'awe'], ['Ich habe den', 'dry'], ['Vhar. So', 'worry'], ['Vhar also', 'worry'], ['Der Haufen', 'fear'], ['Reiz ihn', 'urgent'],
+  ['Schicht vorbei', 'grief'], ['Er hat die', 'tender'], ['Die Kohle', 'warm'], ['Treue, für', 'grief'], ['Wir bauen', 'tender'], ['Ein einziges', 'grief'], ['Hört ihr', 'awe'], ['Schicht im', 'warm'],
+  ['Weint er', 'worry'], ['Tau. Ich', 'dry'], ['Ruß im', 'tender'], ['Rauch, nehme', 'dry'], ['Der Löffel', 'tender'], ['Verstanden', 'warm'], ['Das leuchtet', 'awe'], ['Wie Tau', 'awe'],
+  ['Blauglas', 'warm'], ['Schön. Und', 'dry'], ['Eine Truhe', 'humour'],
+];
+const BY_CHAPTER = { ch02: MOODS_CH02, ch03: MOODS_CH03, ch04: MOODS_CH04, ch05: MOODS_CH05 };
+
 export function moodOf(line, who, text) {
   if (line?.mood && MOODS[line.mood]) return line.mood;
-  for (const [start, mood] of G.chapter?.id === 'ch02' ? MOODS_CH02 : MOODS_CH01) if (text.startsWith(start)) return mood;
+  for (const [start, mood] of BY_CHAPTER[G.chapter?.id] ?? MOODS_CH01) if (text.startsWith(start)) return mood;
   if (/\b(Hilfe|Vorsicht|Pass auf|schnell|Lauf|Achtung|Hinter dir)\b/i.test(text)) return 'urgent';
   if (/\b(Angst|dunkel|Fahle|kalt)\b/i.test(text) && who === 'milo') return 'fear';
   return BY_WHO[who] ?? 'calm';
