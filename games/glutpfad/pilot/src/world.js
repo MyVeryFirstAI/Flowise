@@ -22,7 +22,7 @@ import { baseGeometry, CELL, clearance, Crowd, GRASS, hayPart, item, KINDS, land
 
 export { WORLD_FILES };
 /** Fetch everything first. On the page of the chapter this includes the models of houses and things: a broken connection shows here, not as a village without houses. */
-export const preloadRealWorld = (onProgress, { whole = /kapitel/.test(location.pathname), chapter = 'ch01' } = {}) => Promise.all([fetchWorld(onProgress, whole ? [] : [YARD_FILE]), ...(whole ? othersOf(chapter).map(([path, name]) => models(path)) : [])]);
+export const preloadRealWorld = (onProgress, { whole = /kapitel/.test(location.pathname), chapter = 'ch01' } = {}) => Promise.all([fetchWorld(onProgress, whole ? [] : [YARD_FILE]), ...(whole ? [ownLand(chapter)?.then((m) => m.load?.())] : []), ...(whole ? othersOf(chapter).map(([path, name]) => models(path)) : [])]);
 const OTHERS = [['./worldVillage.js', 'houses'], ['./worldObjects.js', 'things']];
 /** Modules of a chapter; its own things (load…(), createThings…(ctx)) come last. */
 const othersOf = (id) => { return [...OTHERS, ...[modulesOf(id).things ?? []].flat().map((file) => [file, `things (${file})`])]; };
@@ -90,7 +90,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   let tier = TIERS[name0] ? name0 : 'medium';
   const wood = await ownLand(level.chapter.id), BASE = wood ? { ...REAL_ENV, ...wood.NIGHT } : REAL_ENV, MOOD = wood ? { ...MOODS, ...wood.MOODS2 } : MOODS;        // wood: the country of a chapter with one of its own
   STYLE.wood = !!wood && !wood.STYLE; STYLE.land = wood?.STYLE ?? null; U.uAshCol.value.setRGB(...(wood ? wood.SETTLES ?? [0.026, 0.046, 0.012] : [0.112, 0.109, 0.106]));          // what settles there on everything is not ash, it is moss
-  await fetchWorld();
+  await fetchWorld(); await wood?.load?.(); wood?.prepare?.(level);          // files of its own; the ground made ready (planks that carry, lower hills)
   const [{ parts, forest, tiles }, tex] = await Promise.all([loadModels(), loadTextures(tier, touch)]);
   const group = new THREE.Group(); group.name = 'real:world';
   wood?.growKinds?.(parts, forest);
@@ -151,7 +151,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   // ── ground: the level's own chunks under a new material
   const chunks = [];
   for (const c of T.group.children) {
-    if (c.name !== 'terrainChunk') continue;
+    if (c.name !== 'terrainChunk' || wood?.CAVE) continue;
     let shape = c.geometry; const P0 = shape.attributes.position;
     if (land.spans.length) {                                         // the brook runs through under the bridge
       const P1 = P0.array.slice(); let cut = false;
@@ -196,7 +196,8 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     const [x1, z1] = p.from, [x2, z2] = p.to, len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 2.4)), yaw = Math.atan2(x2 - x1, z2 - z1), k = len / n / 2.4, ux = (x2 - x1) / len, uz = (z2 - z1) / len;
     for (let i = 0; i < n; i++) zone(z1).add(parts[`wall${i % 3}`].solid, place(x1 + ux * len * i / n, 0, z1 + uz * len * i / n, yaw, [1, 1, k]), { warp: (q, ly, lz) => { const s = len * i / n + lz * k; q.y += H(x1 + ux * s, z1 + uz * s); } });
   }
-  const clear = clearance(level), rocks = [], crag = planRock(level, parts, clear, chapter ? { seed: 77, rocky: (x, z, run) => noise(run / 34, 3.3, 77) > (wood?.rocky ? wood.rocky(x, z) : z > 420 ? 0.30 : 0.38) && land.toWater(x, z) > 5, blocked: (x, z) => land.open(x, z) > 0.2 || footprints.some((o) => Math.hypot(x - o.x, z - o.z) < o.w * 0.6 + 4) } : undefined), stony = planBoulders(level, parts, place);
+  const clear = clearance(level), rocks = [], crag = wood?.CAVE ? { cliffs: [], scree: [] } : planRock(level, parts, clear, chapter ? { seed: 77, rocky: (x, z, run) => noise(run / 34, 3.3, 77) > (wood?.rocky ? wood.rocky(x, z) : z > 420 ? 0.30 : 0.38) && land.toWater(x, z) > 5, blocked: (x, z) => land.open(x, z) > 0.2 || footprints.some((o) => Math.hypot(x - o.x, z - o.z) < o.w * 0.6 + 4) } : undefined), laid = wood?.stones?.(level, parts, place), stony = laid?.boulders ?? planBoulders(level, parts, place);          // CAVE (chapter 5): no sky, cliffs, trees or plants, the ground and what covers it come from its own module
+  if (laid) rocks.push(...laid.small);
   if (wood?.ravine) crag.cliffs.push(...wood.ravine(level, parts));
   const pieces = [...crag.cliffs.map(({ part, item: c }) => ({ part, matrix: place(c.x, c.y, c.z, Math.atan2(c.q, c.c), c.s), x: c.x, y: c.y + c.h / 2, z: c.z, r: c.r, h: Math.hypot(c.r, c.h / 2) + 1, tint: c.t })),
     ...stony.boulders.map((b) => ({ part: `bould${b.k}`, matrix: b.matrix, x: b.x, y: H(b.x, b.z) + 1, z: b.z, r: b.r, h: b.r + 1.5, tint: 1, small: true }))];
@@ -210,16 +211,16 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     const [ax, az] = s.line[q - 1], [bx, bz] = s.line[q], l = Math.hypot(bx - ax, bz - az);
     for (let k = 0; k < l * 2.6; k++) { const t = rnd(), side = (rnd() - 0.5) * s.w * 2.7, x = ax + (bx - ax) * t - (bz - az) / l * side, z = az + (bz - az) * t + (bx - ax) / l * side, sz2 = 0.10 + 0.52 * rnd() ** 2.6; if (clear(x, z) < 0.4) continue; const o = item(x, H(x, z) - sz2 * 0.30, z, rnd() * 6.28, sz2, 0.62 + rnd() * 0.3, { k: Math.floor(rnd() * 4), big: sz2 > 0.4 }); rocks.push(o); near.push(o); }
   }
-  if (chapter) for (const p of land.pools) for (let k = 0; k < p.r * 5; k++) { const a = rnd() * 6.283, d = p.r - 0.4 + rnd() * 3.4, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, s = 0.10 + 0.6 * rnd() ** 3; if (clear(x, z) < 0.5 || T.pathDistance(x, z) < 2.6 || T.normalAt(x, z, _p).y < 0.8) continue; const o = item(x, H(x, z) - s * 0.25, z, rnd() * 6.28, s, 0.66 + rnd() * 0.3, { k: Math.floor(rnd() * 4), big: s > 0.4 }); rocks.push(o); if (land.waterAt(x, z) > -90) near.push(o); }
-  const water = createWater({ land, level, stones: near, step: touch ? 0.6 : 0.5 });
+  if (chapter && land.stony) for (const p of land.pools) for (let k = 0; k < p.r * 5; k++) { const a = rnd() * 6.283, d = p.r - 0.4 + rnd() * 3.4, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, s = 0.10 + 0.6 * rnd() ** 3; if (clear(x, z) < 0.5 || T.pathDistance(x, z) < 2.6 || T.normalAt(x, z, _p).y < 0.8) continue; const o = item(x, H(x, z) - s * 0.25, z, rnd() * 6.28, s, 0.66 + rnd() * 0.3, { k: Math.floor(rnd() * 4), big: s > 0.4 }); rocks.push(o); if (land.waterAt(x, z) > -90) near.push(o); }
+  const water = wood?.createWater ? wood.createWater({ land, level, stones: near }) : createWater({ land, level, stones: near, step: touch ? 0.6 : 0.5 });
   if (water) { group.add(water.mesh); own(water); }
-  for (let i = 0; i < (chapter ? 900 : 200); i++) {
+  for (let i = 0; i < (chapter ? 900 * land.stony : 200); i++) {
     const x = 4 + rnd() * (sx - 8), z = 4 + rnd() * (sz - 8), e = T.edgeAt(x, z), big = e > 1.6, s = big ? 0.5 + rnd() * 1.5 : 0.16 + rnd() * 0.22;
     if (e > 30 || T.normalAt(x, z, _p).y < 0.78 || clear(x, z) < 0.5 || (!big && (noise(x / 9, z / 9, 83) < 0.42 - 0.3 * land.heather(x, z) || T.pathDistance(x, z) < 1.4)) || footprints.some((o) => Math.hypot(x - o.x, z - o.z) < 6) || land.paving(x, z) > 0.2 || land.stubble(x, z) > 0.4) continue;
     rocks.push(item(x, H(x, z) - s * 0.12, z, rnd() * 6.28, s, 0.8 + rnd() * 0.35, { k: Math.floor(rnd() * 4), big }));
   }
   let logs = 0;
-  for (let i = 0; i < 5000 && logs < (chapter ? 34 : 11); i++) {
+  for (let i = 0; i < 5000 && logs < (wood?.CAVE ? 0 : chapter ? 34 : 11); i++) {
     const x = 10 + rnd() * (sx - 20), z = 24 + rnd() * (sz - 40), e = T.edgeAt(x, z);
     if (e < 0.9 || e > 3.6 || T.normalAt(x, z, _p).y < 0.90 || clear(x, z) < 1.4) continue;
     const trunk = logs % 4 === 1;
@@ -229,7 +230,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
 
   // ── crowds
   const tileShift = (names) => names.map((n) => { const a = tiles[names[0]], b = tiles[n]; return [b[0] - a[0], b[1] - a[1]]; });
-  const cover = plantCover(level, maps, clear, footprints, land, tileShift(GRASS));
+  const cover = wood?.CAVE ? { turn() {}, at: () => null, ahead() {}, made: 0 } : plantCover(level, maps, clear, footprints, land, tileShift(GRASS));
   const crowds = [], crowd = (part, mat, cap, name) => { const c = new Crowd(own(baseGeometry(part)), mat, cap, name); crowds.push(c); group.add(c.mesh); return c; };
   const bk = (k) => (k === 'birch' || k === 'pine' ? tiles.barks2 : tiles.barks), barkAt = (k) => [bk(k)[0] + tiles.barks[2] * (k.startsWith('fir') || k === 'pine' ? 0.75 : 0.25), bk(k)[1] + tiles.barks[3] * 0.5, 1, 1, 1, tiles.barks[2] * 0.44, tiles.barks[3] * 0.92], middle = Object.fromEntries(kindList.map((k) => [k, own(baseGeometry(together(parts[`${k}_1`].leaf, parts[`${k}_1`].solid, barkAt(k))))]));
   const crowdOf = (geometry, mat, cap, name, more) => { const c = new Crowd(geometry, mat, cap, name, more); crowds.push(c); group.add(c.mesh); return c; };
@@ -250,7 +251,8 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   const reeds = crowdOf(own(baseGeometry(parts.reed.leaf)), bush, 700, 'reeds', true), reedsFar = crowdOf(own(baseGeometry(parts.reed_far.leaf)), bush, 900, 'reedsFar', true), hay = crowdOf(own(baseGeometry(hayPart(parts.swathe.leaf))), hayMat, 700, 'hay', true);
   const ivies = [];
   for (const v of [0, 1]) { const list = homely ? houses.filter((o) => o.v === v) : []; if (list.length) ivies.push([crowd(parts[`ivy${v}`].leaf, bush, 4, `ivy${v}`), list]); }
-  const deep = wood?.createForest?.({ level, group, own, H, parts, crown, solidI: () => M().solidI, shadeLeaf, spot: barkAt('oak'), boulders: stony.boulders, found, water: land.pools[0]?.y ?? 0 }); if (deep) crowds.push(...deep.crowds);
+  const cave = wood?.createCave?.({ level, own, group, tier: () => tier }) ?? null; if (cave) group.userData.sees = cave.sees;          // what rock hides is not drawn (seen(), reach.js)
+  const deep = wood?.createForest?.({ cave, works, flames, level, group, own, H, parts, crown, solidI: () => M().solidI, shadeLeaf, spot: barkAt('oak'), boulders: stony.boulders, found, clear, land, maps, water: land.pools[0]?.y ?? 0 }); if (deep) crowds.push(...deep.crowds);
   /** Fine pieces that only the highest tier has; made when its files have arrived. */
   const fine = { ready: false, tufts: [] };
   function addFine(more) {
@@ -263,7 +265,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
 
   const sky = new THREE.Mesh(own(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))), dome);
   sky.name = 'real:sky'; sky.frustumCulled = false; sky.renderOrder = 1000; sky.matrixAutoUpdate = false;
-  group.add(sky);
+  group.add(sky); if (wood?.CAVE) sky.visible = false;
   // chimneys: see house() in world_models.py
   const life = createLife({ chimneys: wood || works.some((w) => w.chimneys) ? works.flatMap((w) => w.chimneys ?? []) : houses.map((o) => { const ww = o.w + (o.v ? 0.5 : 0), dd = o.d + (o.v ? 0.5 : 0), [x, z] = local(o, ww * 0.24, -dd * 0.18); return { x, z, y: o.y + (o.v ? 5.47 : 3.0) + dd * 0.7 + 1.15 }; }), center: chapter ? { x: 176, z: 200 } : { x: sx / 2, z: sz / 2 }, floor: chapter ? H(176, 236) : H(sx / 2, sz / 2), H,
     flocks: chapter && !wood ? [{ x: 179, z: 47, r: 3.2, n: 6, near: 13, way: 0.9 }, { x: 160, z: 87, r: 4.5, n: 8, near: 15, way: -1.9 }, { x: 105, z: 385, r: 4.0, n: 6, near: 13, way: -2.2 }, { x: 171, z: 530, r: 3.5, n: 5, near: 14, way: 0.3 }] : [] });
@@ -271,7 +273,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   scene.add(group);
 
   // ── reflections for characters (the world itself does without)
-  const envScene = new THREE.Scene(), envDome = new THREE.Mesh(sky.geometry, dome); envScene.add(envDome); envDome.frustumCulled = false;
+  const envScene = wood?.mirrorRoom?.(own) ?? new THREE.Scene(), envDome = new THREE.Mesh(sky.geometry, dome); if (!wood?.mirrorRoom) envScene.add(envDome); envDome.frustumCulled = false;
   const pmrem = new THREE.PMREMGenerator(three);
   let envRT = null;
   const envBefore = { map: scene.environment, k: scene.environmentIntensity };
@@ -296,7 +298,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   let active = false, moved = true, time = 0, fading = false, growing = false, odd = false;
   const cam = { p: new THREE.Vector3(1e9, 0, 0), q: new THREE.Quaternion() };
   const frustum = new THREE.Frustum(), ball = new THREE.Sphere(), pv = new THREE.Matrix4(), dir = new THREE.Vector3();
-  const seen = (x, y, z, r) => { ball.center.set(x, y, z); ball.radius = r; return frustum.intersectsSphere(ball); };
+  const seen = (x, y, z, r) => { ball.center.set(x, y, z); ball.radius = r; return frustum.intersectsSphere(ball) && (!cave || cave.sees(x, z, r)); };
 
   const field = [], sunAt = Math.hypot(BASE.sunDir[0], BASE.sunDir[2]), sunLine = { x: 0, z: 0, px: -BASE.sunDir[2] / sunAt, pz: BASE.sunDir[0] / sunAt };
   for (const k of kinds) { k.shade.side = new Float32Array(k.shade.cap); k.shade.from = sunLine; }
@@ -398,7 +400,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     }
     if (late) growing = true;
     for (const [c, list] of ivies) for (const o of list) if (Math.hypot(o.x - cx, o.z - cz) < R.mid * 1.5) c.push(o, 1);
-    deep?.arrange(camera, R, seen, fine.ready && tier === 'ultra');
+    if (deep?.arrange(camera, R, seen, fine.ready && tier === 'ultra', jump ? 40 : 3) === true) growing = true;          // true: some of its cells are not sown yet
     for (const c of crowds) c.end();
     for (const h of homes) { const near = Math.hypot(h.o.x - cx, h.o.z - cz) < R.house; h.near.visible = near; h.far.visible = !near; }
     yards.forEach((y, i) => { y.mesh.castShadow = throws[i] && (tier !== 'low' || cz > y.from - 14 && cz < y.from + 59); });          // the weakest phones: fences far away throw none
@@ -411,11 +413,12 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   // ── the light along the way
   const lookOf = (mood) => ({ ...BASE, ...MOOD.dusk, ...mood }), walked = wood?.wayOf?.(level);
   const beacon = chapter ? (def.props ?? []).find((p) => p.type === 'beacon')?.id : null;
-  const WAY = wood?.WAY2 ?? WAYS.ch01, names = wood?.NAMES2 ?? NAMES.ch01;
+  const WAY0 = wood?.WAY2 ?? WAYS.ch01, names = wood?.NAMES2 ?? NAMES.ch01;
   function hereNow(at) {
     if (!chapter) return BASE;
-    if (beacon && level.objects?.[beacon]?.state?.lit) return lookOf(MOOD.final);
+    if (beacon && level.objects?.[beacon]?.state?.lit && !wood?.WAYLIT) return lookOf(MOOD.final);
     const p = at ? at : G.cam?.mode === 'cinematic' || !G.player?.pos ? G.camera?.position : G.player.pos, z = walked ? walked(p?.x ?? 0, p?.z ?? 0) : p?.z ?? 0;
+    const WAY = beacon && wood?.WAYLIT && level.objects?.[beacon]?.state?.lit ? wood.WAYLIT : WAY0;
     let i = 0; while (i < WAY.length - 1 && z > WAY[i + 1][0]) i++;
     const [za, a] = WAY[i], [zb, b] = WAY[Math.min(i + 1, WAY.length - 1)];
     return lookOf(between(MOOD[a], MOOD[b], zb > za ? smooth(za, zb, z) : 1, BASE, MOOD.dusk));
@@ -486,7 +489,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       if (s) dome.uniforms.uSunCol.value.copy(s.color).multiplyScalar(s.intensity / Math.PI);
       if (fog) dome.uniforms.uFog.value.copy(fog.color);
       if (G.sky?.sunDirection) { dome.uniforms.uSun.value.copy(G.sky.sunDirection); U.uSunDir.value.copy(G.sky.sunDirection); }          // it sets while the great fire catches
-      life.update(fog, dt, G.player?.pos, camera.position); water?.update(fog); fadeMood(dt);
+      life.update(fog, dt, G.player?.pos, camera.position); water?.update(fog, dt); fadeMood(dt);
       if (s) U.uSunNear.value.copy(s.color).multiplyScalar(s.intensity / Math.PI);
       if (fog) { fog.density && (U.uMist.value.y = 0.30 / Math.max(0.4, mistK)); }
       if (deep) { const at = G.cam?.mode === 'cinematic' || !G.player?.pos ? camera.position : G.player.pos, y = H(at.x, at.z) - 0.4, m = U.uMist.value; m.x = Math.abs(y - m.x) > 6 ? y : m.x + (y - m.x) * Math.min(1, dt * 0.7); deep.update(dt, camera, fog, now.mist); }          // the mist lies on the ground of the place, not at one height of the map
@@ -512,7 +515,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
         dome.uniforms.uSun.value.copy(d); U.uSunDir.value.copy(d); U.uSkyTurn.value = SUN_U - (wood?.DAWN ?? Math.atan2(d.x, d.z)) / (2 * Math.PI);
         if (scene.fog) dome.uniforms.uFog.value.copy(scene.fog.color);
         dome.uniforms.uSunCol.value.set(BASE.sunColor).multiplyScalar(BASE.sunIntensity * 0.6);
-        reflect(true); envAt = 1; scene.environmentIntensity = 0.55;
+        reflect(true); envAt = 1; scene.environmentIntensity = wood?.SHINING ?? 0.55;
         moved = true;
       } else {
         for (const [o, mask] of hidden) o.layers.mask = mask;
@@ -532,7 +535,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       for (const c of chunks) c.material = M().ground;
       for (const s of statics) s.material = M().solid;
       for (const k of kinds) for (const c of [k.wood, k.fine?.[1]]) if (c) c.mesh.material = M().solidI;
-      for (const s of stones) for (const c of s) c.mesh.material = M().solidI; deep?.setSolid(M().solidI);
+      for (const s of stones) for (const c of s) c.mesh.material = M().solidI; deep?.setSolid(M().solidI); cave?.setLow(has('rockDetail') < 1);
       quarry.mesh.material = M().rock; if (fine.quarry) fine.quarry.mesh.material = M().rock;
     },
     /** Files that only the highest tier needs: finer rock pictures, near trees, cliffs and blades of grass. The look works without them. */
@@ -543,7 +546,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       }).catch((err) => { world.fineJob = null; throw err; }));
     },
     setMood,
-    dispose() { world.setActive(false); for (const w of works) w.dispose?.(); offRestored?.(); offBefore(); envRT?.dispose(); group.removeFromParent(); for (const c of crowds) c.dispose(); for (const o of bin) o.dispose?.(); pmrem.dispose(); },
+    dispose() { world.setActive(false); for (const w of works) w.dispose?.(); deep?.dispose?.(); offRestored?.(); offBefore(); envRT?.dispose(); group.removeFromParent(); for (const c of crowds) c.dispose(); for (const o of bin) o.dispose?.(); pmrem.dispose(); },
   };
   world.setQuality(tier); water?.setFine(has('rockDetail') > 1);
   if (has('fineTextures')) await world.loadFine().catch(noFine);

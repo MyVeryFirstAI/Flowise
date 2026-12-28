@@ -122,7 +122,7 @@ class Field:
         return norm(g)
 
 
-def surface_nets(F, lo, hi, h):
+def surface_nets(F, lo, hi, h, near=2.6):
     """Quad mesh of F = 0 inside a box; open where the box cuts the body."""
     n = np.ceil((np.asarray(hi) - lo) / h).astype(int) + 1
     ax = [lo[i] + np.arange(n[i]) * h for i in range(3)]
@@ -132,7 +132,7 @@ def surface_nets(F, lo, hi, h):
     G = np.stack(np.meshgrid(*cx, indexing='ij'), -1).reshape(-1, 3)
     C = np.concatenate([F(g) for g in np.array_split(G, 1 + len(G) // 400000)]).reshape([len(c) for c in cx])
     full = np.repeat(np.repeat(np.repeat(C, s, 0), s, 1), s, 2)[:n[0], :n[1], :n[2]].astype(np.float32)
-    close = np.abs(C) < s * h * 2.6
+    close = np.abs(C) < s * h * near
     fine = np.repeat(np.repeat(np.repeat(close, s, 0), s, 1), s, 2)[:n[0], :n[1], :n[2]]
     idx = np.nonzero(fine)
     P = np.stack([ax[i][idx[i]] for i in range(3)], 1)

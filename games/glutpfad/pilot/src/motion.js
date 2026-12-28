@@ -118,6 +118,14 @@ Object.assign(STYLE, {
     breath: 2.2, lean: 0.5, sway: 1.3, bow: [26, 30, 30], hunch: 20, waits: { every: 1.6, wide: 0.9, down: 0.1 },
   },
 });
+Object.assign(STYLE, {
+  // chapters 3 to 5
+  ranger: {
+    gaits: ['stroll', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', idles: ['shift', 'idle', 'grace'], guard: 'ready', crouch: 'cower', sneak: 'stroll',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.02 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
+    archer: true, left: { rest: 'bow', guard: 'bowGuard', run: 'bowRun' }, breath: 1, lean: 0.9, run: 0.14, bow: [9, 15, 10], waits: { every: 2.4, wide: 1.3, down: 0.2 },
+  },
+});
 
 /**
  * Deeds the game has no clip for. clip: data; dur: seconds; loop; upper: only the upper half (the legs live on), arms: 'R' or 'L' when the other hand is busy;

@@ -363,7 +363,7 @@ function willowTree(d, H, water) {
 // ───────────────────────────────────────────── mushrooms, bones, logs ─────────────────────────────────────────────
 
 /** A troop of glowing mushrooms; `aCol.a` = how much a place shines. */
-function mushroomPart(seed, n, sides) {
+export function mushroomPart(seed, n, sides) {
   const S = new Shape(), rnd = makeRandom(seed);
   for (let k = 0; k < n; k++) {
     const a = rnd() * TAU, d = k ? 0.05 + rnd() * 0.24 : 0, h = (0.07 + rnd() * 0.11) * (k ? 1 : 1.5), r = h * (0.34 + rnd() * 0.24), x = Math.cos(a) * d, z = Math.sin(a) * d, tip = V(x + (rnd() - 0.5) * h * 0.5 + Math.cos(a) * h * 0.18, h, z + (rnd() - 0.5) * h * 0.5 + Math.sin(a) * h * 0.18), up = V((tip.x - x) * 0.8, h, (tip.z - z) * 0.8).normalize();
@@ -373,7 +373,7 @@ function mushroomPart(seed, n, sides) {
   }
   return S.part();
 }
-function mushroomMaterial() {
+export function mushroomMaterial() {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
   return patch(m, 'shroom', { ...pick('uTime') }, [
     ['#include <common>', `#include <common>\nattribute vec4 aCol; attribute float aLayer; attribute vec2 aUv; varying vec3 vC; varying float vGlow; varying float vFade; varying float vSeed; varying vec2 vU; varying float vKind;\n${INSTANCE}`],
@@ -515,3 +515,5 @@ export function createForest(c) {
     update(dt, camera, fog, mist) { air.update(dt, camera, fog, mist); },
   };
 }
+/** For the makers of other countries (worldOpen.js, worldMarsh.js, worldHeath.js): shapes from rules. */
+export { Shape, limb, along, round, every, growDead, dress, FULL, HALF, FINE };

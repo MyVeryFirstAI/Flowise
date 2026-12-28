@@ -14,7 +14,7 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 const hash = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
 const COMMON = /* glsl */`
-uniform float uTime, uGrow, uScale, uFogDensity; uniform vec3 uAt, uWind;
+uniform float uTime, uGrow, uScale, uFogDensity, uBend; uniform vec3 uAt, uWind;
 float fogAt(float z) { float d = z * uFogDensity * 0.72; return exp(-d * d); }        // a beacon is made to be seen from afar
 `;
 const HEAD = /* glsl */`
@@ -34,7 +34,7 @@ void main() {
   float pulse = 1.0 + 0.07 * sin(uTime * 1.9 + iB.x * 40.0) + 0.05 * sin(uTime * 3.7 + iB.x * 70.0);
   vec3 w = uAt + right * (iA.x + q.x * iA.w * gx) * uScale + front * iA.y * uScale;
   float hgt = q.y * iA.z * gy * pulse * uScale;
-  w.y += hgt; w += uWind * hgt * hgt * 0.022;
+  w.y += hgt; w += uWind * hgt * hgt * 0.022 * uBend;
   vec4 mv = viewMatrix * vec4(w, 1.0);
   gl_Position = projectionMatrix * mv;
   float f = mod(uTime * ${FPS.toFixed(1)} + iB.x * ${(N * 5).toFixed(1)}, ${N.toFixed(1)}), i = floor(f);
@@ -125,10 +125,11 @@ export const loadBlaze = () => (films ??= Promise.all(['blaze.webp', 'blaze_v.pn
   return t;
 })).catch((err) => { films = null; throw err; }));
 
-export function createGreatFire({ x, y, z, scale = 1, own = (o) => o }) {
+/** bend: how far the wind leans it (a fire twice as large needs half of it) */
+export function createGreatFire({ x, y, z, scale = 1, bend = 1, own = (o) => o }) {
   const group = new THREE.Group(); group.name = 'real:blaze'; group.visible = false;
   const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; own(blank);
-  const U = { uTime: { value: 0 }, uGrow: { value: 0 }, uScale: { value: scale }, uAt: { value: new THREE.Vector3(x, y, z) }, uWind: { value: new THREE.Vector3(0.5, 0, 0.3) }, uPx: { value: 0.002 }, uGain: { value: 1 },
+  const U = { uTime: { value: 0 }, uGrow: { value: 0 }, uScale: { value: scale }, uBend: { value: bend }, uAt: { value: new THREE.Vector3(x, y, z) }, uWind: { value: new THREE.Vector3(0.5, 0, 0.3) }, uPx: { value: 0.002 }, uGain: { value: 1 },
     uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 }, uSmoke: { value: new THREE.Vector3(1, 1, 1) }, tFilm: { value: blank }, tFlowB: { value: blank }, tPuff: { value: blank } };
   const quad = own(new THREE.PlaneGeometry(1, 1));
   const layer = (name, vert, frag, order, attrs, count) => {

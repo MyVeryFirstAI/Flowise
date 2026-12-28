@@ -32,11 +32,20 @@ export const BODIES = {
   villager_m: { file: 'pilot/assets/jost.glb', arms: 4 },
   wicht_speer: { file: 'pilot/assets/speerwicht.glb', arms: 0, ash: true },
   haeuptling: { file: 'pilot/assets/knacker.glb', arms: 0, ash: true },
+  ranger: { file: 'pilot/assets/irla.glb', arms: 4 },
   wicht_schamane: { file: 'pilot/assets/schamane.glb', arms: 0, ash: true, cold: true },
   // figures without human joints: `kind` names the module that builds them (KINDS)
   fahlwolf: { kind: 'beast', file: 'pilot/assets/fahlwolf.glb' },
   grauzahn: { kind: 'beast', file: 'pilot/assets/grauzahn.glb', boss: true },
   irrlicht: { kind: 'wisp' },
+  // chapters 3 and 5: creatures of bark, stone and slag; `look` names their surface in creatureLooks.js
+  schrat: { file: 'pilot/assets/schrat.glb', arms: 0, look: 'fen', tall: 2.7 },
+  moorkriecher: { kind: 'crawler', file: 'pilot/assets/moorkriecher.glb', look: 'fen', tall: 0.75, spread: 0.10 },
+  moormutter: { file: 'pilot/assets/moormutter.glb', arms: 0, look: 'fen', tall: 3.6, boss: true, fall: 'sink' },
+  russling: { file: 'pilot/assets/russling.glb', arms: 0, look: 'slag', tall: .85, spread: .12, heart: [0, .5, 0], heat: 1 },
+  steinling: { file: 'pilot/assets/steinling.glb', arms: 0, look: 'slag', tall: 1.4, spread: .06, heart: [0, .9, 0], heat: .8, amber: 1 },
+  aschenschuetze: { file: 'pilot/assets/aschenschuetze.glb', arms: 0, look: 'slag', tall: 1.85, spread: .03, heart: [0, 1.6, 0], heat: 1 },
+  schlackenwaechter: { file: 'pilot/assets/schlackenwaechter.glb', arms: 0, look: 'slag', tall: 3.6, heart: [0, 2.44, .1], heat: 1, boss: true, fall: 'kneel' },
 };
 /**
  * Modules for other builds of body. Each exports
@@ -47,6 +56,7 @@ export const BODIES = {
 const KINDS = {
   beast: () => import('./realBeast.js'),
   wisp: () => import('./realWisp.js'),
+  crawler: () => import('./realCrawler.js'),
 };
 
 const JOINTS = ['hips', 'spine', 'chest', 'neck', 'head', 'shoulderL', 'upperArmL', 'foreArmL', 'handL', 'shoulderR', 'upperArmR', 'foreArmR', 'handR',
@@ -88,6 +98,7 @@ export async function prepareCharacter(id, file = BODIES[id]?.file) {
     const [asset] = await Promise.all([loadAsset(file), loadMotion()]);
     const tpl = new Template(id, asset);
     if (tpl.cloth.length) tpl.solver = await loadCloth();
+    if (tpl.def.look) tpl.look = (await import('./creatureLooks.js')).looks[tpl.def.look];
     templates.set(id, tpl);
     failed.delete(id);
     return tpl;
@@ -189,7 +200,7 @@ export class RealBody {
       if (o.name) this.bones[o.name] ??= o;
       if (!o.isMesh) return;
       this.meshes.push(o);
-      if (!made.has(o.material)) made.set(o.material, createRealMaterial(o.material, effects, { ash: tpl.def.ash, cold: tpl.def.cold, tint: tpl.def.tint, thin: tpl.thin && !!o.geometry.attributes.thin }));
+      if (!made.has(o.material)) { const m = createRealMaterial(o.material, effects, { ash: tpl.def.ash, cold: tpl.def.cold, tint: tpl.def.tint, thin: tpl.thin && !!o.geometry.attributes.thin }); tpl.look?.dress(m, effects, tpl); made.set(o.material, m); }
       o.material = made.get(o.material);
       o.receiveShadow = false;                        // see update()
       o.castShadow = !/^(eye|glow)$/.test(o.material.userData.kind);
@@ -344,6 +355,7 @@ export class RealBody {
       if (near) this.liven(dt);
       this.ground(dt, near);
     }
+    if (this.fallen) this.fallen.pose(this, dt);                 // three bosses end in a way of their own (creatureLooks.js, effectsHeath.js)
     for (let i = 0; i < q.length; i++) joints[i].quaternion.copy(q[i]);
     joints[0].position.copy(this.hip);
 

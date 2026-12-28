@@ -201,17 +201,17 @@ export function landOf(level, given = null) {          // given: description of 
   const path = def.terrain?.path ?? [], street = own.street;
   const spans = (def.props ?? []).filter((p) => p.type === 'bridge').map((p) => { const a = typeof p.at === 'string' ? pois[p.at] : p.at, yaw = p.rot ?? 0; return { x: a[0], z: a[1], c: Math.cos(yaw), q: Math.sin(yaw), hw: Math.max(2.4, p.width ?? 3.4) / 2, hl: Math.max(6, p.length ?? 12) / 2 }; });
   // the level lays its water over the ground that people walk on; here it stands below the planks of the bridge
-  const lower = Math.min(99, ...spans.map((b) => Math.min(...[-3, -1.5, 0, 1.5, 3].map((d) => T.heightAt(b.x + b.q * d, b.z + b.c * d))) - 0.10));
+  const lower = own.sheet ?? Math.min(99, ...spans.map((b) => Math.min(...[-3, -1.5, 0, 1.5, 3].map((d) => T.heightAt(b.x + b.q * d, b.z + b.c * d))) - 0.10));
   const pools = (water?.pools ?? []).map((p) => ({ x: p.at[0], z: p.at[1], r: p.r, y: Math.min(p.level ?? water.level ?? 0, lower) })), views = own.views ?? [];
   /** Under a bridge the ground is taken away (feet walk on the planks): how much. */
-  const dug = (x, z) => { let k = 0; for (const b of spans) { const dx = x - b.x, dz = z - b.z, lx = Math.abs(dx * b.c - dz * b.q), lz = Math.abs(dx * b.q + dz * b.c); if (lx < b.hw && lz < b.hl) k = Math.max(k, smooth(b.hl, b.hl - 2.6, lz)); } return k * 0.75; };
+  const ground = T.groundAt ?? ((x, z) => T.heightAt(x, z)), dug = (x, z) => { if (own.sheet !== undefined) return 0; let k = 0; for (const b of spans) { const dx = x - b.x, dz = z - b.z, lx = Math.abs(dx * b.c - dz * b.q), lz = Math.abs(dx * b.q + dz * b.c); if (lx < b.hw && lz < b.hl) k = Math.max(k, smooth(b.hl, b.hl - 2.6, lz)); } return k * 0.75; };
   const props = (type) => (def.props ?? []).filter((p) => p.type === type);
   const spots = (type) => props(type).map((p) => [...(typeof p.at === 'string' ? pois[p.at] : p.at), p.r ?? 8, p.density ?? 0.5]);
   const flowers = spots('flowers'), graves = spots('graves'), fields = spots('grassfield'), bushes = spots('bushes');
   const dense = (list, x, z) => { let k = 0; for (const [a, b, r, d] of list) k = Math.max(k, d * smooth(r, r * 0.6, Math.hypot(x - a, z - b))); return k; };
   const stubble = most(own.stubble), square = most(own.paving);
   return {
-    special: !!own.stubble || !!own.special, /** Chapter 2: how deep in the wood a point is, 0…1. */ deep: own.deep ?? null, pools, streams: own.streams ?? [], stubble, heather: most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept), arena: most(own.arena), puddles: own.puddles ?? [],
+    special: !!own.stubble || !!own.special, /** Height of one sheet of water over the whole country (chapter 3). */ sheet: own.sheet, /** Share of the loose stones. */ stony: own.stony ?? 1, turf: own.turf ?? null, reedy: own.reedy ?? null, /** Share of flowers in drifts and of nettles. */ herbs: own.herbs ?? 1, /** Chapter 2: how deep in the wood a point is, 0…1. */ deep: own.deep ?? null, pools, streams: own.streams ?? [], stubble, heather: most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept), arena: most(own.arena), puddles: own.puddles ?? [],
     flowers: (x, z) => dense(flowers, x, z), meadow: (x, z) => dense(fields, x, z), bushes: (x, z) => dense(bushes, x, z), graves,
     paving(x, z) {
       let k = square(x, z);
@@ -225,9 +225,10 @@ export function landOf(level, given = null) {          // given: description of 
       return k;
     },
     /** Distance to running or standing water (0 = in it), only near the pools. */
-    toWater(x, z) { let d = 99; for (const p of pools) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r); for (const s of own.streams ?? []) d = Math.min(d, toLine(x, z, s.line) - s.w * 0.6); return Math.max(d, 0); },
+    toWater(x, z) { if (own.sheet !== undefined) return Math.min(99, Math.max(0, (ground(x, z) - own.sheet - 0.02) * 9)); let d = 99; for (const p of pools) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r); for (const s of own.streams ?? []) d = Math.min(d, toLine(x, z, s.line) - s.w * 0.6); return Math.max(d, 0); },
     /** Height of the water over a point, −99 where there is none. */
     waterAt(x, z) {
+      if (own.sheet !== undefined) return ground(x, z) < own.sheet ? own.sheet : -99;
       let y = -99;
       const h = T.heightAt(x, z) - dug(x, z);
       for (const p of pools) if (h < p.y && Math.hypot(x - p.x, z - p.z) < p.r + 9) y = Math.max(y, p.y);
@@ -239,7 +240,7 @@ export function landOf(level, given = null) {          // given: description of 
       const all = [...props('tree').map((p) => [p.at[0], p.at[1], 1.2, p.species ?? 'oak', 0]), ...props('forest').map((p) => [p.at[0], p.at[1], p.r, p.species ?? 'oak', 1])];
       return (x, z) => { let best = null, most2 = 1e9; for (const [a, b, r, s, wide] of all) { const d = Math.hypot(x - a, z - b) / r + wide; if (d < most2 && d < 1.06 + wide) { most2 = d; best = s; } } return best; };
     })(),
-    path, dug, spans, /** Ground as it is seen: H, dug out under bridges. */ bed: (x, z) => T.heightAt(x, z) - dug(x, z),
+    path, dug, spans, /** Ground as it is seen: H, dug out under bridges. */ bed: (x, z) => ground(x, z) - dug(x, z),
   };
 }
 
@@ -321,8 +322,8 @@ const farFrom = (c, x, z) => {
 /** Distance to the nearest collider, for keeping plants out of things. `clear.near(x, z, r)`: the same for a small place, fast. */
 export function clearance(level) {
   const cs = level.props.colliders, of = (list) => (x, z) => { let best = 99; for (const c of list) { const d = farFrom(c, x, z); if (d < best) best = d; } return best; };
-  const clear = of(cs);
-  clear.near = (x, z, r) => of(cs.filter((c) => farFrom(c, x, z) < r));
+  const planks = level.toDeck, with_ = (near) => (planks ? (x, z) => Math.min(near(x, z), planks(x, z)) : near), clear = with_(of(cs));          // nothing grows through planks
+  clear.near = (x, z, r) => with_(of(cs.filter((c) => farFrom(c, x, z) < r)));
   return clear;
 }
 
@@ -418,6 +419,7 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
       const high = noise(px / 11, pz / 11, 17), old = noise(px / 9, pz / 9, 19), cl = noise(px / 3.4, pz / 3.4, 29), edge = smooth(0.02, 0.30, p);
       let v = 0;
       if (edge > 0.25 + 0.5 * c || patch < 0.26 || pave > 0.15) v = cl > 0.70 && pave > 0.15 ? 4 : 3; else if (cl > 0.77) v = 4; else if (high > 0.56 + 0.2 * (d - 0.5)) v = b < 0.45 ? 1 : 0; else if (old > 0.67 + 0.3 * (d - 0.5)) v = 2; else if (d < 0.16) v = 3;
+      if (land.turf && v !== 4) { const [kind, k] = land.turf(px, pz, H(px, pz) - (land.sheet ?? 0), edge, b, c); v = kind; keep *= k; }
       if (heath > 0.2) { if (d < (0.75 - 0.18 * fight) * heath * smooth(0.30, 0.62, noise(px / 3.8, pz / 3.8, 33) * 0.6 + heath * 0.5)) v = HEATH; else if (v < 2 || v === 4) v = c < 0.6 ? 3 : 2; }
       const s = (1 - 0.38 * fight) * (v === HEATH ? 0.50 + 0.38 * c : v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * edge) * (1 - 0.45 * smooth(0.10, 0.5, pave)) * (0.55 + 0.45 * smooth(0.08, 0.50, keep));
       (v < 3 && a < 0.42 * keep ? far : near).push(item(px, H(px, pz) - 0.03, pz, c * 6.283, s, (0.78 + d * 0.40) * sunny(px, pz), { r: b * 0.999, v }));
@@ -441,18 +443,19 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
       if (e < 3 && p < 0.72 && r2 < 0.42 && !stub && maps.pave(px, pz) < 0.10) put(q < 0.32 ? 'weed0' : q < 0.6 ? 'weed1' : q < 0.82 ? 'dand0' : 'dand1', px, pz, 0.75 + r3 * 0.6, 1);
     } }
     if (low) for (let z = Z + 0.35; z < Z + CELL; z += 0.72) { yield; for (let x = X + 0.35; x < X + CELL; x += 0.72) {      // reeds stand in shallow water and on its edge; lilies lie on the quiet parts
-      const px = x + (rnd() - 0.5) * 0.7, pz = z + (rnd() - 0.5) * 0.7, r = rnd(), r2 = rnd(), r3 = rnd(), want = land.reeds(px, pz), h = H(px, pz), deep = Math.max(...land.pools.map((o) => (Math.hypot(px - o.x, pz - o.z) < o.r + 6 ? o.y - h : -9)));
+      const px = x + (rnd() - 0.5) * 0.7, pz = z + (rnd() - 0.5) * 0.7, r = rnd(), r2 = rnd(), r3 = rnd(), h = H(px, pz), deep = land.sheet !== undefined ? land.sheet - h : Math.max(...land.pools.map((o) => (Math.hypot(px - o.x, pz - o.z) < o.r + 6 ? o.y - h : -9)));
       if (free(px, pz) < 0.6 || deep < -0.55) continue;
+      const want = land.reedy ? land.reedy(land, px, pz, deep) : land.reeds(px, pz);
       const bed = noise(px / 3.1, pz / 3.1, 63), run = land.streams.some((s) => toLine(px, pz, s.line) < s.w * 0.9);
       if (deep < 0.42 && !run && T.pathDistance(px, pz) > 3.4 && (!forest || land.open(px, pz) < 0.4) && r < want * smooth(0.36, 0.60, bed) * 1.1) plants.push(item(px, Math.max(h, land.pools[0].y - 0.25) - 0.04, pz, r2 * 6.28, 0.72 + 0.50 * r3, 0.85 + r2 * 0.3, { kind: bed > 0.54 && r2 < 0.55 && T.pathDistance(px, pz) > 9 ? 'reed1' : 'reed0' }));
-      else if (deep > 0.45 && !run && noise(px / 4, pz / 4, 67) > 0.56 && r < 0.42) litter.push(item(px, land.pools[0].y + 0.004, pz, r2 * 6.283, 0.75 + r3 * 0.6, 0.9 + r2 * 0.2, { k: 2 }));
+      else if (deep > (land.sheet !== undefined ? 0.22 : 0.45) && (land.sheet === undefined || deep < 2.2) && !run && noise(px / 4, pz / 4, 67) > (land.sheet !== undefined ? 0.66 : 0.56) && r < 0.42) litter.push(item(px, land.pools[0].y + 0.004, pz, r2 * 6.283, 0.75 + r3 * 0.6, 0.9 + r2 * 0.2, { k: 2 }));
     } }
     // flowers in drifts, nettles by walls and fences, fallen leaves under trees and twigs anywhere
     for (let z = Z + 0.45; z < Z + CELL; z += 0.9) { yield; for (let x = X + 0.45; x < X + CELL; x += 0.9) {
       const px = x + rnd() - 0.5, pz = z + rnd() - 0.5, e = T.edgeAt(px, pz), r = rnd(), r2 = rnd(), r3 = rnd();
       if (e > 9 || T.normalAt(px, pz, _n).y < 0.86) continue;
       const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), room = free(px, pz), pave = maps.pave(px, pz), field = maps.field(px, pz), wanted = special ? land.flowers(px, pz) : 0, wet = low && !dry(px, pz);
-      if (room > 0.3 && p < 0.25 && e < 2 && !wet && pave < 0.25 && field < 0.6) {
+      if (room > 0.3 && p < 0.25 && e < 2 && !wet && pave < 0.25 && field < 0.6 && (land.herbs === 1 || r2 < land.herbs)) {
         const drift = noise(px / 7, pz / 7, 37), red = forest ? FLOWER : BLOOM;
         if (wanted > 0 && drift + wanted * 0.4 > 0.62 && r < 0.25 + 0.6 * wanted) { tuft(px, pz, red, 0.62 + r2 * 0.4, r3 * 0.5); if (wanted > 0.6 && r2 < 0.6) tuft(px + r3 - 0.5, pz + r - 0.5, r3 < 0.8 ? red : FLOWER, 0.55 + r2 * 0.5, r * 0.5); }
         else if (drift > (special ? 0.72 : 0.66) && r < 0.3 && (!forest || land.deep(px, pz) < 0.5)) tuft(px, pz, special && r2 < 0.5 ? red : FLOWER, 0.62 + r2 * 0.4, 0.12 + r3 * 0.45);

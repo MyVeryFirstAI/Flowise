@@ -12,20 +12,20 @@ const STEP = 14, PAUSE = 7, BLEND = 6;           // metres on the way before the
 
 export function createMood({ world }) {
   const R = G.renderer, plain = R.applyEnv.bind(R), sky = G.sky.applyEnv.bind(G.sky);
-  let title = false, story = null, asked = null, wait = 0, cut = false, extra = null;
+  let title = false, story = null, asked = null, wait = 0, cut = false, extra = null, fade = 0;
 
   function send(seconds, p = G.player?.pos) {
     const w = world();
     if (!w) return;
     asked = p ? { x: p.x, z: p.z } : null; wait = PAUSE;
-    w.setMood(title ? 'title' : extra ? { ...(story ? w.moods?.[story] : null), ...extra } : story ?? {}, seconds);
-    mood.name = title ? 'title' : story ?? `z${Math.round(p?.z ?? 0)}`;
+    w.setMood(title ? 'title' : extra ? { ...(typeof story === 'string' ? w.moods?.[story] : story), ...extra } : story ?? {}, seconds);
+    mood.name = title ? 'title' : typeof story === 'string' ? story : `z${Math.round(p?.z ?? 0)}`;
   }
   // The game's own changes (chapter start, way back to a checkpoint, the step after the great fire) mean the painted world.
   const listen = (inner) => (env, dur = 0) => {
     if (!world() || typeof env !== 'object' || env.sunDir) { inner(env, dur); return; }
     if (env.weather !== undefined) G.weather?.set?.(env.weather, env.weatherIntensity ?? 1);
-    story = chapterInfo().story(env);
+    story = chapterInfo().story(env); fade = story && typeof story === 'object' ? dur : 0;          // fade: seconds the story's own change still takes; no cut shortens it
     send(dur);
   };
   R.applyEnv = listen(plain);
@@ -38,12 +38,12 @@ export function createMood({ world }) {
     at(name, seconds = 0) { title = name === 'title'; if (!title) story = null; send(seconds); },
     update(dt, camera) {
       if (title || !world()) return;
-      wait -= dt;
+      wait -= dt; if (fade > 0) fade -= dt;
       const p = G.cam.mode === 'cinematic' ? camera.position : G.player?.pos, jump = cut;
       cut = false;
-      if (!p || (story && asked)) return;                                    // a light of the story (the great fire, the moon) is the same wherever one stands
+      if (!p || (typeof story === 'string' && asked)) return;                // a light of the story (the great fire, the moon) is the same wherever one stands
       const far = asked ? Math.hypot(p.x - asked.x, p.z - asked.z) : Infinity;
-      if (jump ? far > 6 : far > STEP && wait <= 0) send(jump || !asked ? 0 : BLEND, p);
+      if (jump ? far > 6 : far > STEP && wait <= 0) send(jump || !asked ? Math.max(0, fade) : Math.max(BLEND, fade), p);
     },
     air(values) { if (!values === !extra && (!values || JSON.stringify(values) === JSON.stringify(extra))) return; extra = values ?? null; send(0, asked ?? undefined); },
     /** Another shot begins, or everybody stands somewhere else: the light of the place is there at once. */

@@ -9,10 +9,10 @@ import { isUltra } from './tier.js';
 const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK = 520, FOES = /^wicht/, SMALL = 0.22;
 
 export function createReach() {
-  let parts = null, world = null;
+  let parts = null, world = null, sees = null;
   const slim = new WeakSet();
   const collect = (root) => {
-    parts = []; world = root;
+    parts = []; world = root; sees = root.userData.sees ?? null;          // chapter 5: rock hides whole tunnels
     root.traverse((o) => {
       if (!o.isMesh || o.isInstancedMesh || !o.castShadow || !o.name.startsWith('real:')) return;
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
@@ -34,11 +34,11 @@ export function createReach() {
       for (const c of parts) {
         c.at.copy(c.center).applyMatrix4(c.o.matrixWorld);
         const edge = (p) => Math.hypot(c.at.x - p.x, c.at.z - p.z) - c.r;
-        if (c.cell) c.o.visible = edge(me) < far || c.at.z > LANDMARK;
+        if (sees) c.o.visible = edge(me) < far && sees(c.at.x, c.at.z, c.r); else if (c.cell) c.o.visible = edge(me) < far || c.at.z > LANDMARK;
         c.o.castShadow = ultra && !c.cell || Math.min(edge(me), edge(who)) < (ultra ? SHADE_THINGS : SHADE);
       }
       if (!ultra) for (const a of G.enemies) { const b = a.visual?.real; if (b?.meshes && !slim.has(b) && FOES.test(a.visual.id)) plain(b); }
     },
-    off() { for (const c of parts ?? []) { c.o.castShadow = true; if (c.cell) c.o.visible = true; } parts = null; world = null; },
+    off() { for (const c of parts ?? []) { c.o.castShadow = true; if (c.cell || sees) c.o.visible = true; } parts = null; world = null; },
   };
 }

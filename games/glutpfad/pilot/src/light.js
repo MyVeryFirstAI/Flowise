@@ -8,6 +8,7 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { feature } from './tier.js';
+import { STYLE } from './worldMaterials.js';
 
 const TILE = 1280, DEPTH = 260, BACK = 130;               // pixels per map (four in one square texture), metres
 /** Nested sun shadows. ahead: centre in front of the camera, r: half size, small/wide: blur (m) for near and far casters. */
@@ -439,7 +440,7 @@ export function createLight(renderer) {
       G.scene.updateMatrixWorld();
       cascaded = feature('cascades') > 1 && G.sky.sun.castShadow;
       if (feature('fireShadow')) aimFire(focusAt, dt);
-      if (G.halfling?.light) borrow(G.halfling.light, LANTERN_GAIN);
+      if (G.halfling?.light) borrow(G.halfling.light, STYLE.land === 'mine' ? 1 : LANTERN_GAIN);
       if (cascaded) aimSun(camera, G.sky.sun, focusAt, close);
     },
     after() {

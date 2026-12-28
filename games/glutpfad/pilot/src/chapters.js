@@ -2,7 +2,7 @@
 // called, what is said on the title and after the end. The story itself stays in src/story/chapters. Index = index of the story.
 //   CHAPTERS[i] · chapterInfo(id | index | nothing: the one that is played) · setCurrent(i)
 // parts: { id, from, to }   steps of the script between which this body can be seen, in the order of loading
-// voices: people of the story who are only heard   story(env): name of the light (world.js, MOODS) the script asks for, or null: that of the place
+// voices: people of the story who are only heard   story(env): name of the light (world.js, MOODS) the script asks for, values laid over that of the place, or null: that of the place
 // scenes: cutscenes that a place on the way sets off, for the tools: { step, at }
 // rest: { who: step }   a fallen one who lies there with quiet eyes until this step of the script is over, instead of crumbling at once
 // modules: { land, things, fx, village }   files of its own (see modulesOf): its country, its things, its effects (one file or a list); village: false = no village.glb
@@ -44,7 +44,7 @@ export const CHAPTERS = [
     modules: { land: './worldMarsh.js', things: './worldThings3.js', fx: ['./effectsForest.js', './effectsMarsh.js'] },
     voices: [], films: [10, 24], rest: { moormutter: 73 },
     places: { start: 0, torfstich: 3, faehrhaus: 13, dachspitze: 28, damm: 41, weidenhuegel: 52, schleuse: 59, turmufer: 67, zuendschale: 74, exit: 82, kahlinsel: 5, notfeuerinsel: 13 },
-    story: () => null,
+    story: (env) => { const d = env.fogDensity; if (d === undefined) return null; const thick = Math.min(1, Math.max(0, (d - 0.004) / 0.018)); return { fogDensity: Math.max(0.0042, d * 0.92), mist: 0.45 + 0.75 * thick, skyHaze: 0.75 + 0.95 * thick }; },          // the script opens and closes the fog; everything else is the light of the place
     view: { at: [199, 28], yaw: 3.0, eye: [2.2, 1.1, -2.65], look: [-2.45, 0.95, 0.75], sway: 0.28, speed: 0.10, fov: 38 },
     end: { title: 'Der Turm von Moorwacht brennt', text: (hero) => `${hero} und Milo steigen aus dem Moor hinauf. Vor ihnen liegt die Heide, und die alte Zollstraße.` },
   },
@@ -70,7 +70,7 @@ export const CHAPTERS = [
     modules: { land: './worldMine.js', things: './worldThings5.js', fx: './effectsMine.js', village: false },
     voices: [], films: [0, 48], rest: { schlackenwaechter: 95 },
     places: { start: 0, weiche: 8, wagen: 11, gleisende: 21, schmelze: 23, tor: 26, kaue: 48, kaueSued: 53, kammer: 64, schacht: 79, sperre: 85, halle: 90, esse: 96, exit: 118, grotte: 9, nische: 81 },
-    story: () => null,
+    story: (env) => (env.ambientIntensity === 0.34 ? 'flucht' : null),          // only the flight through the dark; everything else is the light of the place (WAY2, WAYLIT in worldMine.js)
     view: { at: [150, 50], yaw: 3.0, eye: [2.2, 1.1, -2.65], look: [-2.45, 0.95, 0.75], sway: 0.28, speed: 0.10, fov: 38 },
     end: { title: 'Die Große Esse brennt', text: (hero) => `${hero} und Milo treten aus dem Nordstollen. Oben heult der Wind um den Sturmgrat.` },
   },

@@ -10,6 +10,7 @@ import { G } from '../../src/core/ctx.js';
 import { loadModels } from './worldAssets.js';
 import { solidMaterial, U, SKY_LOOK } from './worldMaterials.js';
 import { baseGeometry, Merge } from './worldScatter.js';
+import { landKey, weather } from './worldWet.js';
 import { createGreatFire, loadBlaze } from './worldBlaze.js';
 import { createProjectileLook } from './worldShots.js';
 import { restyleWarnings } from './worldSigns.js';
@@ -23,6 +24,10 @@ export const OBJECT_FILES = ['objects.glb', 'blaze.webp', 'blaze_v.png'], OBJECT
 
 /** Everything this module needs from the net. */
 export const loadThings = () => Promise.all([loadModels('objects.glb'), chapterInfo().id === 'ch01' ? loadBlaze().catch(() => null) : null]);      // the great fire burns only in chapter 1
+
+/** What a chapter builds with things of its own (worldThings3.js …): these kinds and names are left out here. INSTEAD: name of a barricade → model of its own. */
+const ELSEWHERE = { ch02: ['gate', 'haystack', 'cart'], ch03: ['gate', 'haystack', 'boat', 'beacon', 'winde'], ch05: ['gate', 'haystack', 'boat', 'cart', 'beacon', 'campfire', 'ofen1', 'ofen2', 'tiegel1', 'tiegel2', 'tiegel3', 'l41'] };
+export const INSTEAD = {};
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), NEAR_SNAP = 60;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -39,10 +44,10 @@ const turn = (x, y, z, rx, ry, rz) => _m.compose(_p.set(x, y, z), _q.setFromEule
  *  wild: things of the forest at night (chapter 2): wet and dark, moss on what looks up, an edge of moonlight, no ash; the third of aFx is
  *  there, on everything but metal, light from within (resin, fungi). */
 export function thingMaterial(low, many = false, wild = false) {
-  const m = solidMaterial({ low, glow: true, ash: !wild }), before = m.onBeforeCompile, key = `${m.customProgramCacheKey()}Thing${many ? 'I' : ''}${wild ? 'W' : ''}`;
+  const m = solidMaterial({ low, glow: true, ash: !wild }), before = m.onBeforeCompile, key = `${m.customProgramCacheKey()}Thing${many ? 'I' : ''}${wild ? 'W' : ''}${landKey()}`, soaked = wild ? weather('vW', 'vWN') : '';
   m.onBeforeCompile = (s) => {
     before.call(m, s);
-    for (const k of ['tSkies', 'uSkyMix', 'uSkyDeep', 'uSkyTurn', 'uTime']) s.uniforms[k] ??= U[k];
+    for (const k of ['tSkies', 'uSkyMix', 'uSkyDeep', 'uSkyTurn', 'uTime', ...(soaked ? ['uWater'] : [])]) s.uniforms[k] ??= U[k];
     s.vertexShader = s.vertexShader.replace('attribute vec4 aCol;', 'attribute vec4 aFx; varying vec4 vFx;\nattribute vec4 aCol;').replace('vLayer = aLayer;', 'vLayer = aLayer; vFx = aFx;');
     if (many) {                                                          // copies that lie or fly any way round
       const v = s.vertexShader; s.vertexShader = v.replace('attribute vec4 aCol;', 'attribute mat4 iM;\nattribute vec4 aCol;').replace('vec3 objectNormal = normal;', 'vec3 objectNormal = normalize(mat3(iM) * normal);').replace('vec3 transformed = position;', 'vec3 transformed = (iM * vec4(position, 1.0)).xyz;');
@@ -83,7 +88,8 @@ export function thingMaterial(low, many = false, wild = false) {
       }
       if (vFx.w > 0.002) outgoingLight += vec3(1.0, 0.62, 0.28) * pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 2.2) * vFx.w * (0.17 + 0.07 * sin(uTime * 3.2));
       #include <opaque_fragment>`);
-    if (wild) wilder(must);
+    if (wild) wilder(must, soaked);
+    if (soaked && !/uniform vec4 uWater;/.test(s.fragmentShader)) must('uniform sampler2DArray tSolid;', 'uniform vec4 uWater;\nuniform sampler2DArray tSolid;');
     if (low) return;
     must('gGloss = metal ?', 'tSolidRough = sN.z; gGloss = metal ?');
     must('vec3 gSpec = vec3(1.0);', 'vec3 gSpec = vec3(1.0); float tSolidRough = 0.5;');
@@ -94,14 +100,14 @@ export function thingMaterial(low, many = false, wild = false) {
 }
 
 /** The forest's share of the material above. */
-function wilder(must) {
+function wilder(must, soaked) {
   must('bool metal = vLayer > 12.5 && vLayer < 13.5;', `bool metal = vLayer > 12.5 && vLayer < 13.5;
       if (!metal) {
         vec4 mn = texture2D(tMask, vW.xz * 0.31 + vW.y * vec2(0.17, 0.11)), mf = texture2D(tMask, vW.xz * 1.7 + vW.y * vec2(0.9, 0.7));
         float lum = dot(vCol.rgb, vec3(0.333));
         gMoss = smoothstep(0.30, 0.95, normalize(vWN).y + (sT.g - 0.2) * 0.5) * smoothstep(0.36, 0.62, mn.r * 0.6 + mn.g * 0.4 + (mf.g - 0.5) * 0.35) * smoothstep(0.10, 0.35, lum) * (vLayer > 13.5 && vLayer < 14.5 ? 0.35 : 1.0) * (vFx.z > 0.01 && abs(vLayer - 8.0) > 0.5 ? 0.0 : 1.0) * (1.0 - gChar);
         diffuseColor.rgb *= 0.76 * (vFx.z > 0.01 && abs(vLayer - 8.0) > 0.5 ? 0.22 : 1.0);      // wet; what shines from within swallows the light
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030, 0.046, 0.012), vec3(0.085, 0.105, 0.030), mf.r) * (0.65 + 0.7 * sT.g), gMoss * 0.88);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030, 0.046, 0.012), vec3(0.085, 0.105, 0.030), mf.r) * (0.65 + 0.7 * sT.g), gMoss * 0.88);${soaked}
       }`);
   must('#include <lights_lambert_fragment>', 'if (!metal) gGloss *= mix(1.5, 0.25, gChar) * smoothstep(0.02, 0.30, dot(vCol.rgb, vec3(0.333)));          // wet, but coal stays dull\n#include <lights_lambert_fragment>');
   must('float gChar = 0.0, gHot = 0.0;', 'float gChar = 0.0, gHot = 0.0, gMoss = 0.0;');
@@ -264,9 +270,9 @@ export async function createObjects(ctx) {
   const own = ctx.own ?? ((o) => o), objects = level.objects ?? {}, common = typeof ctx.parts === 'function' ? ctx.parts() ?? {} : ctx.parts ?? {};
   let tier = ctx.tier?.() ?? pilotTier();
   const low = () => ((FEATURES[tier]?.rockDetail ?? 1) > 0 ? 0 : 1);
-  const second = def.id === 'ch02';                          // the forest: see the first lines of this file
-  const mats = [own(thingMaterial(false, false, second)), own(thingMaterial(true, false, second))], mat = () => mats[low()];
-  const of = (type) => (def.props ?? []).filter((p) => p.type === type), byId = (type) => Object.values(objects).filter((o) => o.type === type);
+  const second = def.id === 'ch02', away = ELSEWHERE[def.id] ?? [], wild = second || def.id === 'ch03';          // forest and fen: wet, mossy, small fires
+  const mats = [own(thingMaterial(false, false, wild)), own(thingMaterial(true, false, wild))], mat = () => mats[low()];
+  const of = (type) => (away.includes(type) ? [] : (def.props ?? []).filter((p) => p.type === type)), byId = (type) => (away.includes(type) ? [] : Object.values(objects).filter((o) => o.type === type && !away.includes(o.id)));
   const spot = (o) => place(o.x, o.y, o.z, o.yaw, o.scale ?? 1);
   const meshes = [], add = (mesh) => { group.add(mesh); meshes.push(mesh); own(mesh.geometry); return mesh; };
   const movers = [], mover = (list, name, o, reach = 80, base = spot(o)) => { const m = new Mover(list, mat(), name, base); add(m.mesh); m.o = o; m.reach = reach; movers.push(m); return m; };
@@ -288,7 +294,7 @@ export async function createObjects(ctx) {
   const foot = (x, z, r) => { let y = H(x, z); for (let a = 0; a < 6.2; a += 0.785) y = Math.min(y, H(x + Math.cos(a) * r, z + Math.sin(a) * r)); return y; };
   /** Lies on the ground wherever that goes. */
   const drape = (x, y, z, from = 0.25) => ({ warp: (q, ly) => { const k = clamp01(1 - (ly - from) / 0.6); if (k > 0) q.y += (H(q.x, q.z) - H(x, z)) * k; } });
-  if (!second) for (const p of of('haystack')) { const [x, z] = p.at, y = H(x, z); stand(`haystack${p.variant === 1 ? 1 : 0}`, x, y, z, p.rot ?? x * 7.1, p.scale ?? 1, drape(x, y, z, 0.4)); dirt?.push({ x, z, r: 3.0, k: 0.55 }); }
+  for (const p of of('haystack')) { const [x, z] = p.at, y = H(x, z); stand(`haystack${p.variant === 1 ? 1 : 0}`, x, y, z, p.rot ?? x * 7.1, p.scale ?? 1, drape(x, y, z, 0.4)); dirt?.push({ x, z, r: 3.0, k: 0.55 }); }
   for (const p of of('boat')) { const [x, z] = p.at; cell(cells, 45, x, z).add(parts.boat1.solid, new THREE.Matrix4().compose(new THREE.Vector3(x, foot(x, z, 0.6) - 0.02, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03, p.rot ?? 0, 0.36, 'YXZ')), new THREE.Vector3(1, 1, 1))); dirt?.push({ x, z, r: 2.4, k: 0.5 }); }
 
   // ── the small furniture of the way: models of the landscape, on its places
@@ -321,7 +327,7 @@ export async function createObjects(ctx) {
   }
 
   // ── gates
-  if (!second) for (const o of byId('gate')) {
+  for (const o of byId('gate')) {
     stand('gate', o.x, o.y, o.z, o.yaw, o.scale ?? 1);
     dirt?.push({ x: o.x, z: o.z, r: 5.5, k: 0.9 });
     const m = mover([{ part: parts.gate_leaf.solid, id: 0 }, { part: mirrored(parts.gate_leaf.solid), id: 1 }], `gate:${o.id}`, o, 130);
@@ -383,7 +389,7 @@ export async function createObjects(ctx) {
 
   // ── barricade
   for (const o of byId('barricade')) {
-    const w = o.def?.width ?? 7, part = parts.barricade.solid, base = place(o.x, o.y, o.z, o.yaw, [w / 7, 1, 1]);
+    const w = o.def?.width ?? 7, part = INSTEAD[o.id] ?? parts.barricade.solid, base = place(o.x, o.y, o.z, o.yaw, [w / 7, 1, 1]);
     dirt?.push({ x: o.x, z: o.z, r: 5, k: 0.85 });
     const m = mover([{ part }], `barricade:${o.id}`, o, 90, base).room(5), mid = {}, count = {};
     for (let i = 0; i < m.n; i++) { const id = m.id[i], c = (mid[id] ??= [0, 0, 0]); for (let k = 0; k < 3; k++) c[k] += m.pos[i * 3 + k]; count[id] = (count[id] ?? 0) + 1; }
@@ -462,8 +468,10 @@ export async function createObjects(ctx) {
     cell(cells, 45, o.x, o.z).add(parts.fest.solid, spot(o), drape(o.x, o.y, o.z, 0.5));
     dirt?.push({ x: o.x, z: o.z, r: 4.8, k: 1 });
     burner(o, parts.fest_burn.solid, `feast:${o.id}`, 70, 11);
-    hearth(o, 0.12, second ? 1.95 : 2.6, second ? CAMP : FEAST, { low: true, catch: 5, smoke: second ? 1.0 : 1.4, embers: 1.8 });
+    hearth(o, 0.12, wild ? 1.95 : 2.6, wild ? CAMP : FEAST, { low: true, catch: 5, smoke: wild ? 1.0 : 1.4, embers: 1.8 });
   }
+
+  ctx.kit = { parts, burner, hearth, signs: Carving };          // for the things of the chapter: its fires burn like these
 
   // ── the great fire of the beacon (its tower, bowl and laid wood belong to the village; here is what burns)
   const blazes = [];
@@ -517,7 +525,7 @@ export async function createObjects(ctx) {
   const signMesh = signs.p.length ? add(signs.build(fogDensity)) : null;
 
   // ── carts: those that stay go with the ground, the one that rolls is its own
-  if (!second) for (const o of byId('cart')) {
+  for (const o of byId('cart')) {
     const v = (o.def?.variant ?? 0) % 3, tilt = v === 2 ? 0.16 : 0, rolls = JSON.stringify(def.script ?? def.beats ?? []).includes(`"${o.id}"`);
     dirt?.push({ x: o.x, z: o.z, r: 2.6, k: 0.5 });
     if (!rolls) { stand(`cart${v}`, o.x, o.y, o.z, o.yaw, o.scale ?? 1, tilt ? lean(o, tilt) : undefined); continue; }
@@ -537,7 +545,7 @@ export async function createObjects(ctx) {
   }
 
   // ── Grete's good pot, by the stones of the feast
-  if (!second) for (const o of byId('campfire')) if (parts.pot) { const x = o.x - 1.15, z = o.z + 0.55; stand('pot', x, H(x, z), z, 0.7, 1.15); }
+  if (!wild) for (const o of byId('campfire')) if (parts.pot) { const x = o.x - 1.15, z = o.z + 0.55; stand('pot', x, H(x, z), z, 0.7, 1.15); }
 
   // ── put the cells together
   const statics = [...cells.values()].map((c) => add(c.merge.build(mat(), 'things')));
@@ -562,7 +570,7 @@ export async function createObjects(ctx) {
   }
   update(0, { position: new THREE.Vector3(1e6, 0, 0) });
   return {
-    types: second ? OBJECT_TYPES.filter((t) => !/^(gate|haystack|cart)$/.test(t)) : OBJECT_TYPES, flames, update, movers, blazes, shots,
+    types: OBJECT_TYPES.filter((t) => !away.includes(t)), flames, update, movers, blazes, shots,
     /** After a change of tier. */
     setTier(name) { tier = name ?? pilotTier(); const m = mat(); for (const s of [...statics, ...fine.map((f) => f.mesh), ...movers.map((x) => x.mesh)]) s.material = m; shots?.setTier(); for (const b of blazes) b.setTier(); },
     dispose() { plain(); shots?.dispose(); hearths.length = 0; hearths.version = (hearths.version ?? 0) + 1; for (const m of meshes) m.removeFromParent(); for (const b of blazes) b.dispose(); void signMesh; },

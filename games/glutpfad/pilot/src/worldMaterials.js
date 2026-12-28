@@ -22,6 +22,8 @@ export const U = {
   uRects: { value: [] }, uPics: { value: [] }, uGrassFar: { value: 30 }, uWarm: { value: new THREE.Color(1.0, 0.46, 0.15) }, uFlick: { value: 1 }, uSight,
   /** Where somebody stands: xyz and radius, grass lies flat there. */
   uFeet: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -99, 0, 0)) },
+  /** Chapter 5 (worldMine.js): lights without a real light, worked out per corner: place and reach, colour times strength. */
+  uGlowAt: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, -99, 0, 1)) }, uGlowCol: { value: Array.from({ length: 12 }, () => new THREE.Color(0, 0, 0)) },
   /** Ground that is about to be hit (effectsFoes.js): pairs of (x, z of one end; x, z of the other) and (radius, strength 0…1). Plants lie flat there, so that the warning shows. */
   uPress: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 };
@@ -54,10 +56,24 @@ const ASH = /* glsl */`
 uniform float uAshes; uniform vec3 uAshCol;
 float ashOn(float up, float open, float n, float grain) { return clamp(smoothstep(0.35, 0.95, up) * open * uAshes * (0.46 + 0.52 * smoothstep(0.10, 0.90, n + (grain - 0.5) * 0.6)), 0.0, 0.80); }
 `;
-const NO_ENV = [['#include <lights_fragment_maps>', ''], ['#include <envmap_fragment>', '']];
+export const NO_ENV = [['#include <lights_fragment_maps>', ''], ['#include <envmap_fragment>', '']];
+
+/** Light of lamps, crystals and holes in the roof for everything in a mine (STYLE.land 'mine'): colour and main direction per corner, the relief per pixel. */
+const GLOW = [[['#include <fog_vertex>', `#include <fog_vertex>
+  { vec3 gp = (modelMatrix * vec4(transformed, 1.0)).xyz, gn = normalize(mat3(modelMatrix) * objectNormal); vGlow = vec3(0.0); vGlowD = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+      vec3 L = uGlowAt[i].xyz - gp; float d2 = dot(L, L), q = max(1.0 - d2 / (uGlowAt[i].w * uGlowAt[i].w), 0.0); L *= inversesqrt(d2 + 0.0001);
+      vec3 c = uGlowCol[i] * (q * q / (1.0 + d2 * 0.16) * max(dot(gn, L) * 0.72 + 0.28, 0.0)); vGlow += c; vGlowD += L * dot(c, vec3(0.3333));
+    } }`], ['#include <common>', '#include <common>\nuniform vec4 uGlowAt[12]; uniform vec3 uGlowCol[12]; varying vec3 vGlow; varying vec3 vGlowD;']],
+  [['#include <lights_fragment_end>', `#include <lights_fragment_end>
+  { float gm = length(vGlowD); if (gm > 0.00001) { vec3 gd = (viewMatrix * vec4(vGlowD / gm, 0.0)).xyz; float k = dot(normal, gd);
+    reflectedLight.directDiffuse += vGlow * (diffuseColor.rgb * (0.30 + 0.95 * max(k * 0.8 + 0.2, 0.0)) + gGloss * 2.0 * pow(max(dot(normal, normalize(gd + normalize(vViewPosition))), 0.0), 8.0 + gGloss * 160.0)); } }`],
+  ['#include <common>', '#include <common>\nuniform vec4 uGlowAt[12]; uniform vec3 uGlowCol[12]; varying vec3 vGlow; varying vec3 vGlowD;']]];
 
 export function patch(mat, key, uniforms, vert, frag, mist = true) {
   if (STYLE.wood) mat.defines = { ...mat.defines, REAL_WOOD: 1 };
+  if (STYLE.land === 'mine' && frag.some(([a, b]) => b.includes('gGloss = 0.0'))) { key += '-mine'; uniforms = { ...uniforms, ...pick('uGlowAt', 'uGlowCol') }; vert = [...vert, ...GLOW[0]]; frag = [...frag, ...GLOW[1]]; }
+  if (STYLE.land) mat.defines = { ...mat.defines, [`REAL_${STYLE.land.toUpperCase()}`]: 1 };          // REAL_MARSH, REAL_HEATH, REAL_MINE
   if (mist) {
     uniforms = { ...uniforms, ...pick('uMist', 'tMask', 'uTime', 'uEye', 'uAshCol'), uAshes: U.uAsh };
     vert = [...vert, ...MIST[0], ['#include <common>', `#include <common>\nuniform sampler2D tMask; uniform float uTime; uniform vec3 uEye;\n${MIST_VERT}`]];
@@ -74,7 +90,7 @@ export function patch(mat, key, uniforms, vert, frag, mist = true) {
 }
 
 /** A warmer, softer answer to light than plain Lambert, plus a dull shine: `gloss` and `bent` are set in the main function. */
-const SHINE = /* glsl */`
+export const SHINE = /* glsl */`
 float gGloss = 0.0, gSelf = 1.0;
 void RE_Direct_Real(const in IncidentLight l, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 c, const in LambertMaterial m, inout ReflectedLight r) {
   float nl = saturate(dot(n, l.direction)) * gSelf;
@@ -104,6 +120,9 @@ const GROUND_MAP = /* glsl */`
   float crag = smoothstep(362.0, 378.0, vW.z) * smoothstep(494.0, 480.0, vW.z);          // rock only at the ravine; elsewhere the banks are earth, leaves and moss with a stone here and there
   steep *= max(crag, smoothstep(0.66, 0.44, gN.y + (fine0 - 0.5) * 0.24));
   #endif
+  #ifdef REAL_MARSH
+  steep = 0.0;
+  #endif
   float w[8];
   vec4 fine = texture2D(tMask, P * 0.29 + 0.21), crumb = texture2D(tMask, P * 0.83 + 0.6);
   mk.g = texture2D(tMap, mUv + (vec2(fine.r + crumb.g * 0.5, fine.g + crumb.r * 0.5) - 0.75) * 1.3 * uMask.xy).g;             // mud and water end in tongues, not in ovals
@@ -121,6 +140,9 @@ const GROUND_MAP = /* glsl */`
   w[0] = (1.0 - w[1]) * (1.0 - w[2]) * (1.0 - w[5]) * (1.0 - w[7]);
   #ifdef REAL_WOOD
   float worn = w[2]; w[2] *= smoothstep(0.34, 0.56, mid * 0.45 + fine.r * 0.35 + mk.r * 0.32 - 0.06); w[1] += worn - w[2];       // leaves have blown over the way: trodden earth shows between them
+  #endif
+  #ifdef REAL_MARSH
+  w[3] = max(w[3], w[6]); w[6] = 0.0; w[3] = max(w[3], smoothstep(0.86, 0.72, gN.y + (fine.r - 0.5) * 0.12));          // beds and cut banks are peat
   #endif
   float rest = (1.0 - w[3]) * (1.0 - w[6]);
   w[2] *= rest; w[0] *= rest; w[1] *= rest; w[5] *= rest; w[7] *= rest;
@@ -199,8 +221,17 @@ const GROUND_MAP = /* glsl */`
   ground *= mix(0.56, 1.0, shelf);
   float bare = smoothstep(uGrassFar * 0.40, uGrassFar * 0.85, dist) * (1.0 - max(max(w[2], w[5]), max(w[3], w[7])));          // where no blades are drawn any more the ground shows their clumps
   if (bare > 0.01) { float cl = texture2D(tMask, P * 0.37 + vW.y * 0.21).r * 0.6 + texture2D(tMask, P.yx * 1.15 + vW.y * 0.5).g * 0.4; ground *= mix(vec3(1.0), mix(vec3(0.42, 0.48, 0.40), vec3(1.34, 1.30, 1.16), smoothstep(0.22, 0.78, cl)), bare * 0.85); }
-  float shore = nearWater * smoothstep(0.62, 0.02, vW.y - uWater.x + (mid - 0.5) * 0.35);
+  #ifdef REAL_MARSH
+  { float sph = texture2D(tMask, P * 0.055 + 0.7).a, red = texture2D(tMask, P * 0.19 + 0.3).r; ground *= mix(vec3(1.0), mix(mix(vec3(0.92, 0.94, 0.62), vec3(1.20, 1.02, 0.52), smoothstep(0.35, 0.65, sph)), vec3(1.10, 0.58, 0.44), smoothstep(0.62, 0.78, red) * 0.8), w[0]); }          // peat moss: olive, golden, wine red
+  float shore = nearWater * smoothstep(0.34, 0.02,
+  #else
+  float shore = nearWater * smoothstep(0.62, 0.02,
+  #endif
+    vW.y - uWater.x + (mid - 0.5) * 0.35);
   float wet = clamp(smoothstep(0.05, 0.75, w[3]) + w[2] * 0.30 + shore, 0.0, 1.0), level = w[3] * (0.60 + 0.5 * mid) + (0.5 - relief) * 0.30 + (crumb.r - 0.5) * 0.16, pool = smoothstep(0.52, 0.74, level) * (1.0 - smoothstep(0.0, 0.15, shore) * 0.9);
+  #ifdef REAL_MARSH
+  pool *= smoothstep(0.985, 0.998, gN.y) * smoothstep(0.68, 0.88, level);          // puddles lie only where it is level
+  #endif
   ground *= 1.0 - 0.22 * smoothstep(0.05, 0.50, mk.g);
   ground *= mix(1.0, mix(0.80, 0.86, smoothstep(8.0, 40.0, dist)), clamp(wet * 0.45 + smoothstep(0.42, 0.68, level) * 0.55, 0.0, 1.0));       // the earth around a puddle is soaked and dark, so the water has no outline
   // ash: blown into long drifts, thin and dirty between them, darker where it is trodden or mixed with soil; charred flakes in it
@@ -215,7 +246,11 @@ const GROUND_MAP = /* glsl */`
   if (bed > 0.0) {
     vec2 cu = P * 0.55 + (fine.rg - 0.5) * 0.5;
     float net = abs(texture2D(tMask, cu * 0.9 + uTime * vec2(0.031, 0.012)).r - texture2D(tMask, cu * 0.8 - uTime * vec2(0.022, 0.027)).g);
+    #ifdef REAL_MARSH
+    ground *= mix(vec3(1.0), exp(-vec3(1.6, 2.7, 4.4) * max(under, 0.0)) * vec3(0.92, 0.78, 0.60), bed);          // brown as tea
+    #else
     ground *= mix(vec3(1.0), exp(-vec3(2.3, 1.35, 1.75) * max(under, 0.0)) * vec3(0.80, 0.86, 0.66) * (1.0 + 0.9 * smoothstep(0.10, 0.0, net) * exp(-under * 2.2)), bed);
+    #endif
   }
   #ifdef REAL_WOOD
   ground *= mix(vec3(1.0), vec3(0.78, 0.76, 0.73), worn) * mix(vec3(1.0), vec3(0.50, 0.58, 0.44), smoothstep(0.93, 0.74, gN.y) * (1.0 - steep)) * mix(vec3(1.0), vec3(0.48, 0.55, 0.48), steep * (1.0 - crag));                // the way stays the paler band
@@ -249,11 +284,19 @@ vec3 skyAt(vec3 d, float lod) {
 export const MIRROR = /* glsl */`
 vec3 mirrorAt(vec3 from, vec3 rd, vec3 dusk, vec3 haze) {
   float az = atan(rd.x, rd.z), tree = 0.13 + 0.17 * texture2D(tMask, vec2(az * 0.42 + from.x * 0.002, 0.37)).a + 0.05 * texture2D(tMask, vec2(az * 3.1, 0.71)).a;
+#ifdef REAL_MARSH
+  tree = 0.02 + (tree - 0.13) * 0.55;
+#endif
   vec3 far = mix(mix(skyAt(normalize(vec3(rd.x, max(rd.y, 0.02), rd.z)), 2.0) * 0.72, haze, exp(-max(rd.y, 0.0) * 5.0) * 0.8), dusk, smoothstep(tree + 0.10, tree - 0.05, rd.y));
+#ifdef REAL_MARSH
+#define MIRROR_STEPS 16
+#else
+#define MIRROR_STEPS 12
+#endif
 #ifdef REAL_RELIEF
   if (uLast.z > 0.5) {
     float t = 0.35, was = 0.0, hit = -1.0;
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < MIRROR_STEPS; i++) {
       vec4 q = uLastVP * vec4(from + rd * t, 1.0); vec2 uv = q.xy / q.w * 0.5 + 0.5;
       if (q.w <= 0.1 || uv.x < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
       float gap = q.w - textureLod(tLastZ, uv, 0.0).r;
@@ -313,7 +356,9 @@ precision highp sampler2DArray;
 uniform sampler2DArray tGround; uniform sampler2DArray tGroundN; uniform sampler2D tMap; uniform sampler2D tMask; uniform sampler2D tLit; uniform sampler2DArray tSkies; uniform vec4 uSkyMix; uniform vec4 uWater;
 uniform vec4 uMask; uniform float uGrassFar; uniform float uSkyTurn; uniform vec3 uEye; uniform vec3 uSunDir; uniform vec4 uFires[4]; uniform float uTime; uniform vec3 uWarm; uniform float uFlick;
 varying vec3 vW; varying vec3 vWN;
-#ifdef REAL_WOOD
+#ifdef REAL_MARSH
+vec3 layerTint(int i) { return i == 0 ? vec3(0.52, 0.56, 0.36) : i == 1 ? vec3(0.62, 0.55, 0.44) : i == 2 ? vec3(0.42, 0.40, 0.37) : i == 3 ? vec3(0.44, 0.39, 0.33) : i == 5 ? vec3(0.6) : vec3(0.7, 0.66, 0.55); }
+#elif defined(REAL_WOOD)
 vec3 layerTint(int i) { return i == 0 ? vec3(0.31, 0.37, 0.24) : i == 1 ? vec3(0.62, 0.58, 0.52) : i == 2 ? vec3(0.235, 0.235, 0.225) : i == 3 ? vec3(0.62, 0.64, 0.64) : i == 4 ? vec3(0.80, 0.86, 0.90) : vec3(0.8); }
 #else
 vec3 layerTint(int i) { return i == 0 ? vec3(0.55, 0.67, 0.42) : i == 2 ? vec3(0.80, 0.90, 0.98) : i == 3 ? vec3(0.84, 0.92, 0.98) : i == 4 ? vec3(0.86, 0.90, 0.95) : i == 5 ? vec3(0.72, 0.74, 0.78) : i == 7 ? vec3(0.95, 0.93, 0.86) : vec3(1.0); }
@@ -463,6 +508,9 @@ ${SIGHT_PARS}${HASH}`],
       float face = abs(normalize(cross(wx, wy)).y);                                                      // moss only where the stone itself lies flat
       float up = min(gN.y, face + 0.12) + (spot - 0.5) * 0.55 + (patchy - 0.5) * 0.35;
       float moss = smoothstep(0.48, 0.80, up);
+      #ifdef REAL_MINE
+      moss = 0.0;
+      #endif
       float wet = texture2D(tMask, vec2((vW.x - vW.z) * 0.075, vW.y * 0.010 + 0.4)).a;                    // dark streaks where water runs down
       stone *= (0.42 + 0.68 * patchy) * mix(vec3(0.96, 0.98, 0.99), vec3(1.10, 0.99, 0.84), spot) * (1.0 - 0.62 * smoothstep(0.50, 0.80, wet) * smoothstep(0.75, 0.2, aN.y));
       if (moss > 0.004) stone = mix(stone, textureGrad(tGround, vec3(vW.xz / 1.7, 0.0), wx.xz / 1.7, wy.xz / 1.7).rgb * vec3(0.72, 0.92, 0.46), moss * 0.88);
@@ -566,17 +614,19 @@ varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; vary
 ];
 const LEAF_UNI = ['uSoft', 'uFeet', 'uPress', 'uTime', 'uEye', 'uGrassFar', 'tMask', 'tLit', 'uMask', 'tPlants', 'uSight', 'uWarm', 'uFlick'];
 
+/** Colour of leaves and grass in the lands of single chapters. */
+const LEAF_TONE = { marsh: { grass: '0.98, 0.86, 0.62', tree: '0.88, 0.84, 0.70' }, heath: { grass: '1.12, 0.92, 0.60', tree: '0.86, 0.86, 0.74' } };
 /** kind: 'tree' (crowns), 'bush' (ferns, shrubs, weeds) or 'grass' (shrinks away with distance, coloured like the ground). */
-export function leafMaterial(kind, through = 0.6, tilt = false) {          // tilt: iU holds the slope of the ground instead of another picture
+export function leafMaterial(kind, through = 0.6, tilt = false, pictures = null) {          // tilt: iU holds the slope of the ground instead of another picture
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-  const uni = { ...pick(...LEAF_UNI), uThrough: { value: through } };
+  const uni = { ...pick(...LEAF_UNI), uThrough: { value: through }, ...(pictures ? { tPlants: { value: pictures } } : {}) };          // pictures: another atlas (fen.webp)
   return patch(m, `leaf-${kind}${tilt ? 'Tilt' : ''}`, uni, LEAF_VERT(kind, tilt), [
     ['#include <common>', `#include <common>\nuniform sampler2D tPlants; uniform vec3 uWarm; uniform float uFlick; uniform float uSoft; varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen; varying float vAsh; uniform sampler2D tMask;${kind === 'bush' ? ' varying float vTip;' : ''}\n${SIGHT_PARS}${HASH}`],
     ['#include <clipping_planes_fragment>', `${kind === 'grass' ? '' : FADE}${kind === 'tree' ? sightBody('1.0, 3.4', 0.04).replace('(uSight.w * sAt)', '(uSight.w * 2.2 * sAt)') : sightBody(kind === 'grass' ? '0.5, 2.2' : '0.6, 2.4', 0.1)}`],
     ['#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${LEAF_LIGHT}`],
     ['#include <map_fragment>', `${CUT(kind === 'bush' ? '(0.42 + 0.40 * vTip * min(lm * 0.33, 1.0))' : '0.42', kind === 'grass' ? '0.10' : kind === 'tree' ? '0.15' : '0.22')} vec3 leaf = lT.rgb;
       ${kind === 'grass' ? 'float lum = dot(leaf, vec3(0.30, 0.55, 0.15)); leaf = mix(leaf, vec3(lum) * vec3(1.0, 1.0, 0.90), 0.70 * smoothstep(0.08, 0.30, lum)) * (1.0 - 0.44 * smoothstep(0.12, 0.40, lum));          // seed heads are pale straw, not gold' : ''}
-      diffuseColor.rgb = leaf * vC * (1.0 + 0.55 * vSheen);${STYLE.wood && kind !== 'grass' ? '\n      diffuseColor.rgb *= vec3(0.62, 0.72, 0.64);          // at night leaves are dark, only their edges catch the moon' : ''}
+      diffuseColor.rgb = leaf * vC * (1.0 + 0.55 * vSheen);${LEAF_TONE[STYLE.land]?.[kind] ? ` diffuseColor.rgb *= vec3(${LEAF_TONE[STYLE.land][kind]});` : ''}${STYLE.wood && kind !== 'grass' ? '\n      diffuseColor.rgb *= vec3(0.62, 0.72, 0.64);          // at night leaves are dark, only their edges catch the moon' : ''}
       if (vAsh > 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, uAshCol, clamp(vAsh * (0.35 + 1.2 * ${kind === 'grass' ? 'lT.g' : 'texture2D(tMask, vU * 9.0).r'}), 0.0, 0.7));`],
     ['#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'],
     ['#include <opaque_fragment>', `${kind === 'grass' ? 'outgoingLight += diffuseColor.rgb * uWarm * (vWarm * 2.4 * uFlick);' : kind === 'tree' ? 'outgoingLight += reflectedLight.indirectDiffuse * 0.45;      // light finds its way through a crown' : ''}\n#include <opaque_fragment>`], ...NO_ENV,
@@ -637,7 +687,7 @@ export function skyMaterial() {
   return new THREE.ShaderMaterial({
     name: 'real:sky', side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false,
     uniforms: { ...pick('tSkies', 'uSkyTurn', 'uSkyMix', 'uSkyDeep', 'tMask', 'uTime'), uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uHaze: { value: 1 } },
-    vertexShader: DOME_VERT, defines: STYLE.wood ? { REAL_WOOD: 1 } : {},
+    vertexShader: DOME_VERT, defines: STYLE.wood ? { REAL_WOOD: 1 } : STYLE.land ? { [`REAL_${STYLE.land.toUpperCase()}`]: 1 } : {},
     fragmentShader: /* glsl */`
 precision highp sampler2DArray;
 varying vec3 vD; uniform sampler2DArray tSkies; uniform vec4 uSkyMix; uniform float uSkyTurn; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uFog; uniform float uHaze;
@@ -682,7 +732,14 @@ void main() {
   float a = atan(d.x, d.z), up = d.y;
   float a2 = abs(a);                                                 // mirrored: no seam behind the camera
   float hFar = ridge(a2, 3.0) * 0.115 + 0.055, hNear = ridge(a2, 11.0) * 0.085 + 0.022 + 0.006 * abs(fract(a2 * 55.0 + n1(a2 * 90.0)) * 2.0 - 1.0) * n1(a2 * 31.0);
+#ifdef REAL_MARSH
+  hFar = hFar * 0.16 - 0.004; hNear = hNear * 0.20 - 0.006;                    // flat country
+#endif
+#ifdef REAL_MARSH
+  c = mix(c, haze, min(exp(-max(up, 0.0) * 9.0) * uHaze * 0.75 * uSkyDeep[1].w, 1.0));
+#else
   c = mix(c, haze, exp(-max(up, 0.0) * 9.0) * uHaze * 0.75 * uSkyDeep[1].w);
+#endif
   c = mix(c, mix(haze, vec3(0.085, 0.095, 0.12), 0.34), smoothstep(0.0025, -0.0025, up - hFar) * 0.92);
   c = mix(c, mix(haze, vec3(0.035, 0.045, 0.05), 0.62), smoothstep(0.0018, -0.0018, up - hNear) * 0.95);
   c = mix(c, haze, smoothstep(0.05, -0.02, up) * uHaze);

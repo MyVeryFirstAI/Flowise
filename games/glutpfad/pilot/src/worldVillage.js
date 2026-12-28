@@ -7,7 +7,8 @@ import * as THREE from '../../src/three.js';
 import { lineEnds } from '../../src/world/props/lines.js';
 import { loadModels } from './worldAssets.js';
 import { chapterInfo, modulesOf } from './chapters.js';
-import { solidMaterial, U } from './worldMaterials.js';
+import { solidMaterial, STYLE, U } from './worldMaterials.js';
+import { landKey, weather } from './worldWet.js';
 
 /** Files of this module, relative to assets/world/. */
 export const VILLAGE_FILES = ['village.glb'];
@@ -26,6 +27,8 @@ const REACH = {
   ultra: { near: 44, mid: 130, cast: 85, cloth: 70 },
 };
 /** Who switches a light: the number stands in byte 3 of the vertex data. */
+/** What a chapter builds with things of its own (worldThings3.js …) and how deep its houses stand in the water. */
+const ELSEWHERE = { ch03: ['beacon', 'bridge'] }, SUNK = { house: [1.75, 2.7, 1.9], barn: [1.9], windmill: [2.3], hut: [1.0] };
 const WARM = 0, COLD = 1, DARK = 2, TOWER = 3, RUNE = 4, FEST = 5, BARN = 6;
 const SLOTS = 64;
 
@@ -45,7 +48,7 @@ function villageMaterial({ low, cloth = false, still = false }) {
   if (cloth) m.side = THREE.DoubleSide;
   m.onBeforeCompile = (s, r) => {
     before.call(m, s, r);
-    Object.assign(s.uniforms, shared, { tMask: U.tMask, uTime: U.uTime });
+    Object.assign(s.uniforms, shared, { tMask: U.tMask, uTime: U.uTime, uWater: U.uWater });
     let v = s.vertexShader, f = s.fragmentShader;
     const miss = [], swap = (text, a, b) => { if (text.includes(a)) return text.replace(a, b); miss.push(a.slice(0, 40)); return text; };
     v = swap(v, 'attribute float aLayer;', `attribute vec4 aDat; ${still ? '' : 'attribute vec2 aSlot;'}
@@ -62,14 +65,14 @@ function villageMaterial({ low, cloth = false, still = false }) {
       vAt = (modelMatrix * vec4(transformed, 1.0)).xyz;
       #include <project_vertex>`);
     f = swap(f, 'uniform sampler2DArray tSolid;', `uniform sampler2DArray tSolid; uniform vec4 uGroup[8]; uniform float uAsh; uniform vec3 uSunTone;
-      varying vec2 vAL; varying vec3 vAt; flat varying float vGrp; flat varying float vDz;${/uniform sampler2D tMask;/.test(f) ? '' : ' uniform sampler2D tMask;'}`);
+      varying vec2 vAL; varying vec3 vAt; flat varying float vGrp; flat varying float vDz;${/uniform sampler2D tMask;/.test(f) ? '' : ' uniform sampler2D tMask;'}${/uniform vec4 uWater;/.test(f) || !weather('', '') ? '' : ' uniform vec4 uWater;'}`);
     f = swap(f, '#include <clipping_planes_fragment>', `if (abs(vDz) < 0.999) { float dz = ign(gl_FragCoord.xy); if (vDz >= 0.0 ? dz > vDz : dz <= -vDz) discard; }
       #include <clipping_planes_fragment>`);
     f = swap(f, 'diffuseColor.rgb = sT.rgb * vCol.rgb;', `diffuseColor.rgb = sT.rgb * vCol.rgb;
       { float big = texture2D(tMask, vAt.xz * 0.045 + vAt.y * 0.02).a, fine = texture2D(tMask, vAt.xz * 0.61 + vAt.y * 0.13).a;
         ${cloth ? 'float lies = smoothstep(0.55, 0.95, abs(normalize(vWN).y)) * 0.55;' : 'float lies = vAL.x;'}
         float ash = smoothstep(0.42, 0.95, lies * (0.62 + 0.75 * big) + (fine - 0.5) * 0.55 + (dot(sT.rgb, vec3(0.8)) - 0.12) * -0.6) * uAsh;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.150, 0.146, 0.142) * (0.62 + 0.75 * fine), ash * 0.80); }`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${STYLE.land === 'marsh' ? 'mix(vec3(0.030, 0.040, 0.012), vec3(0.075, 0.088, 0.030), fine)' : 'vec3(0.150, 0.146, 0.142) * (0.62 + 0.75 * fine)'}, ash * 0.80); }${weather('vAt', 'vWN')}`);
     f = swap(f, 'if (vCol.a > 0.01) {', `int gi = int(vGrp + 0.5); vec3 gTone = uGroup[gi].rgb * uGroup[gi].a;
       outgoingLight += diffuseColor.rgb * uWarm * gTone * (vAL.y * 5.2 * uFlick);
       ${cloth ? 'outgoingLight += diffuseColor.rgb * uSunTone * 0.10;' : ''}
@@ -90,7 +93,7 @@ function villageMaterial({ low, cloth = false, still = false }) {
     if (miss.length) console.warn(`[village] shader parts not found: ${miss.join(' | ')}`);
     s.vertexShader = v; s.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => `${key.call(m)}-village${cloth ? 'Cloth' : ''}${still ? 'Still' : ''}`;
+  m.customProgramCacheKey = () => `${key.call(m)}-village${landKey()}${cloth ? 'Cloth' : ''}${still ? 'Still' : ''}`;
   m.name = `real:village${cloth ? 'Cloth' : ''}`;
   return m;
 }
@@ -275,7 +278,8 @@ export function createVillage(ctx) {
   const { level, def, H, lamps = [], dirt = [], group } = ctx, places = tiles.places, sheet = tiles.sheet;
   const bin = [], own = (o) => { bin.push(o); return o; };
   const place = (x, y, z, yaw = 0, s = 1) => m4.compose(v3.set(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(s, s, s)).clone();
-  const of = (type) => (def.props ?? []).filter((p) => p.type === type), at = (p) => { const a = level.pos ? level.pos(p.at) : { x: p.at[0], z: p.at[1] }; return [a.x, a.z]; };
+  const away = ELSEWHERE[def.id] ?? [], marsh = def.id === 'ch03', bed = level.terrain?.groundAt ?? H, tide = level.waterLevel ?? -99;
+  const of = (type) => (away.includes(type) ? [] : (def.props ?? []).filter((p) => p.type === type)), at = (p) => { const a = level.pos ? level.pos(p.at) : { x: p.at[0], z: p.at[1] }; return [a.x, a.z]; };
   const rnd = ((s) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; })(4711);
   const state = (id, key) => !!level.objects?.[id]?.state?.[key] || !!level.objects?.[id]?.[key];
   let tier = typeof ctx.tier === 'function' ? ctx.tier() : ctx.tier ?? 'medium';
@@ -291,13 +295,15 @@ export function createVillage(ctx) {
     if (L[0].cloth) cloths.push({ name, x, y: y + h, z, r, size, bits: L.map((p) => [[p.cloth, M]]) });
     return { M, T, spots: (kind) => (places[name]?.[kind] ?? []).map((p) => new THREE.Vector3(...p).applyMatrix4(M)) };
   }
+  /** Where a building stands: on the ground, or, where the lake has taken the village, so deep in the water that its windows and roof look out. */
+  const floorAt = (type, v, x, z) => { const y = H(x, z), k = SUNK[type]; return marsh && k && y < tide - 0.4 ? Math.max(y, tide - k[v % k.length] - 0.45 * Math.sin(x * 1.7 + z)) : y; };
   /** Lowest ground under a footprint, so that nothing floats on a slope. */
   const lowest = (x, z, r) => { let y = H(x, z); for (let a = 0; a < 6.28; a += 0.785) y = Math.min(y, H(x + Math.cos(a) * r, z + Math.sin(a) * r)); return y; };
   const glow = (p, k, r = 4.6, nx = 0, nz = 0) => lamps.push({ x: p.x, z: p.z, r, k, nx, nz });
 
   of('house').forEach((p, i) => {
     const [x, z] = at(p), yaw = p.rot ?? 0, v = p.variant ?? 0, lit = p.lit !== false, same = [0, 1, 2, 3, 4, 5, 6].filter((k) => HOUSES[k][0] === v);
-    const k = HOUSES[i]?.[0] === v && HOUSES[i][1] === lit && of('house').length === HOUSES.length ? i : same.find((q) => HOUSES[q][1] === lit) ?? same[0], h = stand(`house${k}`, x, z, yaw, { r: [5, 6, 7][v], h: v === 1 ? 4.5 : 3 });
+    const k = HOUSES[i]?.[0] === v && HOUSES[i][1] === lit && of('house').length === HOUSES.length ? i : same.find((q) => HOUSES[q][1] === lit) ?? same[0], h = stand(`house${k}`, x, z, yaw, { y: floorAt('house', v, x, z), r: [5, 6, 7][v], h: v === 1 ? 4.5 : 3 });
     if (HOUSES[k][1]) {
       for (const q of h.spots('lamp')) { glow(q, 0.50, 4.6, Math.sin(yaw), Math.cos(yaw)); flames.push({ x: q.x, y: q.y, z: q.z, strength: 0.45, lit: () => true }); }
       const inner = h.spots('winb'); h.spots('win').forEach((q, n) => { const nx = q.x - inner[n].x, nz = q.z - inner[n].z, l = Math.hypot(nx, nz) || 1; glow(q, 0.40, 4.4, nx / l, nz / l); });
@@ -307,7 +313,7 @@ export function createVillage(ctx) {
     const dx = v === 2 ? -1.6 : 0.4, dz = [5.0, 5.4, 5.2][v] / 2 + 1.4;
     dirt.push({ x: x + dx * Math.cos(yaw) + dz * Math.sin(yaw), z: z - dx * Math.sin(yaw) + dz * Math.cos(yaw), r: 3.6, k: 0.95 });
   });
-  for (const p of of('hut')) { const [x, z] = at(p); stand('hut', x, z, p.rot ?? 0, { r: 4, h: 2.5 }); dirt.push({ x: x + 3.6 * Math.sin(p.rot ?? 0), z: z + 3.6 * Math.cos(p.rot ?? 0), r: 3, k: 0.9 }); }
+  for (const p of of('hut')) { const [x, z] = at(p); stand('hut', x, z, p.rot ?? 0, { y: floorAt('hut', 0, x, z), r: 4, h: 2.5 }); dirt.push({ x: x + 3.6 * Math.sin(p.rot ?? 0), z: z + 3.6 * Math.cos(p.rot ?? 0), r: 3, k: 0.9 }); }
 
   /** Something that turns or swings on its own: near and middle model, its own matrix. */
   function mover(name, M, casts = true) {
@@ -318,14 +324,15 @@ export function createVillage(ctx) {
   }
   const mills = [], barns = [];
   for (const p of of('windmill')) {
-    const [x, z] = at(p), yaw = p.rot ?? 0, y = H(x, z); stand('mill', x, z, yaw, { r: 7, h: 6, size: 1.25 });
+    const [x, z] = at(p), yaw = p.rot ?? 0, y = floorAt('windmill', 0, x, z); stand('mill', x, z, yaw, { y, r: 7, h: 6, size: 1.25 });
     const m = mover('sails', place(x, y, z, yaw).multiply(new THREE.Matrix4().makeTranslation(0, 8.6, 3.15))); m.a = 0.4; mills.push(m);
     dirt.push({ x: x + 4.2 * Math.sin(yaw), z: z + 4.2 * Math.cos(yaw), r: 3.5, k: 0.9 });
   }
   for (const p of of('barn')) {
-    const [x, z] = at(p), yaw = p.rot ?? 0, y = H(x, z), b = stand('barn', x, z, yaw, { r: 7, h: 3 }), near = (def.props ?? []).filter((o) => o.type === 'barricade' && Math.hypot(at(o)[0] - x, at(o)[1] - z) < 14)[0];
+    const [x, z] = at(p), yaw = p.rot ?? 0, y = floorAt('barn', 0, x, z), b = stand('barn', x, z, yaw, { y, r: 7, h: 3 }), near = (def.props ?? []).filter((o) => o.type === 'barricade' && Math.hypot(at(o)[0] - x, at(o)[1] - z) < 14)[0];
     const wings = [-1, 1].map((s) => { const m = mover(s < 0 ? 'wing_l' : 'wing_r', b.M.clone().multiply(new THREE.Matrix4().makeTranslation(s * 1.55, 0.62, 3.3 + 0.02))); m.side = s; return m; });
     barns.push({ wings, open: near ? 0 : 1, id: near?.id, v: 0 });
+    if (y < tide - 0.4) continue;                                    // nobody lights a lamp under water
     for (const q of b.spots('barnlamp')) flames.push({ x: q.x, y: q.y, z: q.z, strength: 0.5, lit: () => true });
     const [lx, lz] = [x + 4.4 * Math.sin(yaw), z + 4.4 * Math.cos(yaw)]; glow({ x: lx, z: lz }, 0.30, 3.4, Math.sin(yaw), Math.cos(yaw)); dirt.push({ x: lx, z: lz, r: 5, k: 0.95 });
   }
@@ -380,20 +387,20 @@ export function createVillage(ctx) {
   for (const t of yard.values()) { t.x /= t.n; t.z /= t.n; }
 
   /** A line made of pieces of one length that follow the ground. */
-  function line(p, kit, len, size) {
+  function line(p, kit, len, size, tall = 1) {
     const e = lineEnds(level, p); if (!e) return;
     const dx = e.b.x - e.a.x, dz = e.b.z - e.a.z, L = Math.hypot(dx, dz), n = Math.max(1, Math.round(L / len)), k = L / n / len, ux = dx / L, uz = dz / L, yaw = Math.atan2(dx, dz), per = 4;
     for (let c = 0; c < n; c += per) {
       const m = Math.min(n, c + per), t = { name: kit, x: e.a.x + dx * (c + m) / 2 / n, z: e.a.z + dz * (c + m) / 2 / n, r: L / n * per / 2 + 1, size, bits: [[], [], []] }; t.y = H(t.x, t.z) + 1.2;
       for (let i = c; i < m; i++) {
-        const x = e.a.x + dx * i / n, z = e.a.z + dz * i / n, M = place(x, 0, z, yaw).multiply(new THREE.Matrix4().makeScale(1, 1, k)), y0 = [H(x, z), H(x + dx / n, z + dz / n)];
+        const x = e.a.x + dx * i / n, z = e.a.z + dz * i / n, M = place(x, 0, z, yaw).multiply(new THREE.Matrix4().makeScale(1, tall, k)), y0 = [H(x, z), H(x + dx / n, z + dz / n)].map((y) => (marsh ? Math.max(y, tide - 0.7) : y));
         const warp = (q) => { const s = Math.max(0, Math.min(1, ((q.x - x) * ux + (q.z - z) * uz) / (L / n))); q.y += y0[0] + (y0[1] - y0[0]) * s; };
         lods(`${kit}${Math.floor(rnd() * 3)}`).forEach((q, l) => t.bits[l].push([q.solid, M, { warp }]));
       }
       things.push(t);
     }
   }
-  for (const p of of('wall')) line(p, 'vwall', 2.4, 0.7);
+  for (const p of of('wall')) line(p, 'vwall', 2.4, 0.7, def.id !== 'ch01' && p.height ? Math.max(1, p.height / 2.25) : 1);
   for (const p of of('palisade')) line(p, 'pal', 2.2, 0.75);
 
   for (const p of of('bridge')) {                                    // feet stand on the ground: the planks lie just over it (old deck: + 0.1, shoes sank in)
@@ -528,13 +535,13 @@ export function createVillage(ctx) {
     G[TOWER].set(1, 1, 1, tower ? tower.k * (1.25 + 0.06 * Math.sin(time * 7.3)) : 1);
     G[RUNE].set(1, 1, 1, flare * (1 + 0.12 * Math.sin(time * 2.1)));
     G[FEST].set(1, 1, 1, 0.015 + 0.9 * wake);
-    G[BARN].set(1, 1, 1, 0.85);
+    G[BARN].set(1, 1, 1, marsh ? 0 : 0.85);
     if (spill) { spill.material.uniforms.uK.value = tower?.k ?? 0; spill.visible = (tower?.k ?? 0) > 0.02 && Math.hypot(tower.x - eye.x, tower.z - eye.z) < 60; }
     if (tarp) tarp.visible = flare < 0.05;
   }
 
   function moves(dt) {
-    for (const m of mills) { m.a -= dt * (0.42 + 0.10 * Math.sin(time * 0.21)); m.turn.makeRotationZ(m.a); }
+    for (const m of mills) { m.a -= dt * (marsh ? 0.05 : 1) * (0.42 + 0.10 * Math.sin(time * 0.21)); m.turn.makeRotationZ(m.a); }
     for (const b of barns) {
       const go = b.id ? state(b.id, 'broken') : true; b.v += ((go ? 1 : 0) - b.v) * Math.min(1, dt * 1.4); if (go && b.v > 0.995) b.v = 1;
       const breath = 0.012 * Math.sin(time * 0.9) * (1 - b.v);

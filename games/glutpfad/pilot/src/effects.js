@@ -1037,7 +1037,7 @@ export function createEffects() {
       if (a === G.player && a._act?.type === 'dodge') { s.roll += dt * 26; while (s.roll > 1) { s.roll--; kick(a.pos.x + rnd(-0.2, 0.2), groundAt(a.pos.x, a.pos.z, a.pos.y), a.pos.z + rnd(-0.2, 0.2), vx * 0.5, vz * 0.5, 0.9, 0.8); } }
       s.breath -= dt;
       const head = (real.bones.sock_head ?? real.bones.head)?.matrixWorld.elements;
-      if (s.breath < 0 && head && a.alive && d < 13) {
+      if (s.breath < 0 && head && a.alive && d < 13 && !real.tpl.look) {
         s.breath = ash ? rnd(2.2, 3.6) : speed > 3 ? 1.3 : rnd(3.0, 3.8);
         const fx1 = Math.sin(a.yaw), fz1 = Math.cos(a.yaw), y = (real.bones.head?.matrixWorld.elements[13] ?? head[13]) + 0.05 * k, hx = head[12] + fx1 * 0.15 * k, hz = head[14] + fz1 * 0.15 * k;
         if (ash) { for (let i = 0; i < 3; i++) puff(hx, y - 0.02, hz, vx + fx1 * rnd(0.4, 0.8), rnd(-0.15, 0.05), vz + fz1 * rnd(0.4, 0.8), rnd(0.8, 1.3), 0.09, rnd(0.30, 0.48), COLD, 0.20, { drag: 1.7, fade: 0.2, rise: -0.25 }); for (let i = count(4); i > 0; i--) bit(FLAKE, hx, y, hz, vx + fx1 * rnd(0.3, 1), rnd(-0.1, 0.2), vz + fz1 * rnd(0.3, 1), rnd(1, 2), rnd(0.009, 0.020), 0.9, { fall: 0.6, drag: 1.6, turb: 1.5 }); }
