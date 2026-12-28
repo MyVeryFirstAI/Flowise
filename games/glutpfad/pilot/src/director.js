@@ -117,10 +117,29 @@ export function createDirector({ post, onCut }) {
     const at = stage.lines ? stage.lines.findIndex((l, i) => i === talkLine && actorOf(l.who) === who) : -1;
     state.key = `${n}.${at}`;
     const scene = TALKS[n] ?? {}, partner = partnerOf(stage.lines, talkLine, who);
-    return { scene, def: scene.lines?.[talkLine] ?? talkShot(who, partner, shot), dur: 9, stage, talk: true, partner };
+    return { scene, def: there(scene.lines?.[talkLine]) ?? talkShot(who, partner, shot), dur: 9, stage, talk: true, partner };
+  }
+  /** Pictures of somebody who is not here any more are left out. */
+  function there(def) {
+    if (!def) return null;
+    const cuts = (Array.isArray(def) ? def : [def]).filter((c) => !c.on || actorOf(c.on)?.group);
+    return cuts.length ? cuts.map((c, i) => (i ? c : { ...c, at: 0 })) : null;
   }
   let talkLine = 0;
   G.events.on('dialogue:line', ({ index }) => { talkLine = index; });
+  // Who gets a farewell lies there until it is said (chapters.js, rest).
+  let resting = null;
+  G.events.on('boss:end', ({ actor }) => {
+    const until = chapterInfo().rest?.[actor?.typeId];
+    if (until === undefined || actor.alive !== false) return;
+    resting = { actor, until, k: 0 }; actor.corpseTime = Infinity;
+  });
+  function rest(dt) {
+    const { actor, until } = resting;
+    resting.k = Math.min(1, resting.k + dt * 0.45); actor.visual?.real?.calm?.(resting.k);
+    if (!actor.removed && G.enemies.includes(actor) && G.script.beatIndex <= until) return;
+    actor.corpseTime = actor.deadT; resting = null;
+  }
   // The runner of the story hears of a new line before this module does: take the number from the source.
   const talk = G.script?.talk, line = talk?.line?.bind(talk);
   if (line) talk.line = (lines, index) => {
@@ -184,7 +203,7 @@ export function createDirector({ post, onCut }) {
     if (c.from) return { from: at3(c.from), to: c.to ? at3(c.to) : null, look: at3(c.look), lookTo: c.lookTo ? at3(c.lookTo) : null, fov: c.fov ?? 40, fovTo: c.fovTo ?? c.fov ?? 40 };
     const who = actorOf(c.on), of = actorOf(c.of);
     if (!who?.group) return null;
-    const eyes = standing(who, new THREE.Vector3()), fov = c.fov ?? 30, tan = Math.tan(fov * DEG / 2);
+    const eyes = (c.lying ? eyesOf : standing)(who, new THREE.Vector3()), fov = c.fov ?? 30, tan = Math.tan(fov * DEG / 2);
     let base = eyes.clone();
     if (c.two) { const b = actorOf(c.two); if (b) base.lerp(standing(b, _a), c.share ?? 0.5); }
     const axis = of && c.talk ? facing(who, of) : of ? Math.atan2(of.pos.x - who.pos.x, of.pos.z - who.pos.z) : c.yaw !== undefined ? c.yaw * DEG : (who.yaw ?? 0) + (c.turn ?? 0) * DEG;
@@ -468,6 +487,7 @@ export function createDirector({ post, onCut }) {
   return {
     state, eyesOf, get own() { return own; },
     update(dt) {
+      if (resting) rest(dt);
       const camera = G.camera, on = cam.mode === 'cinematic';
       if (leaving) leave(camera); else if (fresh) { fresh = false; if (!on) { post().cut(); onCut?.(); } }
       if (!on) { state.on = false; own = null; KEY.uKeyC.value.setScalar(0); if (post().focus?.mine) post().focus = null; return; }

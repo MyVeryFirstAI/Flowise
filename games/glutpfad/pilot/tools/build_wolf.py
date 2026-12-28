@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """build_wolf - the wolves of chapter 2: Fahlwolf (pack) and Grauzahn, der Rudelvater. Own sculpture, no scans, no foreign meshes.
 
-  . env.sh;  $PY pilot/tools/build_wolf.py fahlwolf|grauzahn [--out dir] [--flat]
+  . env.sh;  $PY pilot/tools/build_wolf.py fahlwolf|grauzahn [--out dir] [--shape|--thin]
 
 The animal is a distance field: bones and muscles as tapered capsules and lofts that melt into each other (Field), turned into a mesh
 by surface nets, cut into UV pieces, thinned out, painted per texel from its own place on the body (coat pattern, hair by following

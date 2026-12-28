@@ -21,9 +21,9 @@ export const DAWN = 48 * Math.PI / 180, NAMES2 = { title: 'edge', start: 'edge' 
 export const rocky = (x, z) => (z > 372 && z < 486 ? 0.24 : z > 340 && z < 372 ? 0.45 : 0.93);
 const reaches = new Map();
 /** Reach of a tier in the wood: four times as many trees stand near the way as in the open country, so they turn into simpler ones earlier. */
-export const reach = (R, z = 0) => {                 // around the clearing the trees stand in the open and in many eyes at once: there they turn coarse a little sooner
-  if (!reaches.has(R)) reaches.set(R, [[0.84, 0.90, 1], [0.68, 0.76, 0.86]].map(([mid, shade, near]) => ({ ...R, mid: R.mid * mid, shade: R.shade * shade, near: R.near * near })));
-  return reaches.get(R)[z > 500 ? 1 : 0];
+export const reach = (R, z = 0) => {                 // from the end of the ravine to the clearing the trees stand in the open and in many eyes at once: there they turn coarse a little sooner
+  if (!reaches.has(R)) reaches.set(R, [[0.84, 0.90, 1], [0.68, 0.76, 0.86]].map(([mid, shade, near]) => ({ ...R, mid: R.mid * mid, shade: R.shade * shade, near: R.near * near, cover: R.cover * 0.92 })));
+  return reaches.get(R)[z > 440 ? 1 : 0];
 };
 /** How smooth the banks are: earth in the wood, broken rock at the ravine. */
 export const soft = (x, z) => 0.50 * (1 - smooth(362, 378, z) * smooth(494, 480, z));

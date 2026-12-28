@@ -104,7 +104,7 @@ function furDetail() {
 const PARS = 'uniform vec4 uBeast;                                       // strength of cracks, of the eyes, calm 0..1, of the ridge\nuniform vec3 uCoat;\n';
 /** Skin with all its small parts: light in the cracks and eyes (R, G of the emissive picture), wet nose, eyes and teeth. */
 const PELT = /* glsl */`
-        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.10)) * uCoat * vec3(0.96, 1.0, 0.96);                               // the light on figures is soft: keep the drawing of the coat
+        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.10)) * uCoat * vec3(0.96, 1.0, 0.96) * mix(0.88, 0.62, smoothstep(4.0, 9.0, length(vViewPosition)));                               // the light on figures is soft: keep the drawing of the coat
         #ifdef USE_EMISSIVEMAP
         {
           vec3 rE = texture2D(emissiveMap, vEmissiveMapUv).rgb;
@@ -144,7 +144,8 @@ function beastMaterial(src, effects, own, soft = false) {
           diffuseColor.a *= smoothstep(0.0, 0.16, 1.0 - vHair.x - 0.55 * smoothstep(0.25, 0.75, rEnd));
           diffuseColor.a *= mix(0.80 * smoothstep(0.0, 0.3, vHair.x) * (1.0 - smoothstep(4.0, 7.0, length(vViewPosition))), 1.0, smoothstep(0.02, 0.10, vHair.y));        // from afar the painted coat alone is calmer
         }`)
-        .replace('step(0.02, vHair.w)', '0.0').replace('float rGraze = 1.0 -', `diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.06)) * uCoat * vec3(0.60, 0.625, 0.61);                    // as dark as the painted coat between the locks
+        .replace('mix(1.0, sinL, 0.65)', 'mix(1.0, sinL, 0.20)').replace('step(0.02, vHair.w)', '0.0')            // moon from above along hanging hair: the locks must not go darker than the skin beside them
+        .replace('float rGraze = 1.0 -', `diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.06)) * uCoat * vec3(0.73, 0.76, 0.74) * mix(1.0, 0.88, smoothstep(4.0, 9.0, length(vViewPosition)));                    // as dark as the painted coat between the locks
         {                                                                       // light that smoulders between the roots of the ridge
           float rIn = vHair.w * pow(1.0 - vHair.x, 4.0) * (0.10 + 0.9 * texture2D(uGrain, vRest.zx * 3.1 + vHair.z).r) * (1.0 - uBeast.z);
           totalEmissiveRadiance += (vec3(0.12, 0.44, 0.92) * rIn + vec3(0.35, 0.45, 0.40) * rIn * rIn * rIn) * uBeast.w * uGlow;
@@ -158,7 +159,7 @@ function beastMaterial(src, effects, own, soft = false) {
     }
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `beast-1-${key()}`;
+  mat.customProgramCacheKey = () => `beast-2-${key()}`;
   return mat;
 }
 
@@ -590,12 +591,12 @@ export class BeastBody {
     _e.setFromQuaternion(rig.bones.jaw.quaternion, 'YXZ');
     const clip = 1 - this.loco, pant = this.pant * (0.17 + 0.05 * (this.breath ?? 0)) * (1 - anger * 0.5);
     const jaw = Math.max(clip * Math.max(0, _e.x - 0.03) * (howl ? 1.1 : 0.95), dead ? 0.14 * smooth(0.5, 0.8, t) : Math.max(pant, 0.10 * smooth(0.45, 0.9, anger) * this.loco));
-    this.jaw = damp(this.jaw, jaw, jaw < this.jaw ? 45 : 30, dt); q[JAW].setFromAxisAngle(X, this.jaw - SHUT);
+    this.jaw = damp(this.jaw, jaw * (dead ? 1 - 0.8 * this.calmed : 1), jaw < this.jaw ? 45 : 30, dt); q[JAW].setFromAxisAngle(X, this.jaw - SHUT);
     this.snarl = damp(this.snarl, dead ? 0.15 : howl ? 0.1 : smooth(0.35, 0.85, anger) * (0.9 + 0.1 * Math.sin(this.time * 17)), 12, dt);
     let shut = 0;
     if (this.blinkP >= 0) { this.blinkP += dt; shut = this.blinkP < 0.08 ? this.blinkP / 0.08 : 1 - (this.blinkP - 0.08) / 0.14; if (this.blinkP > 0.22) { this.blinkP = -1; shut = 0; this.blinkT = 1.5 + Math.random() * 5; } } else if ((this.blinkT -= dt) <= 0) this.blinkP = 0;
     if (howl) shut = Math.max(shut, 0.75 * smooth(0.2, 0.36, t) * (1 - smooth(0.8, 0.92, t)));
-    if (dead) shut = Math.max(shut, 0.85 * smooth(0.6, 1, t)); else shut = Math.max(shut, 0.22 * anger, 0.25 * this.calmed);
+    if (dead) shut = lerp(Math.max(shut, 0.85 * smooth(0.6, 1, t)), 0.12, this.calmed); else shut = Math.max(shut, 0.22 * anger, 0.25 * this.calmed);
     for (const m of this.faces) { const D = m.morphTargetDictionary, I = m.morphTargetInfluences; if ('snarl' in D) I[D.snarl] = this.snarl; if ('blink' in D) I[D.blink] = shut; }
     // ears: forward and turning when he listens, laid back when he strikes or is hit
     const back = dead ? 0.7 : /^(attack|special3|roar|hit|stagger)/.test(name) ? 1 : howl ? 0.8 : name === 'special2' || this.gait.run > 0.5 ? 0.75 : 0;

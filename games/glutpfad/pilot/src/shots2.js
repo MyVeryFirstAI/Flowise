@@ -26,9 +26,14 @@ export const SCENES = {
 
 /** Single lines of dialogue boxes with a picture of their own: step → { lines: { index: shot } }. Voices without a body are seen only here. */
 export const TALKS = {
+  // Milo begins: his face, not his cloak
+  3: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  15: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  55: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  68: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
   // Three times the forest speaks out of an old tree: the tree, then whoever listens
-  7: { faces: { milo: [149, 106], hero: [149, 106] }, lines: { 0: [{ from: [158.5, 1.1, 100], look: [149, 5.2, 106], to: [157.4, 1.1, 100.8], lookTo: [149, 6, 106], fov: 50, flow: 'on' }, { at: 3.2, on: 'milo', turn: 28, ang: 0, H: 0.9, fov: 30, up: -0.1, x: 0.12, y: 0.32, push: 0.92, mood: { milo: 'awe' } }] } },
-  18: { faces: { milo: [89, 172], hero: [89, 172] }, lines: { 0: [{ from: [98.5, 1.1, 164.5], look: [89, 4.4, 172], to: [97.6, 1.1, 165.3], lookTo: [89, 5.2, 172], fov: 50, flow: 'on' }, { at: 3.2, on: 'milo', turn: 28, ang: 0, H: 0.9, fov: 30, up: -0.1, x: 0.12, y: 0.32, push: 0.92, mood: { milo: 'tender' } }] } },
+  7: { faces: { milo: [149, 106], hero: [149, 106] }, lines: { 0: [{ from: [158.5, 1.1, 100], look: [149, 5.2, 106], to: [157.4, 1.1, 100.8], lookTo: [149, 6, 106], fov: 50, flow: 'on' }, { at: 3.2, on: 'milo', turn: -30, ang: 0, H: 0.72, fov: 28, up: -0.1, x: 0.12, y: 0.3, push: 0.92, mood: { milo: 'awe' } }] } },
+  18: { faces: { milo: [89, 172], hero: [89, 172] }, lines: { 0: [{ from: [98.5, 1.1, 164.5], look: [89, 4.4, 172], to: [97.6, 1.1, 165.3], lookTo: [89, 5.2, 172], fov: 50, flow: 'on' }, { at: 3.2, on: 'milo', turn: -30, ang: 0, H: 0.72, fov: 28, up: -0.1, x: 0.12, y: 0.3, push: 0.92, mood: { milo: 'tender' } }] } },
   28: { faces: { milo: [168, 210], hero: [168, 210] }, lines: {
     0: [{ from: [174.6, 1.0, 219], look: [168, 4, 210], to: [174, 1.05, 218], lookTo: [168, 4.6, 210], fov: 50, flow: 'on' }, { at: 2.6, on: 'milo', turn: 26, ang: 0, H: 0.76, fov: 28, up: -0.1, x: 0.1, y: 0.3, push: 0.94, mood: { milo: 'grief' } }],
     2: { on: 'milo', of: 'hero', ang: 34, H: 0.72, fov: 28, up: -0.02, x: -0.08, y: 0.28, push: 0.94, talk: true },
@@ -37,7 +42,12 @@ export const TALKS = {
   61: { faces: { milo: [205, 329], hero: [205, 329] }, lines: { 0: { on: 'milo', turn: 30, ang: 0, H: 1.0, fov: 30, up: -0.1, x: 0.14, y: 0.32, push: 0.92, mood: { milo: 'grief' } } } },
   // The clearing: moon, flowers, bones – and who lies between them
   75: { lines: {
-    0: [{ from: [184.4, 0.55, 541], look: [192, 1.2, 562], to: [185.4, 0.6, 544], lookTo: [192, 1.3, 562], fov: 34, flow: 'on' }, { at: 3.4, on: 'milo', of: 'hero', ang: 34, H: 0.86, fov: 30, up: -0.1, x: -0.12, y: 0.32, push: 0.94, talk: true }],
+    0: [{ from: [187.0, 0.7, 549], look: [191.6, 1.25, 562], to: [187.8, 0.75, 551], lookTo: [191.8, 1.3, 562], fov: 32, flow: 'on' }, { at: 3.4, on: 'milo', of: 'hero', ang: 34, H: 0.86, fov: 30, up: -0.1, x: -0.12, y: 0.32, push: 0.94, talk: true }],
     1: [{ on: 'hero', of: 'grauzahn', ang: 26, H: 0.95, fov: 30, up: -0.06, x: 0.14, y: 0.32, push: 0.94 }, { at: 3.2, from: [187.4, 1.0, 551.5], look: [192, 1.5, 562], to: [188, 1.0, 553], lookTo: [192, 1.6, 562], fov: 32, flow: 'on' }],
+  } },
+  // Farewell: for a moment his eyes are brown again. He lies there until Milo is done (chapters.js, rest).
+  77: { lines: {
+    0: [{ on: 'grauzahn', lying: true, turn: 6, ang: 0, H: 0.56, fov: 28, up: 0.46, low: 0.35, x: 0.04, y: 0.3, push: 0.86 }, { at: 3.4, on: 'milo', of: 'grauzahn', ang: 32, H: 0.74, fov: 28, up: -0.12, x: 0.1, y: 0.3, push: 0.94, talk: true, mood: { milo: 'grief' } }],
+    1: { on: 'milo', of: 'grauzahn', ang: 40, H: 0.95, fov: 30, up: 0.05, x: -0.12, y: 0.3, push: 0.95, talk: true, mood: { milo: 'tender' } },
   } },
 };

@@ -174,7 +174,8 @@ const PARTS = {
       await settle(); const a = await s.page.evaluate(() => window.__pilot.audit()); say(!Object.keys(a.old).length, `no old thing${Object.keys(a.old).length ? `: ${JSON.stringify(a.old).slice(0, 300)}` : ''}`); trail.push(await s.page.evaluate(mem));
       await s.page.evaluate(async () => { const P = window.__pilot; await P.G.game.playChapter(0); }); await settle(); trail.push(await s.page.evaluate(mem));
       await s.page.evaluate(async () => { const P = window.__pilot; await P.G.game.playChapter(1); }); await settle(); trail.push(await s.page.evaluate(mem));
-      say(trail[3].t <= trail[1].t + 6 && trail[3].g <= trail[1].g + 12 && Math.abs(trail[3].objects - trail[1].objects) < 60, `there and back leaves nothing behind: ${trail.map(text).join(' → ')}`); quiet(s);
+      for (const n of [0, 1]) { await s.page.evaluate(async (n) => { const P = window.__pilot; await P.G.game.playChapter(n); }, n); await settle(); trail.push(await s.page.evaluate(mem)); }        // what stays once is kept for later; what stays every time is lost
+      say(trail[5].t <= trail[3].t + 3 && trail[5].g <= trail[3].g + 6 && Math.abs(trail[5].objects - trail[3].objects) < 60, `there and back leaves nothing behind: ${trail.map(text).join(' → ')}`); quiet(s);
     } finally { await s.close(); }
   },
   async shots() {

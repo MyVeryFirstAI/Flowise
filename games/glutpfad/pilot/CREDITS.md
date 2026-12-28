@@ -256,6 +256,43 @@ Werkzeug: Python mit numpy (BSD) und Pillow (MIT-CMU). Alles neu bauen: `python 
 
 Die Wirkungen der Helden (`pilot/src/effectsHeroes.js`: aufbrechende Erde, eingebrannte Lampenzeichen, Dornenranken, Tau, Feuerzunge, Glutwelle) sind im Programm gebaut und benutzen nur die Bilder oben; das Lampenzeichen folgt der Zeichnung des fertigen Spiels.
 
+## Dinge des zweiten Kapitels (`pilot/assets/world/things2.glb`)
+
+Gebaut mit `pilot/tools/world_things2.py` (dazu `world_objects.py`, `world_village.py`, `world_mesh.py`, `world_models.py`, `world_common.py`), gezeichnet von `pilot/src/worldThings2.js`; Truhen, Boot, Feuerstelle, Runensteine, Wegweiser, Zaun, Fass und Kiste sind die Modelle des ersten Kapitels. Neue Bilder gibt es nicht: alles benutzt die vorhandenen Bildschichten `s0`–`s17`. Verwendet wurden nur gemeinfreie Daten (CC0 1.0).
+
+| Was | Quelle | Lizenz | Was daraus wurde |
+| --- | --- | --- | --- |
+| Scan `rock_moss_set_02` | Poly Haven, https://polyhaven.com, über den Spiegel https://github.com/zuujis-cc0 | CC0 1.0 | bemooste Steine am Fuß von Hütte, Meilern, Wegsteinen, Mauern und Zelt |
+
+Eigene Arbeit: Köhlerhütte, zwei ausgebrannte Meiler, Kohlenkarren, Karren des Verirrten, drei Steine der Berührung mit eingeritzten Bäumen, elfischer Wegstein mit Schrift, Torbogen, Säulenrest, Mauern, Wurzeltor mit lebenden Wurzeln, Zelt, Käfig, Baumstümpfe mit Harz.
+
+## Wichtschamane, Irrlicht und Kampfeffekte im Flüsterwald (`pilot/assets/schamane.glb`, feinere Fassung für Ultra: `pilot/assets/ultra/schamane.glb`)
+
+Gebaut mit `pilot/tools/build_wicht.py schamane` (`pilot/tools/foe_schamane.py`, `foe_gear.py`, `charlib.py`). Es kam keine neue fremde Quelle hinzu: Körper, Haut und Stoff sind die des Fahlwichts (siehe dessen Abschnitt; alles CC0 1.0), die Bilder von Haut und Lumpen werden zur Laufzeit aus `pilot/assets/wicht.glb` geliehen.
+
+| Was | Quelle | Lizenz | Was daraus wurde |
+| --- | --- | --- | --- |
+| Körper, Haut, Lumpen | Fahlwicht dieses Projekts, darin MakeHuman/MPFB2 (nur Daten) und Poly Haven | CC0 1.0 | auf ein krummeres Skelett gezogen, neu abgetastet, längere Lumpen und Umhang |
+
+Eigene Arbeit: Kapuze, Laternenmaske, Wurzelkranz, Federn, Rabenschädel und Knochenschmuck, Kette mit Löschhütchen, Stab aus verkohlter Wurzel mit kalter Glut, alle Bemalung des Zubehörs.
+
+Das Irrlicht (`pilot/src/realWisp.js`) und die Effekte (`pilot/src/effectsForest.js`) sind reiner eigener Programmcode ohne Dateien; sie verwenden die Bilder in `pilot/assets/fx` (siehe Abschnitt der Effekte).
+
+## Fahlwölfe und Grauzahn (`pilot/assets/fahlwolf.glb`, `pilot/assets/grauzahn.glb`)
+
+Eigene Arbeit ohne fremde Netze, Scans oder Bilder: Körper als Abstandsfeld aus Knochen und Muskeln geformt, Fell, Narben, Brandstellen, Augen, Gebiss und Krallen gerechnet und gemalt mit `pilot/tools/build_wolf.py` (dazu `charlib.py`), Gelenke und Gewichte ebenda, Gangarten, Blick, Ohren, Rute und Sturz in `pilot/src/realBeast.js`. Es gibt keine Quellen Dritter.
+
+## Der Flüsterwald (Kapitel 2): Bäume, Totholz, Pilze, Knochen, Schlucht, Luft
+
+Für das zweite Kapitel sind keine fremden Dateien dazugekommen. Alle neuen Formen entstehen beim Laden aus Regeln in `pilot/src/worldForest.js`:
+
+| Im Spiel | Woraus |
+| --- | --- |
+| alte Bäume, tote Bäume, die drei Wahrzeichen (gespaltene Eiche, krumme Eiche über dem Fels, große Weide) | eigene Formen; Rinde und Blätter sind die Bilder `s8`, `s2` und `plants.webp` aus `world.md` (Poly Haven, CC0 1.0) |
+| Leuchtpilze, Knochen, ferne Stämme und Stümpfe | eigene Formen und eigener Farbcode; Knochen mit der Körnung `s5` aus `world.md` |
+| Wände der Schlucht | Felsformen `cliff*` aus `world.glb` (siehe `world.md`), neu aufgestellt |
+| Moos, Mond, Spiegelmond, Glühwürmchen, Nebelschleier | eigener Shadercode |
+
 ## Laufzeit des Grafik-Piloten
 
 | Was | Quelle | Lizenz |
