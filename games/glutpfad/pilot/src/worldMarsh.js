@@ -82,7 +82,7 @@ export function plantWood(level, houses, land) {
     const x = (i + (rnd() - 0.5) * 0.9) * step, z = (j + (rnd() - 0.5) * 0.9) * step, e = T.edgeAt(x, z), r = rnd(), free = rnd();
     if (e < 1.6 || e > 60 || x < 1 || z < 1 || x > sx - 1 || z > sz - 1 || H(x, z) < WATER + 0.12 || houses.some((o) => Math.hypot(x - o.x, z - o.z) < Math.max(o.w, o.d) * 0.6 + 3)) continue;
     const thick = noise(x / 23, z / 23, 7) * 0.7 + noise(x / 9, z / 9, 8) * 0.3, dens = 0.03 + 0.62 * smooth(0.46, 0.66, thick) * smooth(1, 6, e);
-    if (r > dens || land.open(x, z) > free || near(x, z, 2.2)) continue;
+    if (r > dens || land.open(x, z) > free || near(x, z, 2.2) || level.toDeck(x, z) < 2.6) continue;
     const zone = noise(x / 17, z / 17, 3), k = zone > 0.62 ? choose([BIRCH, 0.62], [DEAD, 0.16], [ALDER, 0.22]) : zone < 0.36 ? choose([WILLOW, 0.42], [ALDER, 0.40], [DEAD, 0.18]) : choose([ALDER, 0.44], [BIRCH, 0.24], [BROAD, 0.10], [WILLOW, 0.14], [DEAD, 0.08]);
     put(x, z, k, k === DEAD ? 0.45 + rnd() * 0.55 : k === BIRCH ? 0.55 + rnd() * 0.45 : 0.45 + rnd() * 0.50);
   }

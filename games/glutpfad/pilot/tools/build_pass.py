@@ -416,7 +416,7 @@ def build_upper():
             out.append((lo_(r_, -math.pi, math.pi) * R0, lo_(r_, .03, .08), math.pi / 2 + r_.normal(0, .2), lo_(r_, .09, .15), lo_(r_, .008, .012), k * lo_(r_, .003, .006), r_.normal(0, .3)))
             out.append((lo_(r_, -math.pi, math.pi) * R0, L1 + L2 * (T_CUFF - 1.12), math.pi / 2 + r_.normal(0, .3), lo_(r_, .08, .15), lo_(r_, .007, .011), k * lo_(r_, .003, .007), r_.normal(0, .3)))
         for i in range(12):
-            out.append((lo_(r_, -math.pi, math.pi) * R0, lo_(r_, .08, L1 + L2 * (T_CUFF - 1.1)), (1 if (i % 3) else -1) * sd * lo_(r_, .25, .75), lo_(r_, .12, .20), lo_(r_, .010, .016), k * lo_(r_, .003, .006), r_.normal(0, .4)))
+            out.append((lo_(r_, -math.pi, math.pi) * R0, lo_(r_, .04, max(.06, L1 + L2 * (T_CUFF - 1.1))), (1 if (i % 3) else -1) * sd * lo_(r_, .25, .75), lo_(r_, .12, .20), lo_(r_, .010, .016), k * lo_(r_, .003, .006), r_.normal(0, .4)))
         return out
     d_ = arm_folds(fv, spec) + (fbm(fv * 20, 3, 5) - .5) * .004
     return fv + fn * d_[:, None], ff, sim[:len(v)], f, w_body[used]
@@ -1028,9 +1028,9 @@ if WEAR('pauldron'):
         return G, N
     for s in T['pauldron']:
         k = HK * (1.12 if WHO == 'schlaeger' else 1.0)
-        lame('lame2' + s, s, .105 * k, .185 * k, .012, .0140, 1.25, 3)
-        lame('lame1' + s, s, .050 * k, .130 * k, .018, .0190, 1.36, 3)
-        lame('cap' + s, s, -.070 * k, .072 * k, .011, .0260, 1.44, sg(8, 6), bulge=.007)
+        lame('lame2' + s, s, .105 * k, .185 * k, .020, .0230, 1.25, 3)
+        lame('lame1' + s, s, .050 * k, .130 * k, .025, .0270, 1.36, 3)
+        lame('cap' + s, s, -.070 * k, .072 * k, .013, .0320, 1.44, sg(8, 6), bulge=.007)
 
 # ---- hats and hoods ------------------------------------------------------------------------------------------------------------------------------------------
 # (their shape needs the skull, see build_hat below the hair)
@@ -1705,10 +1705,10 @@ def beard_flow(p, n, t):
 BEARD = ([], [])
 if WEAR('beard'):                                # a full moustache in rows that run outwards from the groove under the nose and hang over the lip
     for row, (y0_, n_, ly_) in enumerate(((-.0600, 9, .35), (-.0560, 9, .6), (-.0525, 9, .85))):
-        for sg in (1, -1):
+        for sgn in (1, -1):
             for x_ in np.linspace(.0018, .0310, n_):
                 x_ = x_ + r_.normal(0, .0008)
-                q = SKINS.out(V(sg * x_, y0_ - 9.0 * max(x_ - .012, 0) ** 1.6 + r_.normal(0, .0006), .02) * HS + V(0, EY, HC[2]), V(0, 0, 1))
+                q = SKINS.out(V(sgn * x_, y0_ - 9.0 * max(x_ - .012, 0) ** 1.6 + r_.normal(0, .0006), .02) * HS + V(0, EY, HC[2]), V(0, 0, 1))
                 t_ = r_.normal(0, .14)
                 c = grow_locks(SKINS, [q], lambda p, n, t: V(math.copysign(1.0, p[0]) * (.40 + t_ + 20 * abs(p[0]) / HS), -1.0 - .7 * t, .1), [r_.uniform(.0150, .0200) * HS * (1 + 15 * x_)], [r_.uniform(.0025, .0055) * HS], [r_.uniform(.0110, .0140) * HS],
                                layer=ly_, segs=3, rng_=r_, roll=.12, stand=.45, taper=.35)
@@ -1997,7 +1997,7 @@ if WEAR('hood') == 'up':                         # rides on a joint of its own: 
             t = r / (nr - 1)
             d = norm(pole * math.cos(th * t) + (e1 * math.sin(f_) + e2 * math.cos(f_)) * math.sin(th * t))
             hit = nh.out(c0, d, .4, default=c0 + d * .085 * HS)
-            rad = max(np.linalg.norm(hit - c0), .078 * HS) + (.0135 + .012 * smoothstep(.45, 1, t) + .012 * smoothstep(0, 1, up) * smoothstep(.2, .8, t) + .004 * math.sin(f_ * 5 + t * 6)) * HS
+            rad = max(np.linalg.norm(hit - c0), .080 * HS) + (.0310 - .006 * smoothstep(.5, 1, t) + .012 * smoothstep(.45, 1, t) + .012 * smoothstep(0, 1, up) * smoothstep(.2, .8, t) + .004 * math.sin(f_ * 5 + t * 6)) * HS
             G[r, c] = c0 + d * rad
     G = smooth_grid(G, 3, .45)
     G[:, 0] = G[:, -1] = (G[:, 0] + G[:, -1]) / 2

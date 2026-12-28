@@ -135,7 +135,7 @@ const FLOOR = /* glsl */`
   float pool = smoothstep(0.66, 0.76, soft.r * 0.62 + mids.a * 0.30 + (fine.a - 0.5) * 0.10 + mk.g * 0.18) * (1.0 - rubble);
   stone *= 1.0 - 0.55 * smoothstep(0.0, 0.7, pool); gWet = pool;
   float snow = 0.0; for (int i = 0; i < 3; i++) snow = max(snow, smoothstep(uSnow[i].z, uSnow[i].z * 0.35, distance(P, uSnow[i].xy) + (soft.a - 0.5) * 5.0 + (mids.a - 0.5) * 4.0 + (fine.r - 0.5) * 1.2) * uSnow[i].w);
-  snow = smoothstep(0.10, 0.90, snow * 1.05 + (fine.a - 0.5) * 0.25 + (mids.r - 0.5) * 0.3) * (1.0 - 0.45 * mk.r * smoothstep(0.45, 0.75, mids.r)); snow = max(snow, smoothstep(0.90, 1.0, vK.y)); stone = mix(stone, vec3(0.34, 0.375, 0.43) * (0.84 + 0.24 * fine.a), snow); gWet *= 1.0 - snow;
+  snow = smoothstep(0.10, 0.90, snow * 1.05 + (fine.a - 0.5) * 0.25 + (mids.r - 0.5) * 0.3) * (1.0 - 0.45 * mk.r * smoothstep(0.45, 0.75, mids.r)); snow = max(snow, smoothstep(0.30, 0.62, vK.y + (fine.a - 0.5) * 0.35 + (mids.r - 0.5) * 0.35)); stone = mix(stone, vec3(0.34, 0.375, 0.43) * (0.84 + 0.24 * fine.a), snow); gWet *= 1.0 - snow;
   diffuseColor.rgb = stone * vK.x;
   nq.xy *= (1.0 - 0.95 * smoothstep(0.3, 0.9, pool)) * (1.0 - 0.75 * snow);
   vec3 bent = normalize(gN + vec3(nq.x, 0.0, nq.y) * 1.15);

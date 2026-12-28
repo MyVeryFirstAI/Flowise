@@ -79,9 +79,9 @@ function stonePart(seed) {
 }
 /** A drift of snow, two metres and a half long. */
 function driftPart() {
-  const pos = [], nor = [], k = [], index = [], n = 14, m = 6;
-  const at = (i, j) => { const a = i / n * TAU, v = j / m, r = 1 + 0.14 * Math.sin(a * 3 + 1); return [Math.cos(a) * v * 1.35 * r, 0.36 * (1 - v ** 2) ** 1.4 * (1 + 0.25 * v * Math.cos(a)) - 0.05, Math.sin(a) * v * 0.85 * r]; };
-  for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) { const [x, y, z] = at(i, j), g = 0.95 * (j / m); pos.push(x, y, z); const l = Math.hypot(x * g, 1, z * g); nor.push(x * g / l, 1 / l, z * g / l); k.push(255, 255, 255, 0); }
+  const pos = [], nor = [], k = [], index = [], n = 16, m = 7;
+  const at = (i, j) => { const a = i / n * TAU, v = j / m, r = 1 + 0.16 * Math.sin(a * 3 + 1) + 0.09 * Math.sin(a * 5 + 2.2); return [Math.cos(a) * v * 1.35 * r, 0.36 * (1 - v ** 2) ** 1.4 * (1 + 0.25 * v * Math.cos(a)) - 0.05, Math.sin(a) * v * 0.85 * r]; };
+  for (let j = 0; j <= m; j++) for (let i = 0; i <= n; i++) { const [x, y, z] = at(i, j), g = 0.95 * (j / m); pos.push(x, y, z); const l = Math.hypot(x * g, 1, z * g); nor.push(x * g / l, 1 / l, z * g / l); k.push(255, 255 * (1 - (j / m) ** 2.5), 255, 0); }
   for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1; index.push(a, b, d, a, d, c); }
   return { pos: new Float32Array(pos), nor: new Float32Array(nor), t: Uint8Array.from(k), index: new Uint32Array(index) };
 }
@@ -234,7 +234,7 @@ export async function createThings5(ctx) {
   });
 
   // ── the Große Esse
-  const blazes = [], CAMP = [[0, 0, 1.5, 1, 0], [0.13, -0.10, 1.2, 1, 0.41], ...RING(5, 0.30, 0.8)];
+  const solid = [], blazes = [], CAMP = [[0, 0, 1.5, 1, 0], [0.13, -0.10, 1.2, 1, 0.41], ...RING(5, 0.30, 0.8)];
   if (esse) {
     const s = esse.scale ?? 1, m = stand('great_forge', esse.x, esse.z, esse.yaw, s); soil(esse.x, esse.z, 7, 1);
     const blaze = createGreatFire({ x: esse.x, y: esse.y + 6.9 * s, z: esse.z, scale: s * 1.25, own }); group.add(blaze.group); blazes.push(blaze); esse.blaze = blaze;
@@ -242,7 +242,7 @@ export async function createThings5(ctx) {
     flames.push({ x: esse.x, y: esse.y + 9, z: esse.z, strength: 5, reach: 34, lit: () => burning() && blaze.light > 0, glow: false });
     glows.push({ x: esse.x, y: esse.y + 10.5, z: esse.z, r: 62, k: 30, c: [1, 0.56, 0.24], on: k }, { x: mouth.x, y: mouth.y, z: mouth.z, r: 15, k: 4, c: GLUT, on: k });
     steps.push((dt, camera) => { const on = burning(); if (on !== was) { blaze.set(on, was === null || atOnce(esse, on)); was = on; } blaze.update(dt, camera); });
-    for (const e of [-1, 1]) { const q = out(m, e * 4.6, 0, -4.4); if (cave.edge(q.x, q.z) < 3) stand('bellows', q.x, q.z, esse.yaw + (e > 0 ? Math.PI - 0.6 : 0.6), 1.1); }
+    for (const e of [-1, 1]) { const q = out(m, e * 4.6, 0, -4.4); if (cave.edge(q.x, q.z) < 3) stand('bellows', q.x, q.z, esse.yaw + (e > 0 ? Math.PI - 0.6 : 0.6), 1.1); solid.push(level.addCollider?.({ x: q.x, z: q.z, r: 1.5, h: 2.6 })); }
   }
   for (const o of byId('campfire')) { const me = Object.create(o, { scale: { value: 0.66 } }); soil(o.x, o.z, 3.4, 1); if (kit) { cell(o.x, o.z).add(kit.parts.fest.solid, place(o.x, o.y, o.z, o.yaw, 0.66), drape(o.x, o.z)); kit.burner(me, kit.parts.fest_burn.solid, `fire:${o.id}`, 45); } kit?.hearth?.(o, 0.12, 1.25, CAMP, { low: true, catch: 4, smoke: 0.7, embers: 1.2 }); }
   for (const p of of('torch')) { const m = stand('torch', p.x, p.z, p.yaw, p.s), o = { x: p.x, y: H(p.x, p.z), z: p.z, state: { lit: true }, scale: p.s }; hot('torch_hot', o, m, () => 1, 40); kit?.hearth?.(o, 1.84 * p.s, 0.75, [[0, 0, 0.75, 1.05, 0], [0.04, 0.03, 0.5, 1, 0.4]], { smoke: 0.25, embers: 0.4 }); }
@@ -329,7 +329,7 @@ export async function createThings5(ctx) {
   return {
     types: [], flames, glows, update, movers, parts, blazes, lampSpots,
     setTier(name) { tier = name ?? pilotTier(); const m = mat(); for (const s of [...statics, ...movers.map((x) => x.mesh)]) s.material = m; for (const b of blazes) b.setTier?.(); eye.set(1e9, 0, 0); },
-    dispose() { for (const m of meshes) m.removeFromParent(); for (const b of blazes) b.dispose?.(); },
+    dispose() { for (const id of solid) level.removeCollider?.(id); for (const m of meshes) m.removeFromParent(); for (const b of blazes) b.dispose?.(); },
   };
 }
 const drift = driftPart();

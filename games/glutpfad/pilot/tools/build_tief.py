@@ -177,10 +177,12 @@ def steinling():
     S.warp = lambda p: (np.stack([fbm(p * 5 + i * 9.1, 2, 70 + i) for i in range(3)], 1) - .5) * .05
     S.apart(0.03)
     S.use('amber').on('chest')
-    S.ball((0, .86, 0), (.27, .24, .22), k=.01, sides=False)
-    S.ball((0, .62, 0), (.21, .18, .17), 'spine', k=.01, sides=False)
-    S.cone((.34, 1.00, 0), (.41, .60, 0), .10, .085, 'upperArm', k=.01)
-    S.cone((.19, .48, 0), (.19, .12, 0), .085, .07, 'thigh', k=.01)
+    S.ball((0, .86, 0), (.25, .22, .19), k=.01, sides=False)
+    S.ball((0, .62, 0), (.185, .16, .145), 'spine', k=.01, sides=False)
+    S.cone((.36, 1.00, 0), (.43, .72, 0), .070, .058, 'upperArm', k=.01)
+    S.cone((.43, .74, 0), (.45, .40, .02), .058, .062, 'foreArm', k=.01)
+    S.cone((.19, .48, 0), (.195, .27, 0), .066, .056, 'thigh', k=.01)
+    S.cone((.195, .27, 0), (.20, .10, .01), .056, .055, 'shin', k=.01)
     S.use('rock')
     rock(S, (-.02, .955, -.05), (.385, .275, .285), 40, 'chest', faces=16, sides=False, k=.012, deep=.62)
     rock(S, (-.06, .930, .17), (.260, .170, .125), 41, 'chest', sides=False, k=.006, deep=.62)
@@ -200,7 +202,7 @@ def steinling():
     rock(S, (.005, 1.235, .165), (.150, .050, .110), 51, sides=False, k=.012)
     rock(S, (-.005, 1.075, .195), (.105, .058, .085), 52, sides=False, k=.010)
     S.use('in').ball((.060, 1.172, .262), (.034, .024, .050), k=.006, sub=True)
-    S.use('amber').ball((.058, 1.170, .218), .023, k=.002)
+    S.use('eye').ball((.058, 1.170, .226), .024, k=.002)
     # arms
     S.use('rock')
     rock(S, (.445, 1.035, -.01), (.175, .165, .180), 53, 'upperArm', k=.012, faces=14)
@@ -248,12 +250,13 @@ def steinling():
         c, h, r = mixed(col, ((lerp(C(.20, .185, .165), C(.33, .31, .28), k[:, None]), .001 * k, np.full(len(k), .95)), dust * .75))
         c = c * lerp(.45, 1, smoothstep(.10, .55, P.p[:, 1] + (P.noise(8, 2, 83) - .5) * .3))[:, None]                    # feet black from the coal dust of the halls
         e = np.clip(t('amber') * 1.2, 0, 1)
+        gap = veins(P.p, 6, .10, 9) * .55 + .45 * smoothstep(.55, .25, P.ao)
         cr = t('crystal')
         tip = np.clip(.35 + .65 * k, 0, 1)
-        c = lerp(lerp(c, C(.45, .22, .06), e[:, None]), lerp(C(.40, .17, .04), C(.62, .34, .10), k[:, None]), cr[:, None])
+        c = lerp(lerp(c, C(.16, .085, .03), e[:, None]), lerp(C(.40, .17, .04), C(.62, .34, .10), k[:, None]), cr[:, None])
         r = lerp(lerp(r, .4, e), .12, cr)
         v = veins(P.p, 5, .022, 8) * t('rock') * smoothstep(.50, .66, P.noise(2.6, 2, 84))
-        heat = np.clip(np.maximum(np.maximum(e * (.55 + .5 * k), cr * .16 * tip), v * .45), 0, 1)
+        heat = np.clip(np.maximum(np.maximum(e * (.10 + .85 * gap), cr * .16 * tip), np.maximum(v * .45, t('eye') * 1.1)), 0, 1)
         P.metal = np.zeros(len(k))
         return c, h * (1 - np.maximum(e, cr)), r, np.repeat(heat[:, None], 3, 1)
     dens = lambda p: 1 + .5 * ((p[:, 1] > 1.05) & (p[:, 2] > .08))
@@ -485,7 +488,7 @@ def rag_picture(size=(512, 512), seed=9):
     hole = smoothstep(.70, .66, (fbm(P * 1.6 + 3, 3, 403).reshape(H, W)) + .10 * y)
     a = smoothstep(0, .02, end - y) * smoothstep(0, .02, side) * hole
     weave = .75 + .25 * np.sin(x * W * 1.6) * np.sin(y * H * 1.6)
-    tone = lerp(C(.115, .080, .062), C(.052, .044, .040), smoothstep(.25, .75, n)[..., None]) * weave[..., None]
+    tone = lerp(C(.080, .055, .042), C(.036, .030, .027), smoothstep(.25, .75, n)[..., None]) * weave[..., None]
     burn = smoothstep(.16, .0, end - y) + smoothstep(.05, .0, side) * y
     tone = lerp(tone, np.zeros(3) + .008, np.clip(burn, 0, 1)[..., None])
     return np.concatenate([np.clip(lin_srgb(tone), 0, 1), a[..., None]], 2).astype(np.float32)

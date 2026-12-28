@@ -265,15 +265,16 @@ class Sculpt(Field):
         names = list(dict.fromkeys(self.tags))
         no = np.array([names.index(t) for t in self.tags])
         q = v if self.warp is None else v + self.warp(v)
-        out = np.zeros(len(v), int)
+        out, deep = np.zeros(len(v), int), np.zeros(len(v))
         for ii, its, D in self.each(q):
+            deep[ii] = D.min(0)                                    # below the skin of what was there before the cut
             out[ii] = no[np.asarray(its)[D.argmin(0)]]
         for i, it in enumerate(self.items):                       # what is cut out shows on the walls of the hole
             if it[3] and self.tags[i].startswith('in'):
                 s = self.place(q, it[4])
                 j = np.nonzero(((s > it[5]) & (s < it[6])).all(1))[0]
                 if len(j):
-                    j = j[it[0](s[j]) < .012]
+                    j = j[(it[0](s[j]) < .012) & (deep[j] < -.0035)]
                     out[j[~np.isin(out[j], [names.index(x) for x in names if x in ('eye', 'tooth', 'heart')])]] = no[i]
         return out, names
 
@@ -646,10 +647,10 @@ def finish(S, out, box, h, tris, relief, paint, extra=(), extra_mats=None, mater
         v, f = surface_nets(S.at, *box, h[1], 1.6)
         return dict(v=v, f=f, T=S.tag_at(v)[0])
     names = list(dict.fromkeys(S.tags))
-    a = cached(who + '-mid', ['w2', probe, h[0], rounds, soft, S.tags, [str(i[2]) for i in S.items if not callable(i[2])]], coarse)
+    a = cached(who + '-mid', ['w3', probe, h[0], rounds, soft, S.tags, [str(i[2]) for i in S.items if not callable(i[2])]], coarse)
     mv, mf, T, W = a['v'], a['f'], a['T'], a['W']
     mv2 = mv + vertex_normals(mv, mf) * relief(mv, vertex_normals(mv, mf), T, names)[:, None]
-    a = cached(who + '-fine', [probe, h[1], S.tags], fine)
+    a = cached(who + '-fine', ['w3', probe, h[1], S.tags], fine)
     hv, hf, HT = a['v'], a['f'], a['T']
     hn = vertex_normals(hv, hf)
     hv = hv + hn * relief(hv, hn, HT, names)[:, None]
