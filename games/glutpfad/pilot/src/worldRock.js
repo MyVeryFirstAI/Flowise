@@ -186,9 +186,10 @@ export function planBoulders(level, parts, place) {
   const T = level.terrain, rnd = makeRandom(91), out = [], small = [];
   const made = (level.chapter?.props ?? []).filter((p) => /^(market_stall|palisade|lorestone|statue|gate|bridge|cart|boat|well|barricade|ruin_pillar)$/.test(p.type)).map((p) => (p.from ? [...p.from, ...p.to, 1.4] : [...(typeof p.at === 'string' ? level.chapter.pois[p.at] : p.at), ...(typeof p.at === 'string' ? level.chapter.pois[p.at] : p.at), 2.6]));
   const byHand = (x, z) => made.some(([a, b, c, d, r]) => { const ex = c - a, ez = d - b, t = Math.min(1, Math.max(0, ((x - a) * ex + (z - b) * ez) / (ex * ex + ez * ez || 1))); return Math.hypot(x - a - ex * t, z - b - ez * t) < r; });      // boxes of things that people have built
+  const real = level.chapter?.id === 'ch02' ? level.chapter.props.filter((p) => p.type === 'rock').map((p) => p.at) : null;          // the forest has so much built by hands: there only what is asked for as rock
   for (const c of level.props.colliders) {
     if (c.r !== undefined || !(c.h > 1.6 && c.h < 6) || c.h === 2.3) continue;
-    const x = (c.x1 + c.x2) / 2, z = (c.z1 + c.z2) / 2; if (byHand(x, z)) continue;
+    const x = (c.x1 + c.x2) / 2, z = (c.z1 + c.z2) / 2; if (real ? !real.some(([a, b]) => Math.hypot(x - a, z - b) < 1.2) : byHand(x, z)) continue;
     const L = Math.hypot(c.x2 - c.x1, c.z2 - c.z1), yaw = Math.atan2(c.x2 - c.x1, c.z2 - c.z1), k = out.length % 3;
     const p = parts[`bould${k}_1`].solid.pos; let hx = 0, hy = 0, hz = 0;
     for (let i = 0; i < p.length; i += 3) { hx = Math.max(hx, Math.abs(p[i])); hy = Math.max(hy, p[i + 1]); hz = Math.max(hz, Math.abs(p[i + 2])); }

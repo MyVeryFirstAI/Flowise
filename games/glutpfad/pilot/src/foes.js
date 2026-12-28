@@ -13,9 +13,11 @@ const SETS = {
 };
 const ELITE = { skin: [0.62, 0.64, 0.72], seams: 2.6, cracks: 1.0, fire: 2.0, chest: -8, head: -3, arms: 1.04 };
 const SPEAR = { skin: [0.80, 0.82, 0.88], seams: 1.3, cracks: 0.5, fire: 0.8, chest: 0, head: 0, arms: 1 };
+/** Crooked: chest far forward, the head comes up again to look at you, a little askew. His own ash is pale, the seams colder and dimmer than the ember he carries. */
+const SHAMAN = { skin: [0.92, 0.94, 0.98], seams: 1.15, cracks: 0.7, fire: 0.7, chest: 9, head: -11, tilt: 7, arms: 1.03 };
 /** Shards on joints of their own and the step in which they fall. */
 const LOOSE = [['loose1', 1], ['loose2', 1], ['loose3', 2], ['loose4', 2], ['loose5', 2]];
-const DEG = Math.PI / 180, _q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
+const DEG = Math.PI / 180, _q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export function createFoes({ onBreak = null, onFall = null } = {}) {
@@ -26,7 +28,7 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
     const id = real.tpl.id, n = count++, seed = (n * 0.618034 + 0.13) % 1;
     const s = { id, seed, set: 'abc'[(n * 2) % 3], elite: !!actor.elite, stage: 0, open: [0, 0], flare: 0, beat: 0, fell: false, hot: 0, wasHot: 0, applied: '', real, arms: null };
     looks.set(actor, s);
-    if (id === 'wicht' || id === 'wicht_speer') { const k = 0.94 + 0.12 * ((seed * 7.3) % 1); if (!actor.elite) real.rig.group.scale.multiplyScalar(k); }
+    if (id === 'wicht' || id === 'wicht_speer' || id === 'wicht_schamane') { const k = 0.94 + 0.12 * ((seed * 7.3) % 1); if (!actor.elite) real.rig.group.scale.multiplyScalar(k); }
     return s;
   }
 
@@ -34,7 +36,7 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
     const { real } = s, key = `${s.set}${s.elite}${s.seed}`;
     if (key === s.applied) return;
     s.applied = key;
-    const spear = s.id === 'wicht_speer', def = spear ? SPEAR : s.elite ? ELITE : SETS[s.set], set = s.elite ? 'a' : s.set, tint = 0.92 + 0.16 * ((s.seed * 13.7) % 1);
+    const spear = s.id === 'wicht_speer' || s.id === 'wicht_schamane', def = s.id === 'wicht_schamane' ? SHAMAN : spear ? SPEAR : s.elite ? ELITE : SETS[s.set], set = s.elite ? 'a' : s.set, tint = 0.92 + 0.16 * ((s.seed * 13.7) % 1);
     for (const m of real.materials) {
       const v = m.userData.variant, u = m.userData.uniforms;
       if (v && !spear) m.visible = v === 'elite' ? s.elite : v === set;
@@ -55,15 +57,17 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
     s.hot = to > s.hot ? to : Math.max(to, s.hot - dt * 5);
     if (s.hot === s.wasHot) return; s.wasHot = s.hot;
     for (const m of s.real.materials) { const u = m.userData.uniforms?.uFoe; if (u) { u.value.z = s.def.seams * (1 + 2.6 * s.hot); u.value.w = s.def.fire * (1 + 2.2 * s.hot) + 0.8 * s.hot; } }
+    if (s.id === 'wicht_schamane') for (const m of s.real.materials) if (m.name === 'metal_gear_s') { m.userData.calm ??= m.emissiveIntensity; m.emissiveIntensity = m.userData.calm * (1 + 2.0 * s.hot); }          // ember, fingers of the staff and the panes of his mask
   }
 
   /** Stoop on top of the clip: the bodies write their joints anew for every picture. */
   function hold(s) {
-    const { real, def } = s, k = (s.seed * 3.1) % 1 - 0.5;
+    const { real, def } = s, k = def.tilt ? 0.1 : (s.seed * 3.1) % 1 - 0.5;
     if (!def.chest && !def.head) return;
     const { chest, head } = real.bones, last = s.last ??= [new THREE.Quaternion(0, 0, 0, 0), new THREE.Quaternion(0, 0, 0, 0)];
     if (last[0].equals(chest.quaternion) && last[1].equals(head.quaternion)) return;                  // nothing has written them since: do not bend twice
     last[0].copy(chest.quaternion.multiply(_q.setFromAxisAngle(X, (def.chest + k * 5) * DEG)));
+    if (def.tilt) head.quaternion.multiply(_q.setFromAxisAngle(Z, def.tilt * DEG));
     last[1].copy(head.quaternion.multiply(_q.setFromAxisAngle(X, (def.head - k * 5) * DEG)));
   }
 
@@ -93,7 +97,7 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
     look: (actor) => looks.get(actor) ?? null,
     update(dt) {
       for (const a of G.actors ?? []) {
-        const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash) continue;
+        const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash || real.tpl.def.kind === 'beast') continue;
         let s = looks.get(a); if (!s || s.real !== real) s = meet(a, real);
         if (s.id === 'haeuptling') { wounds(a, s, dt); continue; }
         wear(s); kindle(a, s, dt); hold(s);

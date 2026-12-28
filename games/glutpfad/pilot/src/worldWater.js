@@ -2,7 +2,7 @@
 // net of light) belongs to the ground shader, so every tier sees water; this surface adds mirror, ripples, foam and glints.
 //   const w = createWater({ land, level, stones, step });  w.mesh · w.setFine(bool) · w.dispose()      null when the level has no water
 import * as THREE from '../../src/three.js';
-import { MIRROR, pick, SKY_LOOK, U } from './worldMaterials.js';
+import { MIRROR, pick, SKY_LOOK, STYLE, U } from './worldMaterials.js';
 import { noise, smooth } from './worldScatter.js';
 
 const VERT = /* glsl */`
@@ -12,6 +12,7 @@ attribute vec4 aFlow; varying vec3 vW; varying vec4 vFlow; varying float vDist;
 void main() { vW = position; vFlow = aFlow; vec4 v = viewMatrix * vec4(position, 1.0); vDist = -v.z; gl_Position = projectionMatrix * v; }`;
 const FRAG = (fine) => /* glsl */`
 precision highp sampler2DArray;
+${STYLE.wood ? '#define REAL_WOOD' : ''}
 ${fine ? '#define REAL_RELIEF\nuniform sampler2D tLast; uniform highp sampler2D tLastZ; uniform highp mat4 uLastVP; uniform vec4 uLast;' : ''}
 uniform sampler2DArray tSkies; uniform vec4 uSkyMix; uniform float uSkyTurn; uniform sampler2D tMask; uniform vec3 uEye; uniform float uTime; uniform vec3 uFog; uniform float uDensity; uniform vec3 uSunDir; uniform vec3 uSunNear; uniform vec4 uFires[4]; uniform vec3 uWarm; uniform float uFlick;
 varying vec3 vW; varying vec4 vFlow; varying float vDist;                    // vFlow: direction · speed (xz), depth, foam
@@ -21,6 +22,9 @@ void main() {
   float depth = vFlow.z; if (depth < 0.004) discard;
   float f0 = fract(uTime * 0.42), f1 = fract(uTime * 0.42 + 0.5), k = abs(f0 * 2.0 - 1.0), speed = length(vFlow.xy);
   vec2 rip = mix(ripple(vW.xz, f0), ripple(vW.xz + 3.7, f1), k) + (texture2D(tMask, vW.xz * 0.23 + uTime * vec2(0.013, 0.009)).rg - 0.5) * 0.45;
+#ifdef REAL_WOOD
+  rip *= 0.11;                                                   // black and still: only a breath runs over it
+#endif
   float calm = 1.0 / (1.0 + vDist * 0.045);
   vec3 n = normalize(vec3(rip.x * (0.10 + 0.34 * speed) * calm, 1.0, rip.y * (0.10 + 0.34 * speed) * calm)), v = normalize(vW - uEye);
   vec3 rd = reflect(v, n); rd.y = max(rd.y, 0.015);
@@ -28,7 +32,13 @@ void main() {
   vec3 dusk = vec3(0.010, 0.013, 0.011) + uFog * (0.16 + 0.34 * smoothstep(8.0, 50.0, vDist)), m = mirrorAt(vW + vec3(0.0, 0.03, 0.0), rd, dusk, uFog);
   for (int i = 0; i < 4; i++) { vec3 tf = uFires[i].xyz - vW; float al = dot(tf, rd); if (al > 0.0 && uFires[i].w > 0.0) { vec3 off = tf - rd * al; off.y *= 0.42; m += uWarm * uFires[i].w * uFlick * exp(-dot(off, off) * 5.0); } }
   float az = atan(rd.x, rd.z), wood = 0.16 + 0.17 * texture2D(tMask, vec2(az * 0.42 + vW.x * 0.002, 0.37)).a;       // trees and clouds hide the sun here as in the mirror
+#ifdef REAL_WOOD
+  { vec2 h = vec2(0.67, -0.742); float across = dot(normalize(rd.xz), vec2(-h.y, h.x)), ahead = dot(normalize(rd.xz), h), up = asin(clamp(rd.y, 0.0, 1.0)) - 0.30;          // the mirrored moon: it hangs lower than the real one, where a walker looks at the water
+    float r = length(vec2(across / 0.034, up / 0.040)), seas = texture2D(tMask, vec2(across, up) * 2.0 + 0.23).a;
+    if (ahead > 0.0) m += uSunNear * uSkyMix.z * (smoothstep(1.12, 0.88, r) * (1.5 - 0.9 * smoothstep(0.42, 0.66, seas)) + 0.10 * exp(-r * 0.55)); }
+#else
   m += uSunNear * pow(max(dot(rd, uSunDir), 0.0), 1400.0) * 0.30 * smoothstep(wood, wood + 0.10, rd.y) * (1.0 - uSkyMix.x);
+#endif
   m *= 1.0 / (1.0 + max(dot(m, vec3(0.3, 0.55, 0.15)) - 0.30, 0.0) * 2.2);
   float edge = smoothstep(0.0, 0.045, depth), line = smoothstep(0.075, 0.015, depth);
   float w0 = mix(texture2D(tMask, vW.xz * 0.9 - vFlow.xy * f0 * 0.9).g, texture2D(tMask, vW.xz * 0.9 + 0.41 - vFlow.xy * f1 * 0.9).g, k), w1 = mix(texture2D(tMask, vW.zx * 2.7 - vFlow.yx * f0 * 2.0).r, texture2D(tMask, vW.zx * 2.7 + 0.13 - vFlow.yx * f1 * 2.0).r, k);

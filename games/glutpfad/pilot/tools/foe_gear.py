@@ -114,7 +114,7 @@ class Gear:
         return pack_parts(self.parts, margin, dn)
 
 
-def paint_gear(parts, size, ao, seed=81, soot=1.0):
+def paint_gear(parts, size, ao, seed=81, soot=1.0, more=None):
     """-> colour, tangent normal, occlusion/roughness/metal, emissive (only lamp glass) for the packed parts."""
     A, M, K = np.zeros((size, size, 11), np.float32), np.zeros((size, size), bool), np.full((size, size), -1, np.int16)
     for i, p in enumerate(parts):
@@ -210,6 +210,8 @@ def paint_gear(parts, size, ao, seed=81, soot=1.0):
         fib = fbm(np.stack([(mv[m] / .016 + u[m]) * 26, u[m] * 9 - mv[m] * 90, u[m] * 0], 1), 2, seed + 16)
         col[m] = np.array([.30, .245, .18]) * (.32 + .8 * tw + .7 * (fib - .5))[:, None] * (1 - .5 * smoothstep(.5, .8, n1[m]))[:, None]
         h[m], rough[m] = tw * .0026 + (fib - .5) * .0008, .9
+    if more:                                                               # kinds only one figure has (foe_schamane.py): more(kd, namespace) writes into the arrays
+        more(kd, dict(p=p, q=q, n=n, u=u, v=v, mu=mu, mv=mv, ki=ki, occ=occ, n1=n1, n2=n2, n3=n3, col=col, h=h, rough=rough, metal=metal, em=em, seed=seed))
     dust = smoothstep(.25, .95, n[:, 1] + (n1 - .5) * .8) * (.4 + .8 * n2) * (kd != 'glass') * soot
     col = lerp(col, np.array([.42, .41, .40]), np.clip(dust * .28, 0, .4)[:, None])
     rough = np.clip(rough + dust * .3, 0, 1)

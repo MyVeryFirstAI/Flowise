@@ -772,8 +772,8 @@ def pile():
 
 # ------------------------------------------------------------------ carts, hay, boat, small things
 
-def cart(v):
-    """Body 1.5 × 2.7 on two wheels, shafts to +z. Wheels are pieces 1 and 2 (axle at y .6, z −.2)."""
+def cart(v, bare=False):
+    """Body 1.5 × 2.7 on two wheels, shafts to +z. Wheels are pieces 1 and 2 (axle at y .6, z −.2). bare: without its load (world_things2.py brings another)."""
     M = Mesh(90 + v)
     rng = M.rng
     T = np.array([1.05, .98, .90])
@@ -834,7 +834,7 @@ def cart(v):
         for b in bk:
             M.mesh(b)
         M.pop()
-    if sides:
+    if sides and not bare:
         r2 = np.random.default_rng(3 + v)
         top = .95 if v == 0 else .55
 

@@ -1,0 +1,474 @@
+{
+ "id": "wicht_schamane",
+ "notes": {
+  "who": "Wichtschamane",
+  "file": "pos/rot are model space at rest. In the GLB: joints with these names and parents, no rotation, positions of YOUR body; sockets as empty child nodes sock_<name> of their bone.",
+  "weapons": {
+   "bracketstaff": {
+    "what": "staff of charred root with the cold ember, 1.35 m, point along \"length\"; the ember hangs at the socket focus, 0.17 m before the staff",
+    "bone": "w_bracketstaff",
+    "parent": "handR",
+    "at": [
+     -0.23,
+     0.26455,
+     0.004
+    ],
+    "length": [
+     0,
+     0,
+     1
+    ],
+    "front": [
+     0,
+     -1,
+     0
+    ]
+   }
+  },
+  "weaponAxes": "length / front = directions of the weapon space +Y / +Z in model space at rest",
+  "sockets": [
+   "sock_weaponTip on w_bracketstaff",
+   "sock_focus on w_bracketstaff",
+   "sock_handR on handR",
+   "sock_handL on handL",
+   "sock_back on chest",
+   "sock_head on head",
+   "sock_chest on chest",
+   "sock_armL on foreArmL",
+   "sock_armR on foreArmR",
+   "sock_hipL on hips",
+   "sock_hipR on hips",
+   "sock_lantern on lanternPivot"
+  ],
+  "extraJoints": "eyeL eyeR jaw foreTwistL/R upTwistL/R welcome (CONTRACT.md)",
+  "morphs": "blink mouthOpen, if there is a mouth",
+  "hands": "right hand closed around the staff, the left one free: it draws the spells",
+  "gait": "crooked, hops; comes from the clips; the rest pose stands upright"
+ },
+ "height": 1.32,
+ "radius": 0.3,
+ "groupScale": 1,
+ "bones": [
+  {
+   "name": "root",
+   "parent": null,
+   "pos": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "hips",
+   "parent": "root",
+   "pos": [
+    0,
+    0.40371,
+    0
+   ]
+  },
+  {
+   "name": "spine",
+   "parent": "hips",
+   "pos": [
+    0,
+    0.5136,
+    0
+   ]
+  },
+  {
+   "name": "chest",
+   "parent": "spine",
+   "pos": [
+    0,
+    0.65798,
+    0
+   ]
+  },
+  {
+   "name": "neck",
+   "parent": "chest",
+   "pos": [
+    0,
+    0.84086,
+    0
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "neck",
+   "pos": [
+    0,
+    0.84929,
+    0
+   ]
+  },
+  {
+   "name": "shoulderL",
+   "parent": "chest",
+   "pos": [
+    0.1035,
+    0.8038,
+    0
+   ]
+  },
+  {
+   "name": "upperArmL",
+   "parent": "shoulderL",
+   "pos": [
+    0.23,
+    0.7938,
+    0
+   ]
+  },
+  {
+   "name": "foreArmL",
+   "parent": "upperArmL",
+   "pos": [
+    0.23,
+    0.55327,
+    0
+   ]
+  },
+  {
+   "name": "handL",
+   "parent": "foreArmL",
+   "pos": [
+    0.23,
+    0.33649,
+    0
+   ]
+  },
+  {
+   "name": "thighL",
+   "parent": "hips",
+   "pos": [
+    0.1058,
+    0.3596,
+    0
+   ]
+  },
+  {
+   "name": "shinL",
+   "parent": "thighL",
+   "pos": [
+    0.1058,
+    0.20559,
+    0
+   ]
+  },
+  {
+   "name": "footL",
+   "parent": "shinL",
+   "pos": [
+    0.1058,
+    0.05762,
+    0
+   ]
+  },
+  {
+   "name": "shoulderR",
+   "parent": "chest",
+   "pos": [
+    -0.1035,
+    0.8038,
+    0
+   ]
+  },
+  {
+   "name": "upperArmR",
+   "parent": "shoulderR",
+   "pos": [
+    -0.23,
+    0.7938,
+    0
+   ]
+  },
+  {
+   "name": "foreArmR",
+   "parent": "upperArmR",
+   "pos": [
+    -0.23,
+    0.55327,
+    0
+   ]
+  },
+  {
+   "name": "handR",
+   "parent": "foreArmR",
+   "pos": [
+    -0.23,
+    0.33649,
+    0
+   ]
+  },
+  {
+   "name": "thighR",
+   "parent": "hips",
+   "pos": [
+    -0.1058,
+    0.3596,
+    0
+   ]
+  },
+  {
+   "name": "shinR",
+   "parent": "thighR",
+   "pos": [
+    -0.1058,
+    0.20559,
+    0
+   ]
+  },
+  {
+   "name": "footR",
+   "parent": "shinR",
+   "pos": [
+    -0.1058,
+    0.05762,
+    0
+   ]
+  },
+  {
+   "name": "lanternPivot",
+   "parent": "hips",
+   "pos": [
+    0.14757,
+    0.38901,
+    0.08607
+   ]
+  },
+  {
+   "name": "w_bracketstaff",
+   "parent": "handR",
+   "pos": [
+    -0.23,
+    0.26455,
+    0.004
+   ]
+  }
+ ],
+ "sockets": [
+  {
+   "name": "weaponTip",
+   "bone": "w_bracketstaff",
+   "pos": [
+    -0.23,
+    0.26455,
+    0.941
+   ]
+  },
+  {
+   "name": "focus",
+   "bone": "w_bracketstaff",
+   "pos": [
+    -0.23,
+    0.09455,
+    0.721
+   ]
+  },
+  {
+   "name": "handR",
+   "bone": "handR",
+   "pos": [
+    -0.23,
+    0.26455,
+    0.004
+   ],
+   "rot": [
+    1.5708,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "handL",
+   "bone": "handL",
+   "pos": [
+    0.23,
+    0.26455,
+    0.004
+   ],
+   "rot": [
+    1.5708,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "back",
+   "bone": "chest",
+   "pos": [
+    0,
+    0.72028,
+    -0.14343
+   ],
+   "rot": [
+    0,
+    3.14159,
+    0
+   ]
+  },
+  {
+   "name": "head",
+   "bone": "head",
+   "pos": [
+    0,
+    1.18,
+    0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "chest",
+   "bone": "chest",
+   "pos": [
+    0,
+    0.69474,
+    0.11035
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "armL",
+   "bone": "foreArmL",
+   "pos": [
+    0.28419,
+    0.43404,
+    0
+   ],
+   "rot": [
+    0,
+    1.5708,
+    0
+   ]
+  },
+  {
+   "name": "armR",
+   "bone": "foreArmR",
+   "pos": [
+    -0.28419,
+    0.43404,
+    0
+   ],
+   "rot": [
+    0,
+    -1.5708,
+    0
+   ]
+  },
+  {
+   "name": "hipL",
+   "bone": "hips",
+   "pos": [
+    0.18602,
+    0.42577,
+    0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "hipR",
+   "bone": "hips",
+   "pos": [
+    -0.18602,
+    0.42577,
+    0
+   ],
+   "rot": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "lantern",
+   "bone": "lanternPivot",
+   "pos": [
+    0.14757,
+    0.22658,
+    0.08607
+   ]
+  }
+ ],
+ "chains": [
+  {
+   "bones": [
+    "lanternPivot"
+   ],
+   "stiff": 55,
+   "damp": 5,
+   "drag": 0.07,
+   "sway": 0.02,
+   "upright": false,
+   "minX": -3.1,
+   "maxX": 3.1,
+   "maxZ": 1.5
+  }
+ ],
+ "joints": [
+  "hips",
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "shoulderL",
+  "upperArmL",
+  "foreArmL",
+  "handL",
+  "shoulderR",
+  "upperArmR",
+  "foreArmR",
+  "handR",
+  "thighL",
+  "shinL",
+  "footL",
+  "thighR",
+  "shinR",
+  "footR"
+ ],
+ "dims": {
+  "height": 1.16,
+  "legLen": 0.30198,
+  "thighLen": 0.15401,
+  "shinLen": 0.14797,
+  "ankleY": 0.05762,
+  "hipW": 0.1058,
+  "hipsY": 0.40371,
+  "hipDrop": 0.04411,
+  "shoulderY": 0.7938,
+  "shoulderW": 0.23,
+  "armLen": 0.45732,
+  "headH": 0.31071,
+  "u": 0.73524,
+  "chestZ": 0.11035,
+  "footLen": 0.21989
+ },
+ "weapons": {
+  "bracketstaff": {
+   "bone": "w_bracketstaff",
+   "slot": "handR",
+   "quat": [
+    0.70711,
+    0,
+    0,
+    0.70711
+   ],
+   "subBones": {
+    "main": "w_bracketstaff"
+   }
+  }
+ }
+}

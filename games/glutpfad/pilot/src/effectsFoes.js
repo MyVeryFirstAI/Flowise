@@ -314,13 +314,13 @@ export function createFoeEffects(kit) {
   function watch(dt) {
     near = null;
     for (const a of G.enemies ?? G.actors ?? []) {
-      const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash) continue;
+      const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash || real.tpl.def.kind === 'beast') continue;            // wolves: effectsForest.js
       let s = seen.get(a);
       if (!s) { seen.set(a, s = { act: null, t: 0, rise: 0, uFade: null }); if (real.tpl.id === 'wicht_speer') spears.ask(); if ((a.noReward || fresh.has(a)) && a.alive && a.opacity !== 0) rise(a, s); }
       if (s.rise) rising(a, s, dt);
       if (a.alive && dt > 0 && a.group.visible) {          // from afar one is told from the other by his light: stolen embers in the cage of the Fahlwicht, a cold glint on the tip of the spear
         const cam = G.camera.position, d = Math.hypot(a.pos.x - cam.x, a.pos.z - cam.z), far = smooth(8, 15, d) * smooth(70, 45, d), spear = real.tpl.id === 'wicht_speer';
-        if (far > 0.02 && real.tpl.id !== 'haeuptling') {
+        if (far > 0.02 && real.tpl.id !== 'haeuptling' && real.tpl.id !== 'wicht_schamane') {
 // the light sits a hand's breadth towards the camera, so that body and cage do not swallow it
           const w = (s.wink ??= rnd(0, 9)) + performance.now() * 0.001, l = 0.32 / Math.max(d, 1), beat = 0.75 + 0.25 * Math.sin(w * 7) * Math.sin(w * 2.7);
           const lamp = real.bones.head?.matrixWorld.elements, tip = spear ? real.bones.sock_weaponTip?.matrixWorld.elements : null;
@@ -331,7 +331,7 @@ export function createFoeEffects(kit) {
       const act = a.act ? a._act : null, def = act?.def;
       if (def && a.alive) {
         const wind = def.windup ?? 1, fresh = s.act !== def || act.t < s.t, was = fresh ? 0 : s.t;
-        if (act.t < wind && real.tpl.id !== 'haeuptling') {   // sparks fly out of his cage as he draws back: seen above the hero who stands in front of him
+        if (act.t < wind && real.tpl.id !== 'haeuptling' && real.tpl.id !== 'wicht_schamane') {   // sparks fly out of his cage as he draws back: seen above the hero who stands in front of him
           const e = (real.bones.sock_back ?? real.bones.chest)?.matrixWorld.elements;
           if (e) for (let i = count(dt * (26 + 40 * act.t / wind)); i > 0; i--) spark(e[12] + rnd(-0.12, 0.12), e[13] + rnd(-0.05, 0.25), e[14] + rnd(-0.12, 0.12), rnd(-0.5, 0.5), rnd(1.0, 2.6), rnd(-0.5, 0.5), rnd(0.35, 0.8), rnd(0.007, 0.012), EMBER, rnd(0.9, 1.5), false);
         }
@@ -347,6 +347,7 @@ export function createFoeEffects(kit) {
 
   const api = {
     foes, slam, slabs, soil,
+    /** Who else wants to draw what flies (effectsForest.js: curses). */ onShot: null,
     /** Is it Knochenknacker who strikes the ground here? Then slam() draws it, not the game's ring. */
     breaks: (p) => (G.enemies ?? []).some((a) => a.visual?.real?.active && a.visual.real.tpl.id === 'haeuptling' && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 6),
     /** The game lets him step out of a cloud: he rises out of ash instead (true = nobody has seen him yet). */
@@ -356,7 +357,7 @@ export function createFoeEffects(kit) {
       const fx = G.fx, shots = G.projectiles;
       if (on) {
         if (fx?.telegraph) { ownTelegraph = fx.telegraph; fx.telegraph = (o) => warnings.show(o); }
-        if (shots?.spawn) { ownSpawn = shots.spawn; shots.spawn = (o) => { const p = ownSpawn.call(shots, o); if (p && o.source?.visual?.id === 'wicht_speer' && (o.kind ?? 'arrow') === 'arrow' && spears.ready) spears.follow(p, 0.95); return p; }; }
+        if (shots?.spawn) { ownSpawn = shots.spawn; shots.spawn = (o) => { const p = ownSpawn.call(shots, o); if (p && o.source?.visual?.id === 'wicht_speer' && (o.kind ?? 'arrow') === 'arrow' && spears.ready) spears.follow(p, 0.95); else if (p) api.onShot?.(p, o); return p; }; }
       } else {
         if (ownTelegraph) fx.telegraph = ownTelegraph; if (ownSpawn && shots) shots.spawn = ownSpawn; ownTelegraph = ownSpawn = null;
         warnings.clear(); slabs.clear(); spears.clear();

@@ -9,6 +9,7 @@ import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { stage } from '../../src/core/stage.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
+import { chapterInfo } from './chapters.js';
 import { feature } from './tier.js';
 import { createFoeEffects } from './effectsFoes.js';
 import { createHeroEffects } from './effectsHeroes.js';
@@ -682,6 +683,7 @@ export function createEffects() {
     let b = bolts[0]; for (const c of bolts) if (c.t / (c.dur || 1) > b.t / (b.dur || 1)) b = c;
     place(from, b.a); place(to, b.b); b.t = 0; b.dur = dur * 1.3; b.width = width; b.jag = jag * Math.min(0.45, b.a.distanceTo(b.b) * 0.08); b.next = 0;
     _c.set(color); b.r = _c.r * 3; b.g = _c.g * 3; b.bl = _c.b * 3.4;
+    if (foes.onShot) { b.r *= 0.32; b.g *= 0.42; b.bl *= 0.72; }                              // at night it would burn a white hole: bluer, and the eye does the rest
   }
 
   // ── air: everything small that drifts around the camera, moved by the graphics chip alone
@@ -938,6 +940,7 @@ export function createEffects() {
     burst(type, pos, opts = PLAIN) {
       const p = place(pos, _v), cam = G.camera; let dim = 1;
       if (cam) { const d = cam.position.distanceTo(p); if (d > 60) return; if (d > 25) dim = 0.5; }
+      if (foes.onShot && forest.burst(type, p, opts.scale ?? 1, (opts.count ?? 12) * dim)) return;
       if (heroes.burst(type, p, opts.scale ?? 1, (opts.count ?? 12) * dim, opts)) return;
       const fn = act[type]; if (!fn) { own.burst.call(fx, type, pos, opts); return; }
       if (type === 'ember' && opts.plain && (opts.count ?? 9) <= 2 && fires.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 1)) return;      // the fire throws its own
@@ -946,7 +949,7 @@ export function createEffects() {
       if (type === 'fire' && !opts.plain) own.light.call(fx, _w.set(at.x, at.y + 0.4, at.z), { color: 0xff8a38, intensity: 7, dist: 7, dur: 0.5 });
     },
     ring(pos, { r0 = 0.2, r1 = 3, dur = 0.5, color = 0xffe0a0 } = {}) {
-      place(pos, _v); if (heroes.ring(_v, r1, dur, color) || (color === 0xffd0a0 && foes.breaks(_v))) return;
+      place(pos, _v); if (foes.onShot && forest.ring(_v, r1, dur, color)) return; if (heroes.ring(_v, r1, dur, color) || (color === 0xffd0a0 && foes.breaks(_v))) return;
       const { x, z } = _v, y = groundAt(x, z, _v.y); _c.set(color);
       const hot = _c.r > 0.8 && _c.g < 0.4 && _c.b < 0.15, warm = color !== 0xffd0a0 && _c.r > 0.5 && _c.b < _c.r * 0.75, n = Math.round(clamp(r1 * 3.6, 5, 20) * (0.6 + 0.4 * many));
       if (warm && !hot) mark(WAVE, x, z, r1 * 1.05, r1 * 1.05, 0, dur * 1.8, 0.45, { r: 1.5, g: 0.72 });
@@ -967,7 +970,7 @@ export function createEffects() {
     light(pos, o = PLAIN) { own.light.call(fx, pos, { ...o, intensity: Math.min(o.intensity ?? 8, 40) * 0.75 }); },
     trail(obj, o) { const h = own.trail.call(fx, obj, o), hero = G.player?.sockets; if (obj && obj === (hero?.weaponTip ?? hero?.handR)) flameBlade = true; return h; },
     flash(color, dur) { own.flash.call(fx, _c.set(color).multiplyScalar(0.07), Math.min(dur ?? 0.25, 0.2)); },
-    clear() { own.clear.call(fx); wipe(); foes.clear(); heroes.clear(); },
+    clear() { own.clear.call(fx); wipe(); foes.clear(); heroes.clear(); forest?.clear(); },
     update(dt) { own.update.call(fx, dt); due += dt; },       // stands still with the game
   };
   const AT = { x: 0, y: 0, z: 0 };
@@ -993,13 +996,14 @@ export function createEffects() {
     return c;
   }
   function crumble(a, s, fade) {
-    const real = a.visual.real, c = crumbs(real); if (!c) return;
+    const real = a.visual.real, c = crumbs(real), tone = foes.onShot ? forest.ash(a) : null; if (!c) return;
     if (!s.gone) { const m = real.bones.hips?.matrixWorld.elements; if (m) mark(SCORCH, m[12], m[14], 0.75, 0.75, rnd(0, 6), 16, 0.36); }       // what stays is a patch of ash
     while (s.gone < c.cut.length && c.cut[s.gone] > fade) {
       const i = s.gone++; if (Math.random() > many) continue;
       const m = real.meshes[c.mesh[i]]; m.getVertexPosition(c.vertex[i], _d); _d.applyMatrix4(m.matrixWorld);
       const vx = wind.x * 0.4 + rnd(-0.25, 0.25), vz = wind.z * 0.4 + rnd(-0.25, 0.25);
-      if (i % 3 === 0) spark(_d.x, _d.y, _d.z, vx, rnd(0.2, 0.9), vz, rnd(0.8, 2.2), rnd(0.007, 0.013), EMBER, rnd(0.7, 1.4), false);
+      if (i % 3 === 0 && tone) mote(_d.x, _d.y, _d.z, vx, rnd(0.3, 1.0), vz, rnd(1.0, 2.2), rnd(0.006, 0.011), tone, rnd(0.7, 1.2));
+      else if (i % 3 === 0) spark(_d.x, _d.y, _d.z, vx, rnd(0.2, 0.9), vz, rnd(0.8, 2.2), rnd(0.007, 0.013), EMBER, rnd(0.7, 1.4), false);
       else bit(FLAKE, _d.x, _d.y, _d.z, vx, rnd(0.1, 0.8), vz, rnd(1.4, 3.0), rnd(0.016, 0.046), 1.1, { fall: -0.35, drag: 1.3, turb: 2.6, wind: 1.2 });
       if (i % 7 === 0) puff(_d.x, _d.y + 0.05, _d.z, vx, rnd(0.15, 0.6), vz, rnd(1.5, 2.9), 0.30, rnd(0.9, 1.5), ASH, 0.42, { drag: 1.2, wind: 0.8, rise: 0.08 });
     }
@@ -1008,11 +1012,11 @@ export function createEffects() {
     for (const a of G.actors ?? []) {
       const real = a.visual?.real; if (!real || !a.group.visible) continue;
       let s = lives.get(a); if (!s) lives.set(a, s = { up: [0, 0], breath: rnd(0.5, 3), gone: 0, x: a.pos.x, z: a.pos.z, roll: 0, mote: 0 });
-      const ash = !!real.tpl.def.ash;
+      const wild = !!foes.onShot && forest.beast(a), ash = !!real.tpl.def.ash || wild;
       if (dt <= 0) continue;
       const vx = (a.pos.x - s.x) / dt, vz = (a.pos.z - s.z) / dt, speed = Math.hypot(vx, vz), d = a.pos.distanceTo(camera.position); s.x = a.pos.x; s.z = a.pos.z;
       if (!a.alive && ash) { const fade = a.visual.rig?.material?.userData.uniforms?.uFade?.value ?? 1; if (fade < 1) crumble(a, s, fade); else s.gone = 0; }
-      if (d > 26 || speed > 14) continue;
+      if (d > 26 || speed > 14 || wild) continue;             // wolves: effectsForest.js
       if (!ash && !a.alive) {                              // somebody of ours goes down: the ground answers when the body lies
         if ((s.down = (s.down ?? 0) + dt) > 0.55 && !s.lies) { s.lies = true; const g = groundAt(a.pos.x, a.pos.z, a.pos.y), m = real.bones.chest?.matrixWorld.elements; for (let i = 0; i < 3; i++) kick((m ? m[12] : a.pos.x) + rnd(-0.4, 0.4), g, (m ? m[14] : a.pos.z) + rnd(-0.4, 0.4), 0, 0, 1.5, 1.2); }
       } else s.down = 0, s.lies = false;
@@ -1108,6 +1112,14 @@ export function createEffects() {
 
   const kit = { root, puff, bit, spark, gleam, blaze, lick, mote, mark, count, groundAt, dirt, wind, light: (p, o) => own?.light.call(fx, p, o), warm: (o) => effects.post?.warm?.(o), CHIP, FLAKE, BLADE, LEAF: LEAF_A, CRACKS, SCORCH, DUSTED, WAVE };
   const foes = kit.foes = createFoeEffects(kit), heroes = createHeroEffects(kit);
+  /** Chapter 2 has effects of its own: their file is fetched only there. */
+  let forest = null, asked = false;
+  function wood() {
+    if (chapterInfo().id !== 'ch02') { if (forest) { forest.setActive(false); foes.onShot = null; } return null; }
+    if (!forest && !asked) { asked = true; import('./effectsForest.js').then((m) => { forest = m.createForestEffects(kit); effects.forest = forest; wood(); return effects.post?.warm?.(forest.quads); }).catch((err) => { console.warn(`[pilot] effects of the forest: ${err?.message ?? err}`); setTimeout(() => { asked = false; }, 5000); }); }
+    if (forest && !foes.onShot) { forest.setActive(true); foes.onShot = forest.shot; }
+    return forest;
+  }
 
   const effects = {
     ready, foes, heroes, group: root, post: null,
@@ -1128,7 +1140,7 @@ export function createEffects() {
         // the game's own particles and ribbons sleep; its warnings on the ground and its lights go on
         fx.root.traverse((o) => { const f = o.material?.fragmentShader; if (f && (f.includes('uAtlas') || f.includes('vAlpha * vAlpha'))) { if (f.includes('uAtlas')) return; hide(o); } });
       } else {
-        heroes.setActive(false); foes.setActive(false);
+        heroes.setActive(false); foes.setActive(false); forest?.setActive(false); foes.onShot = null;
         for (const k in own) fx[k] = own[k];
         for (const [o, m] of swapped) o.material = m; swapped.length = 0;
         for (const [o, m] of hidden) o.layers.mask = m; hidden.length = 0;
@@ -1151,7 +1163,7 @@ export function createEffects() {
       used = 0;
       if (dt > 0 && shown) { figures(dt, camera); const n = Math.ceil(dt / 0.05); for (let i = 0; i < n; i++) { nSoft = move(soft, nSoft, dt / n); nTiny = move(tiny, nTiny, dt / n); } }
       if (shown) { burn(dt, camera); burnLicks(dt); }
-      if (shown) { foes.update(dt, camera); heroes.update(dt, camera); }
+      if (shown) { foes.update(dt, camera); heroes.update(dt, camera); wood()?.update(dt, camera); }
       followBlades(dt, camera); drawBolts(dt, camera);
       draw(camera); shade(camera);
       if (full) driftMist(camera);

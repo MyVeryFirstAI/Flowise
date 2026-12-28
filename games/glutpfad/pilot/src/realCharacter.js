@@ -32,6 +32,21 @@ export const BODIES = {
   villager_m: { file: 'pilot/assets/jost.glb', arms: 4 },
   wicht_speer: { file: 'pilot/assets/speerwicht.glb', arms: 0, ash: true },
   haeuptling: { file: 'pilot/assets/knacker.glb', arms: 0, ash: true },
+  wicht_schamane: { file: 'pilot/assets/schamane.glb', arms: 0, ash: true, cold: true },
+  // figures without human joints: `kind` names the module that builds them (KINDS)
+  fahlwolf: { kind: 'beast', file: 'pilot/assets/fahlwolf.glb' },
+  grauzahn: { kind: 'beast', file: 'pilot/assets/grauzahn.glb', boss: true },
+  irrlicht: { kind: 'wisp' },
+};
+/**
+ * Modules for other builds of body. Each exports
+ *   prepareBody(id, def) → Promise<template>   template: { id, def, scene, joints, skins, triangles, bytes, … } (what bodyStats, cast.js and dress read); may throw
+ *   createBody(character, template) → body     same outer shape as RealBody: active, asleep, pending, held, group, bones, meshes, materials, skeletons, tpl,
+ *                                              setActive(on), update(), act(), dispose(); a body adds itself to `bodies` and leaves it in dispose()
+ */
+const KINDS = {
+  beast: () => import('./realBeast.js'),
+  wisp: () => import('./realWisp.js'),
 };
 
 const JOINTS = ['hips', 'spine', 'chest', 'neck', 'head', 'shoulderL', 'upperArmL', 'foreArmL', 'handL', 'shoulderR', 'upperArmR', 'foreArmR', 'handR',
@@ -60,8 +75,16 @@ const failed = new Set();
 /** Load the body of a model id. Resolves to the template, or null (with one warning) when there is none. */
 export async function prepareCharacter(id, file = BODIES[id]?.file) {
   if (templates.has(id)) return templates.get(id);
-  if (!file) return null;
+  const kind = KINDS[BODIES[id]?.kind];
+  if (!file && !kind) return null;
   try {
+    if (kind) {
+      const mod = await kind(), tpl = await mod.prepareBody(id, { ...BODIES[id], file });
+      tpl.create = (character) => mod.createBody(character, tpl);
+      templates.set(id, tpl);
+      failed.delete(id);
+      return tpl;
+    }
     const [asset] = await Promise.all([loadAsset(file), loadMotion()]);
     const tpl = new Template(id, asset);
     if (tpl.cloth.length) tpl.solver = await loadCloth();
@@ -166,7 +189,7 @@ export class RealBody {
       if (o.name) this.bones[o.name] ??= o;
       if (!o.isMesh) return;
       this.meshes.push(o);
-      if (!made.has(o.material)) made.set(o.material, createRealMaterial(o.material, effects, { ash: tpl.def.ash, tint: tpl.def.tint, thin: tpl.thin && !!o.geometry.attributes.thin }));
+      if (!made.has(o.material)) made.set(o.material, createRealMaterial(o.material, effects, { ash: tpl.def.ash, cold: tpl.def.cold, tint: tpl.def.tint, thin: tpl.thin && !!o.geometry.attributes.thin }));
       o.material = made.get(o.material);
       o.receiveShadow = false;                        // see update()
       o.castShadow = !/^(eye|glow)$/.test(o.material.userData.kind);
@@ -780,7 +803,7 @@ export function dress(character) {
   const tpl = templates.get(character?.id);
   if (!tpl || !character.rig?.mesh) return null;
   if (character.real) return character.real;
-  const body = new RealBody(character, tpl), dispose = character.dispose;
+  const body = tpl.create?.(character) ?? new RealBody(character, tpl), dispose = character.dispose;
   character.real = body;
   character.dispose = () => { body.dispose(); character.real = null; character.dispose = dispose; dispose.call(character); };
   return body;
@@ -822,7 +845,7 @@ export function updateBodies() {
     if (!b.active) continue;
     if (!b.pending && G.state === 'dialogue') b.pending = real;                                // the game stands still while people talk, but nobody turns to stone
     const wait = patience(b, cam), sleeps = wait >= 12;
-    if (b.asleep && !sleeps) { b.motion?.reset(); b.pending = Math.min(b.pending || 1 / 60, 1 / 30); for (const c of b.cloths) c.solver.reset?.(); }          // seen again: at once in the right pose
+    if (b.asleep && !sleeps) { b.motion?.reset(); b.pending = Math.min(b.pending || 1 / 60, 1 / 30); for (const c of b.cloths ?? NONE) c.solver.reset?.(); }          // seen again: at once in the right pose
     b.asleep = sleeps;
     if (wait && b.posed && (b.skipped = (b.skipped ?? 0) + 1) <= wait) continue;                // whoever is new takes his pose at once, however far away
     b.skipped = 0; b.posed = true;

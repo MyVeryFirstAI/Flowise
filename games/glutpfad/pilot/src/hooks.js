@@ -60,7 +60,7 @@ export function installHooks({ page, chapter, begin, go, run }) {
       if (!body?.active) { if (a.visual?.rig && !far(a) && !voice(a)) naked.push(name); continue; }
       a.group.traverse((o) => { if (o.isMesh && o.visible && o.layers.mask & 1 && !isBody(o, body) && o === a.rig?.mesh) add(o); });
       if (voice(a) || a.removed || a.dead || a.alive === false || body.asleep || body.held || a.airborne || G.state === 'loading' || a === G.player && !a.group.visible) continue;          // the camera at his neck hides the hero (camera.js)
-      let skins = 0; body.group.traverse((o) => { if (o.isSkinnedMesh && o.layers.mask & 1) { for (let p = o; p; p = p.parent) if (!p.visible) return; skins++; } });
+      let skins = 0; body.group.traverse((o) => { if ((o.isSkinnedMesh || name === 'irrlicht' && o.isMesh) && o.layers.mask & 1) { for (let p = o; p; p = p.parent) if (!p.visible) return; skins++; } });
       if (!skins) { wrong.push(`${name}: no part of the body is visible`); continue; }
       const feet = ['footL', 'footR'].map((n) => body.bones[n]?.getWorldPosition(_foot).y ?? a.pos.y), over = Math.min(...feet) - a.pos.y;
       if (!a.act && !body.motion?.deed && (over > 0.32 || over < -0.25)) wrong.push(`${name}: feet ${over.toFixed(2)} m off the ground`);
@@ -95,7 +95,8 @@ export function installHooks({ page, chapter, begin, go, run }) {
     async freeze(n, i = 0, t = 0.5) {
       page.frozen = false; G.game.manual = true;
       const trigger = typeof n === 'string' ? chapterInfo().scenes?.[n] : undefined;        // a scene the way sets off: { step it belongs to, where the hero stands }
-      const now = () => { const b = trigger ? G.script.stage : G.script.main?.cur; return b?.type === 'cutscene' && (trigger || G.script.beatIndex === n) ? b : null; };
+      const own = trigger && getChapter(chapter()).triggers.find((t) => t.id === n).run.find((b) => b.shots);
+      const now = () => { const b = trigger ? G.script.stage : G.script.main?.cur; return b?.type === 'cutscene' && (trigger ? b.def?.shots === own.shots : G.script.beatIndex === n) ? b : null; };
       if (trigger && !now()) {
         await window.__pilot.jump(trigger.step); G.game.manual = true;
         await window.__pilot.everybody(); await step(1 / 30, 45); G.player.pos.x = trigger.at[0]; G.player.pos.z = trigger.at[1]; await step(1 / 30, 2);

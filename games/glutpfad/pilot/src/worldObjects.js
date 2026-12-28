@@ -2,6 +2,8 @@
 // its great fire, lorestones, carts, hay, boat, the wood Milo stacks, arrows and spears. Every one mirrors the state of its game
 // object (level.objects[id]) with a movement of its own; the old model is invisible, its logic, sound and colliders stay.
 //   const things = await createObjects(ctx)   ctx: see CHAPTER1.md   → { types, update(dt, camera, seen), setTier(), flames, dispose() }
+// Chapter 2 takes chests, boat, fire, lorestones, signpost, fence, barrels and crates from here; gate, kilns, carts and all else that is
+// new there come from worldThings2.js.
 // Also restyled from here: warnings on the ground, the marker of the goal, the ring around the chosen foe.
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
@@ -13,13 +15,14 @@ import { createProjectileLook } from './worldShots.js';
 import { restyleWarnings } from './worldSigns.js';
 import { hearths } from './effects.js';
 import { FEATURES, pilotTier } from './tier.js';
+import { chapterInfo } from './chapters.js';
 
 /** Kinds of props (chapter data) that are built here; world.js leaves them out. */
 export const OBJECT_TYPES = ['gate', 'lever', 'chest', 'brazier', 'campfire', 'lorestone', 'barricade', 'cart', 'haystack', 'boat', 'signpost', 'fence', 'barrel', 'crate'];
 export const OBJECT_FILES = ['objects.glb', 'blaze.webp', 'blaze_v.png'], OBJECT_LAYERS = [13, 14, 15];
 
 /** Everything this module needs from the net. */
-export const loadThings = () => Promise.all([loadModels('objects.glb'), loadBlaze().catch(() => null)]);
+export const loadThings = () => Promise.all([loadModels('objects.glb'), chapterInfo().id === 'ch01' ? loadBlaze().catch(() => null) : null]);      // the great fire burns only in chapter 1
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), NEAR_SNAP = 60;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -32,9 +35,11 @@ const turn = (x, y, z, rx, ry, rz) => _m.compose(_p.set(x, y, z), _q.setFromEule
 // ───────────────────────────── material ─────────────────────────────
 
 /** The material of the buildings, plus: burnt wood that glows in its cracks, metal that mirrors the sky, a warm edge on what can be used.
- *  aFx: charred · glowing · gold that sparkles · chosen */
-export function thingMaterial(low, many = false) {
-  const m = solidMaterial({ low, glow: true, ash: true }), before = m.onBeforeCompile, key = `${m.customProgramCacheKey()}Thing${many ? 'I' : ''}`;
+ *  aFx: charred · glowing · gold that sparkles · chosen
+ *  wild: things of the forest at night (chapter 2): wet and dark, moss on what looks up, an edge of moonlight, no ash; the third of aFx is
+ *  there, on everything but metal, light from within (resin, fungi). */
+export function thingMaterial(low, many = false, wild = false) {
+  const m = solidMaterial({ low, glow: true, ash: !wild }), before = m.onBeforeCompile, key = `${m.customProgramCacheKey()}Thing${many ? 'I' : ''}${wild ? 'W' : ''}`;
   m.onBeforeCompile = (s) => {
     before.call(m, s);
     for (const k of ['tSkies', 'uSkyMix', 'uSkyDeep', 'uSkyTurn', 'uTime']) s.uniforms[k] ??= U[k];
@@ -77,6 +82,7 @@ export function thingMaterial(low, many = false) {
       }
       if (vFx.w > 0.002) outgoingLight += vec3(1.0, 0.62, 0.28) * pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 2.2) * vFx.w * (0.17 + 0.07 * sin(uTime * 3.2));
       #include <opaque_fragment>`);
+    if (wild) wilder(must);
     if (low) return;
     must('gGloss = metal ?', 'tSolidRough = sN.z; gGloss = metal ?');
     must('vec3 gSpec = vec3(1.0);', 'vec3 gSpec = vec3(1.0); float tSolidRough = 0.5;');
@@ -86,7 +92,33 @@ export function thingMaterial(low, many = false) {
   return m;
 }
 
-const withFx = (g) => { g.setAttribute('aFx', new THREE.BufferAttribute(new Uint8Array(g.getAttribute('position').count * 4), 4, true)); return g; };
+/** The forest's share of the material above. */
+function wilder(must) {
+  must('bool metal = vLayer > 12.5 && vLayer < 13.5;', `bool metal = vLayer > 12.5 && vLayer < 13.5;
+      if (!metal) {
+        vec4 mn = texture2D(tMask, vW.xz * 0.31 + vW.y * vec2(0.17, 0.11)), mf = texture2D(tMask, vW.xz * 1.7 + vW.y * vec2(0.9, 0.7));
+        float lum = dot(vCol.rgb, vec3(0.333));
+        gMoss = smoothstep(0.30, 0.95, normalize(vWN).y + (sT.g - 0.2) * 0.5) * smoothstep(0.36, 0.62, mn.r * 0.6 + mn.g * 0.4 + (mf.g - 0.5) * 0.35) * smoothstep(0.10, 0.35, lum) * (vLayer > 13.5 && vLayer < 14.5 ? 0.35 : 1.0) * (vFx.z > 0.01 && abs(vLayer - 8.0) > 0.5 ? 0.0 : 1.0) * (1.0 - gChar);
+        diffuseColor.rgb *= 0.76 * (vFx.z > 0.01 && abs(vLayer - 8.0) > 0.5 ? 0.22 : 1.0);      // wet; what shines from within swallows the light
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030, 0.046, 0.012), vec3(0.085, 0.105, 0.030), mf.r) * (0.65 + 0.7 * sT.g), gMoss * 0.88);
+      }`);
+  must('#include <lights_lambert_fragment>', 'if (!metal) gGloss *= mix(1.5, 0.25, gChar) * smoothstep(0.02, 0.30, dot(vCol.rgb, vec3(0.333)));          // wet, but coal stays dull\n#include <lights_lambert_fragment>');
+  must('float gChar = 0.0, gHot = 0.0;', 'float gChar = 0.0, gHot = 0.0, gMoss = 0.0;');
+  must('if (vFx.z > 0.002) {', `if (!metal && vFx.z > 0.002) {                                      // light from within: deep where one looks straight into it
+        float into = max(dot(normal, normalize(vViewPosition)), 0.0);
+        if (abs(vLayer - 8.0) < 0.5) outgoingLight += vec3(1.0, 0.42, 0.10) * vFx.z * vFx.z * 0.11 * smoothstep(0.16, 0.02, sT.g);      // living roots: in the furrows of the bark
+        else {
+          vec3 deep = pow(vCol.rgb / max(max(vCol.r, vCol.g), 0.3), vec3(1.9));
+          outgoingLight += deep * (0.10 + 1.15 * into * into * into) * vFx.z * vFx.z * (0.9 + 0.1 * sin(uTime * 1.1 + vW.x * 3.0));
+          outgoingLight += vec3(0.85, 0.80, 0.70) * pow(max(dot(normal, normalize(vec3(0.25, 0.62, 0.74))), 0.0), 60.0) * min(vFx.z * 2.0, 1.0) * 0.45;      // smooth as glass
+          outgoingLight += vec3(0.30, 0.27, 0.22) * pow(1.0 - into, 4.0) * min(vFx.z * 3.0, 1.0) * 0.18;
+        }
+      }
+      if (!metal) outgoingLight += vec3(0.30, 0.42, 0.60) * pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 3.5) * smoothstep(-0.1, 0.8, normalize(vWN).y) * 0.030 * (1.0 - 0.5 * gMoss) * (1.0 - 0.8 * gChar) * smoothstep(0.04, 0.3, dot(vCol.rgb, vec3(0.333)));
+      if (metal && vFx.z > 0.002) {`);
+}
+
+export const withFx = (g) => { g.setAttribute('aFx', new THREE.BufferAttribute(new Uint8Array(g.getAttribute('position').count * 4), 4, true)); return g; };
 
 // ───────────────────────────── a model that moves ─────────────────────────────
 
@@ -166,15 +198,16 @@ void FX_MAIN() {
 const SIGNS = [[[0, 0, 0, 3], [0, 3, 1.6, 2], [0, 1.7, 1.5, .7]], [[.8, 0, .8, 3], [.8, 3, 1.8, 2], [.8, 3, -.2, 2]], [[0, 0, 0, 3], [1.6, 0, 1.6, 3], [0, 2, 1.6, 1]], [[0, 0, 1.6, 3], [0, 3, 1.6, 0]], [[.2, 0, .2, 3], [.2, 3, 1.5, 2.2], [1.5, 2.2, .2, 1.4]],
   [[.8, 0, .8, 3], [0, 1.1, 1.6, 1.9]], [[.8, 0, .8, 2], [.8, 2, 0, 3], [.8, 2, 1.6, 3]], [[1.4, 0, .2, 1.5], [.2, 1.5, 1.4, 3]], [[.1, 0, .1, 2.2], [.1, 2.2, 1.5, 3], [1.5, 3, 1.5, .8]], [[.8, 0, 1.7, 1.5], [1.7, 1.5, .8, 3], [.8, 3, -.1, 1.5], [-.1, 1.5, .8, 0]]];
 
-class Carving {
+export class Carving {
   constructor() { this.p = []; this.at = []; this.who = []; this.ix = []; this.k = { value: new Array(10).fill(0) }; this.n = 0; }
-  /** Stroke along points; `skin(x, y)` gives the place on the stone. */
+  /** Stroke along points, w: half its width (or one for every point); `skin(x, y)` gives the place on the stone. */
   line(pts, w, turnAt, who, skin) {
     const from = this.p.length / 3; let along = turnAt * 5;
     pts.forEach(([x, y], i) => {
+      const wide = w.length ? w[i] : w;
       const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
       if (i) along += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
-      for (const s of [-1, 1]) { this.p.push(...skin(x + nx * w * s, y + ny * w * s)); this.at.push(along, s, turnAt); this.who.push(who); }
+      for (const s of [-1, 1]) { this.p.push(...skin(x + nx * wide * s, y + ny * wide * s)); this.at.push(along, s, turnAt); this.who.push(who); }
       if (i) { const o = from + i * 2; this.ix.push(o - 2, o - 1, o + 1, o - 2, o + 1, o); }
     });
   }
@@ -182,17 +215,17 @@ class Carving {
     const s = h / 3;
     for (const [a, b, c, d] of SIGNS[Math.abs(Math.trunc(k)) % SIGNS.length]) { const pts = []; for (let i = 0; i <= 4; i++) pts.push([cx + (a + (c - a) * i / 4 - 0.8) * s, cy + (b + (d - b) * i / 4) * s]); this.line(pts, w, turnAt, who, skin); }
   }
-  build(fog) {
+  build(fog, { frag = SIGN_FRAG, uniforms = {} } = {}) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('aAt', new THREE.Float32BufferAttribute(this.at, 3)); g.setAttribute('aWho', new THREE.Float32BufferAttribute(this.who, 1)); g.setIndex(this.ix);
-    const m = new THREE.ShaderMaterial({ name: 'real:signs', uniforms: { uK: this.k, uTime: U.uTime, uFogDensity: fog }, vertexShader: SIGN_VERT, fragmentShader: SIGN_FRAG, transparent: true, premultipliedAlpha: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    const m = new THREE.ShaderMaterial({ name: 'real:signs', uniforms: { uK: this.k, uTime: U.uTime, uFogDensity: fog, ...uniforms }, vertexShader: SIGN_VERT, fragmentShader: frag, transparent: true, premultipliedAlpha: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const mesh = new THREE.Mesh(g, m); mesh.name = 'real:signs'; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = 1;
     return mesh;
   }
 }
 
 /** Depth of the front of a stone at (x, y), from its triangles. */
-function frontOf(part) {
+export function frontOf(part) {
   const { pos, index } = part;
   return (x, y) => {
     let best = -9;
@@ -230,7 +263,8 @@ export async function createObjects(ctx) {
   const own = ctx.own ?? ((o) => o), objects = level.objects ?? {}, common = typeof ctx.parts === 'function' ? ctx.parts() ?? {} : ctx.parts ?? {};
   let tier = ctx.tier?.() ?? pilotTier();
   const low = () => ((FEATURES[tier]?.rockDetail ?? 1) > 0 ? 0 : 1);
-  const mats = [own(thingMaterial(false)), own(thingMaterial(true))], mat = () => mats[low()];
+  const second = def.id === 'ch02';                          // the forest: see the first lines of this file
+  const mats = [own(thingMaterial(false, false, second)), own(thingMaterial(true, false, second))], mat = () => mats[low()];
   const of = (type) => (def.props ?? []).filter((p) => p.type === type), byId = (type) => Object.values(objects).filter((o) => o.type === type);
   const spot = (o) => place(o.x, o.y, o.z, o.yaw, o.scale ?? 1);
   const meshes = [], add = (mesh) => { group.add(mesh); meshes.push(mesh); own(mesh.geometry); return mesh; };
@@ -253,7 +287,7 @@ export async function createObjects(ctx) {
   const foot = (x, z, r) => { let y = H(x, z); for (let a = 0; a < 6.2; a += 0.785) y = Math.min(y, H(x + Math.cos(a) * r, z + Math.sin(a) * r)); return y; };
   /** Lies on the ground wherever that goes. */
   const drape = (x, y, z, from = 0.25) => ({ warp: (q, ly) => { const k = clamp01(1 - (ly - from) / 0.6); if (k > 0) q.y += (H(q.x, q.z) - H(x, z)) * k; } });
-  for (const p of of('haystack')) { const [x, z] = p.at, y = H(x, z); stand(`haystack${p.variant === 1 ? 1 : 0}`, x, y, z, p.rot ?? x * 7.1, p.scale ?? 1, drape(x, y, z, 0.4)); dirt?.push({ x, z, r: 3.0, k: 0.55 }); }
+  if (!second) for (const p of of('haystack')) { const [x, z] = p.at, y = H(x, z); stand(`haystack${p.variant === 1 ? 1 : 0}`, x, y, z, p.rot ?? x * 7.1, p.scale ?? 1, drape(x, y, z, 0.4)); dirt?.push({ x, z, r: 3.0, k: 0.55 }); }
   for (const p of of('boat')) { const [x, z] = p.at; cell(cells, 45, x, z).add(parts.boat1.solid, new THREE.Matrix4().compose(new THREE.Vector3(x, foot(x, z, 0.6) - 0.02, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03, p.rot ?? 0, 0.36, 'YXZ')), new THREE.Vector3(1, 1, 1))); dirt?.push({ x, z, r: 2.4, k: 0.5 }); }
 
   // ── the small furniture of the way: models of the landscape, on its places
@@ -286,7 +320,7 @@ export async function createObjects(ctx) {
   }
 
   // ── gates
-  for (const o of byId('gate')) {
+  if (!second) for (const o of byId('gate')) {
     stand('gate', o.x, o.y, o.z, o.yaw, o.scale ?? 1);
     dirt?.push({ x: o.x, z: o.z, r: 5.5, k: 0.9 });
     const m = mover([{ part: parts.gate_leaf.solid, id: 0 }, { part: mirrored(parts.gate_leaf.solid), id: 1 }], `gate:${o.id}`, o, 130);
@@ -415,7 +449,7 @@ export async function createObjects(ctx) {
     return entry;
   }
   const RING = (n, r, size, tall = 1) => Array.from({ length: n }, (_, i) => [Math.sin(i / n * TAU + 0.7) * r, Math.cos(i / n * TAU + 0.7) * r, size * (0.86 + 0.28 * hash(i + 3)), tall, hash(i * 1.7 + 0.3)]);
-  const BOWL = [[0, 0, 1.45, 1, 0], ...RING(4, 0.24, 0.95, 0.95)], FEAST = [[0, 0, 2.1, 1.05, 0], [0.16, -0.12, 1.7, 1, 0.41], ...RING(5, 0.40, 1.15, 0.95)];
+  const BOWL = [[0, 0, 1.45, 1, 0], ...RING(4, 0.24, 0.95, 0.95)], FEAST = [[0, 0, 2.1, 1.05, 0], [0.16, -0.12, 1.7, 1, 0.41], ...RING(5, 0.40, 1.15, 0.95)], CAMP = [[0, 0, 1.6, 1.05, 0], [0.13, -0.10, 1.25, 1, 0.41], ...RING(5, 0.33, 0.85, 0.95)];
   for (const o of byId('brazier')) {
     const brass = o.id === 'hauslicht', v = brass ? 2 : (o.def?.variant ?? 0) % 2;
     stand(`brazier${v}`, o.x, o.y, o.z, o.yaw, o.scale ?? 1);
@@ -427,7 +461,7 @@ export async function createObjects(ctx) {
     cell(cells, 45, o.x, o.z).add(parts.fest.solid, spot(o), drape(o.x, o.y, o.z, 0.5));
     dirt?.push({ x: o.x, z: o.z, r: 4.8, k: 1 });
     burner(o, parts.fest_burn.solid, `feast:${o.id}`, 70, 11);
-    hearth(o, 0.12, 2.6, FEAST, { low: true, catch: 5, smoke: 1.4, embers: 1.8 });
+    hearth(o, 0.12, second ? 1.95 : 2.6, second ? CAMP : FEAST, { low: true, catch: 5, smoke: second ? 1.0 : 1.4, embers: 1.8 });
   }
 
   // ── the great fire of the beacon (its tower, bowl and laid wood belong to the village; here is what burns)
@@ -482,7 +516,7 @@ export async function createObjects(ctx) {
   const signMesh = signs.p.length ? add(signs.build(fogDensity)) : null;
 
   // ── carts: those that stay go with the ground, the one that rolls is its own
-  for (const o of byId('cart')) {
+  if (!second) for (const o of byId('cart')) {
     const v = (o.def?.variant ?? 0) % 3, tilt = v === 2 ? 0.16 : 0, rolls = JSON.stringify(def.script ?? def.beats ?? []).includes(`"${o.id}"`);
     dirt?.push({ x: o.x, z: o.z, r: 2.6, k: 0.5 });
     if (!rolls) { stand(`cart${v}`, o.x, o.y, o.z, o.yaw, o.scale ?? 1, tilt ? lean(o, tilt) : undefined); continue; }
@@ -502,7 +536,7 @@ export async function createObjects(ctx) {
   }
 
   // ── Grete's good pot, by the stones of the feast
-  for (const o of byId('campfire')) if (parts.pot) { const x = o.x - 1.15, z = o.z + 0.55; stand('pot', x, H(x, z), z, 0.7, 1.15); }
+  if (!second) for (const o of byId('campfire')) if (parts.pot) { const x = o.x - 1.15, z = o.z + 0.55; stand('pot', x, H(x, z), z, 0.7, 1.15); }
 
   // ── put the cells together
   const statics = [...cells.values()].map((c) => add(c.merge.build(mat(), 'things')));
@@ -527,7 +561,7 @@ export async function createObjects(ctx) {
   }
   update(0, { position: new THREE.Vector3(1e6, 0, 0) });
   return {
-    types: OBJECT_TYPES, flames, update, movers, blazes, shots,
+    types: second ? OBJECT_TYPES.filter((t) => !/^(gate|haystack|cart)$/.test(t)) : OBJECT_TYPES, flames, update, movers, blazes, shots,
     /** After a change of tier. */
     setTier(name) { tier = name ?? pilotTier(); const m = mat(); for (const s of [...statics, ...fine.map((f) => f.mesh), ...movers.map((x) => x.mesh)]) s.material = m; shots?.setTier(); for (const b of blazes) b.setTier(); },
     dispose() { plain(); shots?.dispose(); hearths.length = 0; hearths.version = (hearths.version ?? 0) + 1; for (const m of meshes) m.removeFromParent(); for (const b of blazes) b.dispose(); void signMesh; },

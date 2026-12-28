@@ -6,6 +6,7 @@
 import * as THREE from '../../src/three.js';
 import { lineEnds } from '../../src/world/props/lines.js';
 import { loadModels } from './worldAssets.js';
+import { chapterInfo } from './chapters.js';
 import { solidMaterial, U } from './worldMaterials.js';
 
 /** Files of this module, relative to assets/world/. */
@@ -15,7 +16,7 @@ export const VILLAGE_LAYERS = [10, 11, 12];
 
 let pack = null, job = null;
 /** Fetch and unpack the models. @returns {Promise<{parts:object, tiles:{places:object, sheet:object}}>} */
-export const loadVillage = () => (job ??= loadModels('village.glb').then((p) => (pack = p)).catch((err) => { job = null; throw err; }));
+export const loadVillage = () => chapterInfo().id === 'ch02' ? Promise.resolve(null) : (job ??= loadModels('village.glb').then((p) => (pack = p)).catch((err) => { job = null; throw err; }));
 
 /** near, mid: metres up to which a building of usual size shows its first and second degree of detail · cast: reach of shadows · cloth: moving banners */
 const REACH = {
@@ -268,6 +269,7 @@ const PENNANTS = [[0.95, 0.17, 0.11], [1.3, 0.86, 0.28], [0.18, 0.30, 0.50], [1.
 // ───────────────────────────────────────────── the village ─────────────────────────────────────────────
 
 export function createVillage(ctx) {
+  if (ctx.def?.id === 'ch02') return null;                 // no village in the forest: its hut and walls come from worldThings2.js
   const parts = pack?.parts ?? (typeof ctx.parts === 'function' ? ctx.parts('village') : ctx.parts), tiles = pack?.tiles ?? { places: {}, sheet: {} };
   if (!parts?.house0_0) { console.warn('[village] village.glb is not loaded: call loadVillage() first'); return null; }
   const { level, def, H, lamps = [], dirt = [], group } = ctx, places = tiles.places, sheet = tiles.sheet;

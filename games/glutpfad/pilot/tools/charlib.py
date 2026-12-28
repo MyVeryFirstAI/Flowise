@@ -1326,6 +1326,9 @@ def write_glb(path, rig, parts, materials, extras=None, morph_eps=2e-5):
             at['TEXCOORD_0'] = accessor(np.round(p.uv * 65535).astype(np.uint16), 5123, 'VEC2', 34962, True)
         else:
             at['TEXCOORD_0'] = accessor(p.uv.astype(np.float32), 5126, 'VEC2', 34962)
+        if p.color is not None:                              # linear colour per vertex, multiplied with the picture (fur of build_wolf.py)
+            cl = np.concatenate([np.clip(p.color, 0, 1), np.ones((len(p.pos), 1))], 1)
+            at['COLOR_0'] = accessor(np.round(cl * 65535).astype(np.uint16), 5123, 'VEC4', 34962, True)
         if hasattr(p, 'hair'):                               # custom attribute, read by realMaterials.js: root..tip, depth in the volume, id, grey
             at['_HAIR'] = accessor(np.round(np.clip(p.hair, 0, 1) * 255).astype(np.uint8), 5121, 'VEC4', 34962, True)
         ix = p.tris.ravel()

@@ -18,8 +18,8 @@ export const SCENES = {
   } },
   // The pack in the ravine: they come through the gate, the two see them, and the way that is left
   rudel: { faces: { hero: [204, 351], milo: [204, 351] }, shots: {
-    0: { from: [195.4, 0.75, 358.6], look: [205, 0.9, 350], to: [194, 0.7, 360], lookTo: [204, 0.9, 351], fov: 36, flow: 'on' },
-    1: { on: 'hero', yaw: 125, ang: 26, H: 1.15, fov: 30, up: -0.12, x: 0.2, y: 0.3, push: 0.92, mood: { hero: 'urgent', milo: 'fear' } },
+    0: { from: [197.6, 0.62, 358.0], look: [204.4, 0.95, 350], to: [196.4, 0.6, 359.4], lookTo: [203.8, 0.95, 351], fov: 30, flow: 'on' },
+    1: { on: 'hero', yaw: 125, ang: 26, H: 0.6, fov: 28, up: -0.12, x: 0.2, y: 0.3, push: 0.92, mood: { hero: 'urgent', milo: 'fear' } },
     2: { from: [158, 5.2, 382], look: [138, 2, 408], to: [150, 4.6, 388.5], lookTo: [128, 1.6, 430], fov: 46, flow: 'on' },
   } },
 };

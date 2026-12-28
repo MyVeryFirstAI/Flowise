@@ -507,7 +507,7 @@ export function createRealMaterial(src, effects, o = {}) {
           ${kind === 'glow' || kind === 'eye' ? 'totalEmissiveRadiance *= 1.35 + 2.4 * rFar;' : ''}
         }
         if (uFade < 1.0) diffuseColor.rgb *= 0.30 + 0.70 * smoothstep(0.01, 0.13, uFade - rCutOf());
-        if (uFade < 1.0) totalEmissiveRadiance += vec3(2.2, 0.50, 0.05) * pow(smoothstep(0.034, 0.0, uFade - rCutOf()), 1.6) + vec3(0.12, 0.022, 0.003) * smoothstep(0.09, 0.0, uFade - rCutOf());       // like paper burning away
+        if (uFade < 1.0) totalEmissiveRadiance += ${o.cold ? 'vec3(0.30, 0.75, 1.9)' : 'vec3(2.2, 0.50, 0.05)'} * pow(smoothstep(0.034, 0.0, uFade - rCutOf()), 1.6) + ${o.cold ? 'vec3(0.012, 0.035, 0.10)' : 'vec3(0.12, 0.022, 0.003)'} * smoothstep(0.09, 0.0, uFade - rCutOf());       // like paper burning away
         #endif`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         ${kind === 'cloth' ? 'material.specularColor *= 0.35; material.specularColorBlended *= 0.35; material.specularF90 *= 0.2;            // wool and sacking do not shine: the sky would lie on them like dust'
@@ -583,7 +583,7 @@ export function createRealMaterial(src, effects, o = {}) {
     }
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `real-33-${kind}-${uniforms.uDetail ? 'd' : ''}${face ? 'f' : ''}${o.ash ? 'a' : ''}${stages ? 'g' : ''}${varied ? 'v' : ''}${own.lamp ? 'l' : ''}${thin ? 't' : ''}${strands ? (o.soft ? 'S' : 's') : strand}`;
+  mat.customProgramCacheKey = () => `real-33-${kind}-${uniforms.uDetail ? 'd' : ''}${face ? 'f' : ''}${o.ash ? 'a' : ''}${o.cold ? 'c' : ''}${stages ? 'g' : ''}${varied ? 'v' : ''}${own.lamp ? 'l' : ''}${thin ? 't' : ''}${strands ? (o.soft ? 'S' : 's') : strand}`;
   const rich = src.userData?.ultra;
   if (rich) wanted.add(rich);
   if (rich && !strands) mat.onBeforeRender = (renderer, scene, camera, geometry, object) => enrich(object, mat, rich, src);

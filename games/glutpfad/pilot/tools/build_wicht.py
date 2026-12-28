@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fahlwicht and Speerwicht -> pilot/assets/wicht.glb, speerwicht.glb.      <venv>/bin/python -I -B build_wicht.py [ultra] [fast] [geo [name ...]] [out.glb]
+  schamane = only the Wichtschamane -> pilot/assets/schamane.glb (same sculpture on crooked bones, foe_schamane.py; the other files stay untouched)
   fast = small textures into the scratch folder, geo = clay pictures of the geometry
 
 A gaunt creature of cold ash that puts out hearths. Anatomy: MakeHuman body -> other proportions and a bent back (free-form warp along the
@@ -1042,13 +1043,13 @@ LANKY = {'hips': (1.10, .92, -2), 'spine': (1.24, .90, -7), 'chest': (1.20, .92,
          'upperArm': (1.12, .92, -9), 'foreArm': (1.12, .92, -9), 'hand': (.98, .98, -9), 'thigh': (1.40, .95, 0), 'shin': (1.42, .92, 0), 'foot': (1.0, 1.0, 0)}
 
 
-def warp():
-    """-> rig of the Speerwicht and the function that carries points, normals and morphs of the Fahlwicht over to it."""
+def warp(LANKY=LANKY, rig_file='rig-wicht_speer.json'):
+    """-> rig of the Speerwicht (or of another table) and the function that carries points, normals and morphs of the Fahlwicht over to it."""
     import copy
     keep, rig.body = rig.body, None
     r2 = copy.deepcopy(rig)
     rig.body = keep
-    r2.src = json.load(open(os.path.join(TOOLS, 'rig-wicht_speer.json')))
+    r2.src = json.load(open(os.path.join(TOOLS, rig_file)))
     names, par = list(rig.names), rig.parent
     child = {'hips': 'spine', 'spine': 'chest', 'chest': 'neck', 'neck': 'head', 'shoulderL': 'upperArmL', 'upperArmL': 'foreArmL', 'foreArmL': 'handL', 'thighL': 'shinL', 'shinL': 'footL',
              'shoulderR': 'upperArmR', 'upperArmR': 'foreArmR', 'foreArmR': 'handR', 'thighR': 'shinR', 'shinR': 'footR'}
@@ -1090,7 +1091,7 @@ def warp():
 
 
 RIG2, CARRY = warp()
-if ULTRA and 'full' not in sys.argv:             # same atlas and skeleton as the basic file: only the denser body, put in its place by realMaterials.js on the top tier
+if ULTRA and 'full' not in sys.argv and 'schamane' not in sys.argv:             # same atlas and skeleton as the basic file: only the denser body, put in its place by realMaterials.js on the top tier
     out = next((x for x in sys.argv[1:] if x.endswith('.glb')), OUT)
     dense = Part.join('m_body', 'leather_ash', skin_parts + claws + teeth)
     write_glb(out, rig, [dense], {'leather_ash': dict(roughness=.8)})
@@ -1103,6 +1104,12 @@ def uv_metres(p):
     u, v, w = (p.uv[p.tris[:, i]] for i in range(3))
     s3, s2 = np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(), np.abs((v - u)[:, 0] * (w - u)[:, 1] - (v - u)[:, 1] * (w - u)[:, 0]).sum()
     return round(float(math.sqrt(s3 / s2)), 4)
+
+
+if 'schamane' in sys.argv:
+    import foe_schamane
+    foe_schamane.build(globals())
+    sys.exit()
 
 
 # ==== bakes ==========================================================================================================================

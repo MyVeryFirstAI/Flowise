@@ -13,7 +13,7 @@ import { getNoiseTexture } from '../../src/render/materials.js';
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const DUST = [0.60, 0.51, 0.39], SOIL = [0.20, 0.165, 0.11], SOD = [0.42, 0.36, 0.26], MIST = [0.52, 0.57, 0.55];
-const EMBER = [9, 2.6, 0.42], RUNE = [2.2, 5.2, 9], DROP = [1.5, 1.9, 1.8], POLLEN = [2.6, 2.5, 1.2];
+const EMBER = [9, 2.6, 0.42], RUNE = [2.2, 5.2, 9], DROP = [1.5, 1.9, 1.8], POLLEN = [2.6, 2.5, 1.2], DAWN = [2.6, 3.9, 1.7];
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
 
 // ───────────────────────────── the rune wall: lamp signs burnt into the ground, their light in the dust above ─────────────────────────────
@@ -24,7 +24,7 @@ void main() { vAt = aAt; vec4 mv = viewMatrix * vec4(position, 1.0); vZ = -mv.z;
 const WALL_FRAG = /* glsl */`
 layout(location = 1) out highp vec4 fxExtra;                 // second output of post.js, see effects.js
 #define FX_MAIN main
-uniform sampler2D uGrain; uniform float uR, uShow, uTime, uBorn, uFogDensity; uniform vec3 uFogColor;
+uniform sampler2D uGrain; uniform float uR, uShow, uTime, uBorn, uFogDensity, uCalm; uniform vec3 uFogColor;
 varying vec3 vAt; varying float vZ;
 float bar(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
 /** The lamp sign: a flame within a flame over two strokes. */
@@ -45,7 +45,7 @@ void FX_MAIN() {
     d = min(d, ring + 0.030 * smoothstep(0.35, 0.65, m));
     float core = smoothstep(0.030, 0.006, d) * (0.45 + 0.9 * f), warm = exp(-d * 13.0), spill = exp(-max(d, 0.0) * 3.2) * 0.05;
     a = (smoothstep(0.13, 0.0, d) * 0.62) * uShow * lit * smoothstep(0.35, 0.30, vAt.y);
-    c = (vec3(1.5, 2.9, 4.2) * core + vec3(0.12, 0.38, 0.72) * warm * 0.42 + vec3(0.05, 0.20, 0.40) * spill) * beat * uShow * lit;
+    c = (mix(vec3(1.5, 2.9, 4.2), vec3(0.42, 1.25, 2.6), uCalm) * core + vec3(0.12, 0.38, 0.72) * warm * 0.42 + vec3(0.05, 0.20, 0.40) * spill) * beat * uShow * lit;
   } else {                                                 // dust that hangs over the lines catches their light: densest at the ground
     float h = vAt.y, up = texture2D(uGrain, vec2(u.x * 0.30 + h * 0.12, h * 0.22 - uTime * 0.05)).r * 0.6 + texture2D(uGrain, vec2(u.x * 0.95, h * 0.5 - uTime * 0.13)).g * 0.4;
     float fall = exp(-h * 2.6) * smoothstep(1.35, 0.7, h) * smoothstep(0.0, 0.05, h), d = sign8(vec2(cell * wide, h - 0.62) / 0.92);
@@ -56,14 +56,14 @@ void FX_MAIN() {
   fxExtra = vec4(vAt.z > 0.5 ? smoothstep(0.35, 0.9, c.b) * 4.0 : 0.0, 0.0, 0.0, a);
 }`;
 const TURNS = 96, ACROSS = [-1.05, -0.75, -0.45, -0.15, 0.10, 0.34], HIGH = [0, 0.45, 0.9, 1.35];
-function createWall({ root, groundAt, spark, puff, bit, count, light, CHIP }) {
+function createWall({ foes, root, groundAt, spark, puff, bit, count, light, CHIP }) {
   const rows = ACROSS.length + HIGH.length, cols = TURNS + 1, pos = new Float32Array(rows * cols * 3), at = new Float32Array(rows * cols * 3), index = [];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const v = j * cols + i, up = j >= ACROSS.length; at[v * 3] = i / TURNS; at[v * 3 + 1] = up ? HIGH[j - ACROSS.length] : ACROSS[j]; at[v * 3 + 2] = up ? 1 : 0;
     if (i < TURNS && j < rows - 1 && j !== ACROSS.length - 1) index.push(v, v + cols, v + 1, v + 1, v + cols, v + cols + 1);
   }
   const g = new THREE.BufferGeometry(); g.setIndex(index); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aAt', new THREE.BufferAttribute(at, 3));
-  const u = { uGrain: { value: getNoiseTexture() }, uR: { value: 4.2 }, uShow: { value: 0 }, uTime: { value: 0 }, uBorn: { value: 0 }, uFogDensity: { value: 0 }, uFogColor: { value: new THREE.Color() } };
+  const u = { uGrain: { value: getNoiseTexture() }, uR: { value: 4.2 }, uShow: { value: 0 }, uTime: { value: 0 }, uBorn: { value: 0 }, uCalm: { value: 0 }, uFogDensity: { value: 0 }, uFogColor: { value: new THREE.Color() } };
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'real:wall', uniforms: u, vertexShader: WALL_VERT, fragmentShader: WALL_FRAG, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
   mesh.frustumCulled = false; mesh.renderOrder = 7; mesh.visible = false; mesh.matrixAutoUpdate = false; mesh.name = 'real:fx:runes'; root.add(mesh);
@@ -90,7 +90,7 @@ function createWall({ root, groundAt, spark, puff, bit, count, light, CHIP }) {
         drop += dt * 9; while (drop > 1) { drop--; const a = rnd(0, TAU), wx = x + Math.sin(a) * r, wz = z + Math.cos(a) * r; spark(wx, groundAt(wx, wz, 0) + rnd(0.05, 0.3), wz, rnd(-0.1, 0.1), rnd(0.2, 0.7), rnd(-0.1, 0.1), rnd(0.7, 1.4), rnd(0.005, 0.008), RUNE, 0.7, false); }
         if ((glow -= dt) <= 0 && dt > 0) { glow = 0.55; const p = G.player?.pos; if (p) { const a = Math.atan2(p.x - x, p.z - z); light(_w.set(x + Math.sin(a) * r * 0.7, theirs.position.y + 0.7, z + Math.cos(a) * r * 0.7), { color: 0x6fb8ff, intensity: 3.2, dist: 6, dur: 1.1 }); } }
       } else { on = false; glow = 0; u.uShow.value = Math.max(0, u.uShow.value - dt * 4); }
-      u.uTime.value += dt; mesh.visible = u.uShow.value > 0.01;
+      u.uTime.value += dt; u.uCalm.value = foes?.onShot ? 1 : 0; mesh.visible = u.uShow.value > 0.01;
       const fog = G.scene?.fog; if (fog) { u.uFogDensity.value = fog.density ?? 0; u.uFogColor.value.copy(fog.color); }
     },
     off() { if (theirs) theirs.traverse((o) => { o.layers.mask = 1; }); theirs = null; on = false; u.uShow.value = 0; mesh.visible = false; },
@@ -288,7 +288,9 @@ export function createHeroEffects(kit) {
         if (id === 'feuerring' && type === 'fire') return true;
         if (id === 'dornenranken' && type === 'magic_nature') { briars.burst(at.x, at.z, c.yaw, c.n++); return true; }
         if (id === 'runenwall' && type === 'magic_rune') { for (let i = count(14); i > 0; i--) spark(at.x + rnd(-0.4, 0.4), at.y + rnd(-0.4, 0.3), at.z + rnd(-0.4, 0.4), rnd(-0.8, 0.8), rnd(0.3, 1.8), rnd(-0.8, 0.8), rnd(0.5, 1.2), rnd(0.005, 0.009), RUNE, 0.9, false); return true; }
-        if (id === 'heilender_tau' && type === 'heal') { dew(at, 56, 0.6, 1.3); light(_w.set(at.x, at.y + 0.5, at.z), { color: 0xd8ecd0, intensity: 3, dist: 5, dur: 0.9 }); return true; }
+        if (id === 'heilender_tau' && type === 'heal') { dew(at, 56, 0.6, 1.3); light(_w.set(at.x, at.y + 0.5, at.z), { color: 0xd8ecd0, intensity: foes.onShot ? 6.5 : 3, dist: foes.onShot ? 6.5 : 5, dur: 0.9 });
+          if (foes.onShot) for (let i = count(26); i > 0; i--) { const a = rnd(0, TAU), r = rnd(0.2, 1.1); mote(at.x + Math.sin(a) * r, at.y + rnd(-0.7, 0.9), at.z + Math.cos(a) * r, Math.cos(a) * 0.35, rnd(0.15, 0.7), -Math.sin(a) * 0.35, rnd(1.0, 2.2), rnd(0.007, 0.012), DAWN, rnd(0.7, 1.2)); }          // at night the drops carry their own light
+          return true; }
       }
       if (type === 'heal' && o.scale === 0.6 && G.player?.classDef?.id === 'elf') { dew(at, 6, 0.4, 0.8); return true; }
       return false;
