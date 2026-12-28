@@ -133,7 +133,8 @@ export function breakSlopes(list, level, held = () => 0, fine = 0.55) {
     const wide = 1.7 + 1.6 * hash(id, 3, 2), u = x * 0.94 + z * 0.34 + hash(id, 1, 5) * 9, v = z * 0.94 - x * 0.34 + hash(id, 2, 5) * 9, block = hash(Math.floor(u / wide), Math.floor(v / wide), id);
     const spur = Math.max(0, noise(x / 8.5, z / 8.5, 305) - 0.42) * 3.4, crack = Math.min(Math.abs(u / wide - Math.round(u / wide)), Math.abs(v / wide - Math.round(v / wide))) * wide;
     let d = Math.min(1.1, wall * 0.8) + Math.min(2.6, set * 0.95) + (block - 0.25) * 0.62 + (big - 0.3) * 1.7 + spur - 0.30 * step(0.32, 0.05, crack) - 0.8 * step(0.9, 0.1, rift);
-    d *= k; d = Math.min(d, Math.max(0, E(x, z) - 0.25)); if (d < 0) d *= 0.6;
+    d *= k; d = Math.min(d, Math.max(0, E(x, z) - 1.4));          // one can walk up to a metre beyond the rim: nothing leans out over that
+    if (d < 0) d *= 0.6;
     out[0] = x + ox * d; out[1] = y - 0.16 * k * step(0, 0.2, t) * hash(id, 9, 4); out[2] = z + oz * d;
     out[3] = 1 - k * (0.46 * step(0.34, 0.0, t) + 0.30 * step(0.34, 0.06, crack) * step(0.95, 0.6, t) + 0.22 * step(0.8, 0.1, rift) + 0.18 * step(0.25, 0, T2));
   };
