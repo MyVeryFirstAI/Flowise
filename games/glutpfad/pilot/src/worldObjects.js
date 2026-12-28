@@ -56,6 +56,7 @@ export function thingMaterial(low, many = false, wild = false) {
       if (vFx.x > 0.002) {                                              // charcoal: small blocks with cracks between them
         vec2 cu = vU * vec2(7.0, 4.5); cu.x += floor(cu.y) * 0.37; vec2 cf = abs(fract(cu + (sT.gr - 0.1) * 1.6) - 0.5);
         float crack = mix(smoothstep(0.34, 0.49, max(cf.x, cf.y)), 0.22, smoothstep(0.12, 0.45, fwidth(cu.x) + fwidth(cu.y)));
+        crack *= smoothstep(0.42, 0.60, texture2D(tMask, vU * vec2(2.3, 1.9) + 0.17).r * 0.6 + sT.g * 0.8);                              // it glows here and there, not along every joint
         gChar = smoothstep(0.0, 0.55, vFx.x + (sT.g - 0.12) * 0.9 * (1.0 - vFx.x));
         vec3 coal = vec3(0.021, 0.019, 0.018) * (0.45 + 4.0 * sT.g) * (1.0 - 0.7 * crack);
         coal = mix(coal, vec3(0.16, 0.155, 0.15), smoothstep(0.16, 0.34, sT.g) * vFx.x * vFx.x * 0.5);      // a breath of ash
@@ -449,7 +450,7 @@ export async function createObjects(ctx) {
     return entry;
   }
   const RING = (n, r, size, tall = 1) => Array.from({ length: n }, (_, i) => [Math.sin(i / n * TAU + 0.7) * r, Math.cos(i / n * TAU + 0.7) * r, size * (0.86 + 0.28 * hash(i + 3)), tall, hash(i * 1.7 + 0.3)]);
-  const BOWL = [[0, 0, 1.45, 1, 0], ...RING(4, 0.24, 0.95, 0.95)], FEAST = [[0, 0, 2.1, 1.05, 0], [0.16, -0.12, 1.7, 1, 0.41], ...RING(5, 0.40, 1.15, 0.95)], CAMP = [[0, 0, 1.6, 1.05, 0], [0.13, -0.10, 1.25, 1, 0.41], ...RING(5, 0.33, 0.85, 0.95)];
+  const BOWL = [[0, 0, 1.45, 1, 0], ...RING(4, 0.24, 0.95, 0.95)], FEAST = [[0, 0, 2.1, 1.05, 0], [0.16, -0.12, 1.7, 1, 0.41], ...RING(5, 0.40, 1.15, 0.95)], CAMP = [[0, 0, 2.0, 1.05, 0], [0.13, -0.10, 1.6, 1, 0.41], ...RING(6, 0.46, 1.05, 0.95)];
   for (const o of byId('brazier')) {
     const brass = o.id === 'hauslicht', v = brass ? 2 : (o.def?.variant ?? 0) % 2;
     stand(`brazier${v}`, o.x, o.y, o.z, o.yaw, o.scale ?? 1);

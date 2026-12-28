@@ -75,7 +75,7 @@ const setFine = () => { uFine.value = feature('hairLayers') >= 2 ? 1 : 0; };
 onTier(setFine); setFine();
 
 const PARS = /* glsl */`
-uniform float uGlow, uVeil, uFade, uFill, uWear;
+uniform float uGlow, uVeil, uFade, uDead, uFill, uWear;
 uniform vec3 uKeyAt, uKeyC;
 uniform vec3 uFlash, uAura;
 uniform sampler2D uGrain;
@@ -175,7 +175,7 @@ void RE_Direct_Real(const in IncidentLight lamp, const in vec3 P, const in vec3 
 const FADE = /* glsl */`
 if (uFade < 1.0) {
 #ifdef R_ASH                                               // the Fahlen crumble to ash instead of just thinning out
-  float rCut = rCutOf();
+  float rCut = uDead > 0.5 ? rCutOf() : uFade < 0.25 ? ${IGN} * 0.25 : 0.0;                // one who hides in the shade stays whole, see below
 #else
   float rCut = ${IGN};
 #endif
@@ -456,7 +456,7 @@ export function createRealMaterial(src, effects, o = {}) {
   if (mat.aoMap || own.maps) mat.aoMapIntensity = kind === 'cloth' ? 0.55 : 0.8;             // most light here comes from the sky: full strength turns folds black
   const strand = src.userData?.strand ?? o.strand ?? 'v';
   const uniforms = {
-    uGlow: effects.uGlow, uFlash: effects.uFlash, uAura: effects.uAura, uFade: effects.uFade, uVeil: effects.uVeil, uSight, ...KEY,
+    uGlow: effects.uGlow, uFlash: effects.uFlash, uAura: effects.uAura, uFade: effects.uFade, uDead: effects.uDead ??= { value: 0 }, uVeil: effects.uVeil, uSight, ...KEY,
     uFill: { value: kind === 'hair' ? FILL * 2.4 : FILL }, uWear: { value: 1 }, uGrain: { value: getNoiseTexture() },
   };
   if (strands) { uniforms.uStrand = { value: strandMap }; uniforms.uBrow = { value: new THREE.Vector4(...(src.userData.brow ?? [2, 2, 0, 0])) }; }
@@ -506,8 +506,9 @@ export function createRealMaterial(src, effects, o = {}) {
           totalEmissiveRadiance += vec3(0.20, 0.33, 0.42) * mix(pow(rGraze, 2.4), pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6), 0.35 + 0.65 * rFar) * rEdge * (${kind === 'skin' ? '0.34 + 0.46 * rFar' : '0.17 + 0.44 * rFar'}) + diffuseColor.rgb * 0.10 * rFar;
           ${kind === 'glow' || kind === 'eye' ? 'totalEmissiveRadiance *= 1.35 + 2.4 * rFar;' : ''}
         }
-        if (uFade < 1.0) diffuseColor.rgb *= 0.30 + 0.70 * smoothstep(0.01, 0.13, uFade - rCutOf());
-        if (uFade < 1.0) totalEmissiveRadiance += ${o.cold ? 'vec3(0.30, 0.75, 1.9)' : 'vec3(2.2, 0.50, 0.05)'} * pow(smoothstep(0.034, 0.0, uFade - rCutOf()), 1.6) + ${o.cold ? 'vec3(0.012, 0.035, 0.10)' : 'vec3(0.12, 0.022, 0.003)'} * smoothstep(0.09, 0.0, uFade - rCutOf());       // like paper burning away
+        if (uFade < 1.0 && uDead < 0.5) diffuseColor.rgb *= mix(0.10, 1.0, smoothstep(0.1, 1.0, uFade));        // a shadow with eyes
+        if (uFade < 1.0 && uDead > 0.5) diffuseColor.rgb *= 0.30 + 0.70 * smoothstep(0.01, 0.13, uFade - rCutOf());
+        if (uFade < 1.0 && uDead > 0.5) totalEmissiveRadiance += ${o.cold ? 'vec3(0.30, 0.75, 1.9)' : 'vec3(2.2, 0.50, 0.05)'} * pow(smoothstep(0.034, 0.0, uFade - rCutOf()), 1.6) + ${o.cold ? 'vec3(0.012, 0.035, 0.10)' : 'vec3(0.12, 0.022, 0.003)'} * smoothstep(0.09, 0.0, uFade - rCutOf());       // like paper burning away
         #endif`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         ${kind === 'cloth' ? 'material.specularColor *= 0.35; material.specularColorBlended *= 0.35; material.specularF90 *= 0.2;            // wool and sacking do not shine: the sky would lie on them like dust'

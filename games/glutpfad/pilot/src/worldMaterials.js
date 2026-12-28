@@ -272,7 +272,7 @@ vec3 mirrorAt(vec3 from, vec3 rd, vec3 dusk, vec3 haze) {
 `;
 const GROUND_END = /* glsl */`
   #ifdef REAL_WOOD
-  { float glare = max(dot(outgoingLight, vec3(0.30, 0.55, 0.15)) - 0.05, 0.0); outgoingLight *= 1.0 / (1.0 + glare * 5.0); }       // moonlight on bare earth is silver, never snow
+  { float glare = max(dot(outgoingLight, vec3(0.30, 0.55, 0.15)) - 0.035, 0.0); outgoingLight *= 1.0 / (1.0 + glare * 8.0); }       // moonlight on bare earth is silver, never snow
   #else
   { float glare = max(dot(outgoingLight, vec3(0.30, 0.55, 0.15)) - 0.20, 0.0); outgoingLight *= 1.0 / (1.0 + glare * 2.4); }       // close to a fire the ground keeps its colours
   #endif

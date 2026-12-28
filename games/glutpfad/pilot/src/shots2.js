@@ -27,10 +27,10 @@ export const SCENES = {
 /** Single lines of dialogue boxes with a picture of their own: step → { lines: { index: shot } }. Voices without a body are seen only here. */
 export const TALKS = {
   // Milo begins: his face, not his cloak
-  3: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
-  15: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
-  55: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
-  68: { lines: { 0: [{ on: 'milo', of: 'hero', ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  3: { lines: { 0: [{ on: 'milo', of: 'hero', cutTurn: true, ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  15: { lines: { 0: [{ on: 'milo', of: 'hero', cutTurn: true, ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  55: { lines: { 0: [{ on: 'milo', of: 'hero', cutTurn: true, ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
+  68: { lines: { 0: [{ on: 'milo', of: 'hero', cutTurn: true, ang: 36, H: 0.86, fov: 30, up: -0.06, x: -0.12, y: 0.3, push: 0.94, talk: true }] } },
   // Three times the forest speaks out of an old tree: the tree, then whoever listens
   7: { faces: { milo: [149, 106], hero: [149, 106] }, lines: { 0: [{ from: [158.5, 1.1, 100], look: [149, 5.2, 106], to: [157.4, 1.1, 100.8], lookTo: [149, 6, 106], fov: 50, flow: 'on' }, { at: 3.2, on: 'milo', turn: -30, ang: 0, H: 0.72, fov: 28, up: -0.1, x: 0.12, y: 0.3, push: 0.92, mood: { milo: 'awe' } }] } },
   18: { faces: { milo: [89, 172], hero: [89, 172] }, lines: { 0: [{ from: [98.5, 1.1, 164.5], look: [89, 4.4, 172], to: [97.6, 1.1, 165.3], lookTo: [89, 5.2, 172], fov: 50, flow: 'on' }, { at: 3.2, on: 'milo', turn: -30, ang: 0, H: 0.72, fov: 28, up: -0.1, x: 0.12, y: 0.3, push: 0.92, mood: { milo: 'tender' } }] } },

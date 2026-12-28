@@ -229,7 +229,7 @@ void FX_MAIN() {
     c = vCol.rgb * mix(vec3(0.9, 0.16, 0.02), vec3(1.0, 0.55, 0.18), h) * h * h;
   } else {                                                 // lightning
     float d = abs(s * 2.0 - 1.0), e = smoothstep(0.0, 0.03, vAt.y) * smoothstep(1.0, 0.97, vAt.y);
-    c = (vCol.rgb * exp(-d * d * 7.0) * 0.24 + vec3(1.0, 1.15, 1.5) * smoothstep(0.36, 0.08, d) * 4.0) * vCol.a * e * smoothstep(1.0, 0.7, d);
+    c = (vCol.rgb * (exp(-d * d * 7.0) * 0.20 + exp(-d * d * 60.0) * 0.55) + vec3(0.80, 1.05, 1.5) * smoothstep(0.13, 0.02, d) * 4.0) * vCol.a * e * smoothstep(1.0, 0.7, d);
   }
   gl_FragColor = vec4(c * clear, a * clear);
   fxExtra = vec4(vAt.z > 0.5 ? smoothstep(0.2, 0.5, c.r + c.b) * 8.0 : 0.0, 0.0, 0.0, a * clear);
@@ -636,7 +636,7 @@ export function createEffects() {
       f.x = _hand.x + (_tip.x - _hand.x) * u; f.y = _hand.y + (_tip.y - _hand.y) * u - 0.05; f.z = _hand.z + (_tip.z - _hand.z) * u;
       f.size = (0.19 + 0.21 * own - i * 0.008) * (0.85 + 0.22 * Math.sin(time * (5 + 4 * own) + i * 1.9)); f.tall = 0.55 + 0.45 * ((own * 3) % 1); f.lx = lx * u; f.lz = lz * u; f.bright = 0.42; f.amp = 0.9; f.seed = (i * 0.37) % 1;
     }
-    for (let i = 0; i < 12; i++) { const u = 0.15 + i * 0.075; gleam(_hand.x + (_tip.x - _hand.x) * u, _hand.y + (_tip.y - _hand.y) * u, _hand.z + (_tip.z - _hand.z) * u, 0.030 + 0.010 * Math.sin(time * 3 + i * 2.1), EMBER, 0.7 + 0.3 * Math.sin(time * 4.3 + i * 1.3), dt * 2); }      // the steel itself glows from end to end
+    for (let i = 0; i < 22; i++) { const u = 0.15 + i * 0.040; gleam(_hand.x + (_tip.x - _hand.x) * u, _hand.y + (_tip.y - _hand.y) * u, _hand.z + (_tip.z - _hand.z) * u, 0.046 + 0.010 * Math.sin(time * 3 + i * 1.1), EMBER, 0.26 + 0.10 * Math.sin(time * 4.3 + i * 1.3), dt * 2); }      // the steel itself glows from end to end
   }
   function drawBlade(b) {
     if (b.n < 2 || used >= BANDS) return;
@@ -673,7 +673,7 @@ export function createEffects() {
       for (let i = 0; i < ROWS; i++) {
         const u = i / (ROWS - 1), x = b.a.x + _d.x * len * u + _n.x * b.off[i * 2] + _w.x * b.off[i * 2 + 1], y = b.a.y + _d.y * len * u + _n.y * b.off[i * 2] + _w.y * b.off[i * 2 + 1], z = b.a.z + _d.z * len * u + _n.z * b.off[i * 2] + _w.z * b.off[i * 2 + 1];
         const cx = camera.position.x - x, cy = camera.position.y - y, cz = camera.position.z - z; let sx = _d.y * cz - _d.z * cy, sy = _d.z * cx - _d.x * cz, sz = _d.x * cy - _d.y * cx;
-        const l = Math.hypot(sx, sy, sz) || 1, w = Math.min(Math.max(b.width, Math.hypot(cx, cy, cz) * 0.0095), len * 0.045) * (0.6 + 0.4 * k) * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7 + b.a.x))) * 1.7 / l; sx *= w; sy *= w; sz *= w;
+        const l = Math.hypot(sx, sy, sz) || 1, w = Math.min(Math.max(b.width, Math.hypot(cx, cy, cz) * 0.030), len * 0.12) * (0.6 + 0.4 * k) * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7 + b.a.x))) * 1.7 / l; sx *= w; sy *= w; sz *= w;
         row(i, x - sx, y - sy, z - sz, x + sx, y + sy, z + sz, b.r, b.g, b.bl, k * (2 - k) * b.flick, u, 2);
       }
       used++;
@@ -965,6 +965,7 @@ export function createEffects() {
       for (let i = count(hot ? 40 : r1 * 2); i > 0; i--) { const a = rnd(0, TAU), c = Math.cos(a), s = Math.sin(a), r = rnd(r0, r1 * 0.5), v = speed * rnd(0.15, 0.5); if (hot || warm) spark(x + c * r, y + rnd(0.05, 0.5), z + s * r, c * v, rnd(0.6, 3), s * v, rnd(0.8, 2.6), rnd(0.007, 0.014), EMBER, rnd(0.8, 1.6), false); if (i % 2) bit(dirt(x + c * r, z + s * r) > 0.2 ? CHIP : BLADE, x + c * r, y + 0.05, z + s * r, c * v, rnd(1, 3), s * v, rnd(0.6, 1.2), rnd(0.012, 0.05), 0.8, OPTS); }
     },
     beam(from, to, { dur = 0.25, color = 0xbfd4ff, width = 0.25 } = {}) {
+      place(from, _v); place(to, _w); own.light.call(fx, _w.lerp(_v, 0.4).setY(_w.y + 0.3), { color: 0x9dbcff, intensity: 9, dist: 11, dur: dur * 1.2 });
       bolt(from, to, dur, width * 0.42, 1, color); bolt(from, to, dur * 0.7, width * 0.2, 1.9, color);
     },
     light(pos, o = PLAIN) { own.light.call(fx, pos, { ...o, intensity: Math.min(o.intensity ?? 8, 40) * 0.75 }); },

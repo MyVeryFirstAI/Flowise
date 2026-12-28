@@ -321,6 +321,7 @@ export function createDirector({ post, onCut }) {
   }
   /** What a shot asks of its people. */
   function direct(c) {
+    if (c.talk && c.cutTurn && own.i === 0) { const a = actorOf(c.on), b = actorOf(c.of); if (a?.pos && b?.pos && a !== b) { a.yaw = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z); a._syncVisual?.(); a.visual?.real?.motion?.reset?.(); } }      // whoever begins has turned to the other already
     if (c.faces) for (const [id, to] of Object.entries(c.faces)) face(id, to, own.i === 0 && c.cutTurn);
     if (c.looks) for (const [id, to] of Object.entries(c.looks)) { const m = actorOf(id)?.visual?.real?.motion; if (m) { m.partner = actorOf(to); m.partnerT = own.t1 - own.t0 + 1; } }
     lantern = c.lantern;

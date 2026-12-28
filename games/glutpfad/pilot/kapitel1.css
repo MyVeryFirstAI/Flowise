@@ -65,3 +65,6 @@
 #ui.is-narrow.is-cinematic .gp-hud__bc { bottom: calc(var(--sb) + 48px); width: min(92cqw, 34em); }
 /* A new level has the middle of the picture to itself for its three seconds. */
 #ui:has(.gp-levelup.is-on) .gp-hint { visibility: hidden; }
+
+/* on a phone the marker of the foe hangs where the second line of his name would be */
+#ui .gp-ui.is-touch .gp-boss__title.is-on, #ui.gp-ui.is-touch .gp-boss__title.is-on, .gp-ui.is-touch .gp-boss__title.is-on { display: none; }

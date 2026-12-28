@@ -21,7 +21,7 @@ import { baseGeometry, CELL, clearance, Crowd, GRASS, hayPart, item, KINDS, land
 
 export { WORLD_FILES };
 /** Fetch everything first. On the page of the chapter this includes the models of houses and things: a broken connection shows here, not as a village without houses. */
-export const preloadRealWorld = (onProgress, { whole = /kapitel/.test(location.pathname), chapter = 'ch01' } = {}) => Promise.all([fetchWorld(onProgress, whole ? [] : [YARD_FILE]), ...(whole ? othersOf(chapter).map(([path, name]) => (name === 'things2' ? models(path).catch(() => null) : models(path))) : [])]);
+export const preloadRealWorld = (onProgress, { whole = /kapitel/.test(location.pathname), chapter = 'ch01' } = {}) => Promise.all([fetchWorld(onProgress, whole ? [] : [YARD_FILE]), ...(whole ? othersOf(chapter).map(([path, name]) => models(path)) : [])]);
 const OTHERS = [['./worldVillage.js', 'houses'], ['./worldObjects.js', 'things']], OTHERS2 = [...OTHERS, ['./worldThings2.js', 'things2']];
 /** Modules of a chapter: worldThings2.js (loadThings2, createThings2(ctx)) only in chapter 2, and it may be missing. */
 const othersOf = (id) => (id === 'ch02' ? OTHERS2 : OTHERS);
@@ -83,6 +83,43 @@ const others = (id) => Promise.all(othersOf(id).map(([path, name]) => models(pat
 
 const m4 = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const place = (x, y, z, yaw = 0, s = 1) => m4.compose(_p.set(x, y, z), _q.setFromAxisAngle(UP, yaw), typeof s === 'number' ? _s.setScalar(s) : _s.set(...s)).clone();
+
+/**
+ * Rock that leans out over ground one can walk on would swallow the feet: the corners that hang there are pressed down.
+ * @returns {Map<object, [number, number][]>} chunk of the level → corners with their new height
+ */
+function clearFeet(level, H) {
+  const out = new Map(), high = new Map(), pins = [], chunks = level.terrain.group.children.filter((c) => c.name === 'terrainChunk'), GAP = 0.5;
+  const key = (P, i) => `${Math.round(P[i * 3] * 500)},${Math.round(P[i * 3 + 1] * 500)},${Math.round(P[i * 3 + 2] * 500)}`;      // neighbours share their border
+  for (const c of chunks) {
+    const P = c.geometry.attributes.position.array, I = c.geometry.index.array;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], d = I[t + 2], ya = P[a * 3 + 1], yb = P[b * 3 + 1], yd = P[d * 3 + 1];
+      if (Math.max(ya, yb, yd) - Math.min(ya, yb, yd) < 0.35) continue;
+      const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], dx = P[d * 3], dz = P[d * 3 + 2], area = (bx - ax) * (dz - az) - (dx - ax) * (bz - az);
+      if (Math.abs(area) < 1e-4) continue;
+      for (let z = Math.ceil(Math.min(az, bz, dz) / GAP) * GAP; z <= Math.max(az, bz, dz); z += GAP) for (let x = Math.ceil(Math.min(ax, bx, dx) / GAP) * GAP; x <= Math.max(ax, bx, dx); x += GAP) {
+        const wb = ((x - ax) * (dz - az) - (dx - ax) * (z - az)) / area, wd = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / area, wa = 1 - wb - wd;
+        if (wa < 0 || wb < 0 || wd < 0) continue;
+        const h = H(x, z), y = wa * ya + wb * yb + wd * yd;
+        if (y - h < 0.15 || y - h > 2.6 || !level.isWalkable(x, z, 0.4)) continue;
+        const k = [key(P, a), key(P, b), key(P, d)]; high.set(k[0], ya); high.set(k[1], yb); high.set(k[2], yd);
+        pins.push({ k, w: [wa, wb, wd], y: h + 0.05 });
+      }
+    }
+  }
+  for (let n = 0; n < 8; n++) for (const p of pins) {
+    const ys = p.k.map((k) => high.get(k)), over = p.w[0] * ys[0] + p.w[1] * ys[1] + p.w[2] * ys[2] - p.y; if (over <= 0) continue;
+    let sum = 0; for (let i = 0; i < 3; i++) if (ys[i] > p.y) sum += p.w[i] * p.w[i];
+    if (sum > 1e-5) for (let i = 0; i < 3; i++) if (ys[i] > p.y) high.set(p.k[i], Math.max(p.y - 0.1, ys[i] - over * p.w[i] / sum));
+  }
+  if (pins.length) for (const c of chunks) {
+    const P = c.geometry.attributes.position.array, list = [];
+    for (let i = 0; i < P.length / 3; i++) { const y = high.get(key(P, i)); if (y !== undefined && y < P[i * 3 + 1] - 1e-3) list.push([i, y]); }
+    if (list.length) out.set(c, list);
+  }
+  return out;
+}
 
 export async function createRealWorld(level, { renderer, scene, quality, tier: wanted, env } = {}) {
   const three = renderer.three, touch = isTouchFirst(), name0 = wanted ?? quality ?? renderer.quality ?? 'medium';
@@ -148,12 +185,13 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   own(maps.mask); own(maps.lit); U.tMap.value = maps.mask; U.tLit.value = maps.lit;
 
   // ── ground: the level's own chunks under a new material
-  const chunks = [];
+  const chunks = [], sunk = wood ? clearFeet(level, H) : null;
   for (const c of T.group.children) {
     if (c.name !== 'terrainChunk') continue;
     let shape = c.geometry; const P0 = shape.attributes.position;
-    if (land.spans.length) {                                         // the brook runs through under the bridge
+    if (land.spans.length || sunk?.has(c)) {                                         // the brook runs through under the bridge
       const P1 = P0.array.slice(); let cut = false;
+      if (sunk?.has(c)) { for (const [i, y] of sunk.get(c)) P1[i * 3 + 1] = y; cut = true; }
       for (let i = 0; i < P1.length; i += 3) { const k = land.dug(P1[i], P1[i + 2]); if (k > 0) { P1[i + 1] -= k; cut = true; } }
       if (cut) { shape = own(new THREE.BufferGeometry()); for (const k in c.geometry.attributes) shape.setAttribute(k, c.geometry.attributes[k]); shape.setAttribute('position', new THREE.BufferAttribute(P1, 3)); shape.setIndex(c.geometry.index); shape.boundingSphere = c.geometry.boundingSphere; shape.boundingBox = c.geometry.boundingBox; }
     }

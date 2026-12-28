@@ -97,7 +97,9 @@ export function createFoes({ onBreak = null, onFall = null } = {}) {
     look: (actor) => looks.get(actor) ?? null,
     update(dt) {
       for (const a of G.actors ?? []) {
-        const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash || real.tpl.def.kind === 'beast') continue;
+        const real = a.visual?.real; if (!real?.active || !real.tpl.def.ash) continue;
+        const gone = real.materials[0]?.userData.uniforms?.uDead; if (gone) gone.value = a.alive ? 0 : 1;           // only the dead crumble
+        if (real.tpl.def.kind === 'beast') continue;
         let s = looks.get(a); if (!s || s.real !== real) s = meet(a, real);
         if (s.id === 'haeuptling') { wounds(a, s, dt); continue; }
         wear(s); kindle(a, s, dt); hold(s);
