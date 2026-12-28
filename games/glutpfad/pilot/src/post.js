@@ -640,6 +640,7 @@ export function installPost(R) {
     if (on) { game.setOptions({ ...R.tier, sharpen: true }); still = 0; } else { game.setOptions({ ...R.tier, sharpen: active || R.tier.sharpen }); game.setSize(three.domElement.width, three.domElement.height); }
   }
 
+  let lost = false;                        // the device took the graphics away once; the page asks to be loaded anew
   const post = {
     /** Half-size picture of distances in metres (red), one picture old; null without ultra. */
     depth: null,
@@ -665,14 +666,16 @@ export function installPost(R) {
       const linked = three.compileAsync(object, G.camera, G.scene);
       three.setRenderTarget(before);
       await linked;
+      const gone = () => lost || three.getContext().isContextLost();   // the copies in main memory are given away, nothing can be handed over a second time
       const pictures = new Map();                            // those of one source together: uploaded(list) hears when all of them are there
       object.traverse((o) => { for (const m of [o.material ?? []].flat()) for (const key in m) if (m[key]?.isTexture) { const t = m[key]; if (!pictures.has(t.source)) pictures.set(t.source, new Set()); pictures.get(t.source).add(t); } });
-      for (const set of pictures.values()) { if (!object.parent) return; for (const t of set) three.initTexture(t); await uploaded?.([...set]); await new Promise((done) => { setTimeout(done, 40); }); }
+      for (const set of pictures.values()) { if (!object.parent || gone()) return; for (const t of set) three.initTexture(t); await uploaded?.([...set]); await new Promise((done) => { setTimeout(done, 40); }); }
     },
     /** The next picture has nothing to do with the last one. */
     cut() { still = 0; light.renew(); },
     targets: T,
   };
+  three.domElement.addEventListener('webglcontextlost', () => { lost = true; });
   G.events?.on('graphics:restored', () => { clock.forget(); still = 0; });
   G.events?.on('quality:changed', () => { if (active) hand(); });
   return post;
