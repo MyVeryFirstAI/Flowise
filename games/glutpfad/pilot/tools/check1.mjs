@@ -10,9 +10,11 @@
 //     places    budgets and traces of the old look at 14 places in 2 directions
 //     memory    bytes of textures and targets on the way (--quality ultra for the big one)
 //     squeeze   packed pictures on phones: equal to the originals; a chip that packs or shows them wrongly keeps the originals
+//     player    as a new phone sees it: without hooks, with the pack of small pictures, under the real names of the saves (--index: the page is index.html)
 //     broken    files that fail: once, always, during the game; a line that breaks off or stands still
 //     away      the page in the background and back; the device takes the graphics away
 //   --url k=v&…  further settings of the page, e.g. squeeze=0
+//   --mortal    play1 to play4: the player can be hurt and falls (difficulty normal), gets up at the checkpoint and goes on
 //   --lenient   bodies whose files do not exist yet are only told, not counted as wrong
 //   node pilot/tools/check1.mjs --list   names of all parts
 import fs from 'node:fs';
@@ -35,19 +37,19 @@ const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobil
 // ───────────────────────────── parts ─────────────────────────────
 
 /** Runs in the page: play on until `to` (index of a step), the closing screen, or `limit` seconds of game time. */
-const play = async ({ to, limit }) => {
-  const P = window.__pilot, { G } = P, t0 = G.time, out = { from: G.script.beatIndex, deaths: 0, naked: new Set(), old: {}, held: 0, stuck: [], calls: 0, tris: 0, seen: [] };
-  const beat0 = () => G.script.beatIndex;
-  await P.player(true); window.__glut.god(true);
+const play = async ({ to, limit, mortal }) => {
+  const P = window.__pilot, { G } = P, t0 = G.time, out = { from: G.script.beatIndex, deaths: 0, naked: new Set(), old: {}, wrong: {}, held: 0, stuck: [], calls: 0, tris: 0, seen: [] };
+  const beat0 = () => G.script.beatIndex; let before = [];
+  await P.player(true); window.__glut.god(!mortal);
   const wall = performance.now();
   for (let i = 0; ; i++) {
     if (P.pilot.held) { out.held++; await new Promise((r) => setTimeout(r, 30)); }
     G.game.frame(1 / 30, false);
     if (i % 3 === 0) P.follow();
     if (i % 60 === 0) {
-      const s = P.draw(1, 0), a = P.audit();
-      out.calls = Math.max(out.calls, s.calls); if (s.triangles > out.tris) out.where = `step ${beat0()} at ${G.player.pos.x.toFixed(0)},${G.player.pos.z.toFixed(0)}, ${G.enemies.length} foes, world ${JSON.stringify(P.pilot.world?.stats?.kinds ?? {}).slice(0, 300)}`; out.tris = Math.max(out.tris, s.triangles);
-      a.naked.forEach((n) => out.naked.add(n)); Object.assign(out.old, a.old);
+      P.draw(1, 0); const two = [P.draw(1, 0), P.draw(1, 0)], s = two[0].triangles > two[1].triangles ? two[0] : two[1], a = P.audit();      // the first picture after a leap lays every shadow map anew, as after a cut; what counts is the way on
+      out.calls = Math.max(out.calls, two[0].calls, two[1].calls); if (s.triangles > out.tris) out.where = `step ${beat0()} at ${G.player.pos.x.toFixed(0)},${G.player.pos.z.toFixed(0)}, ${G.enemies.length} foes, world ${JSON.stringify(P.pilot.world?.stats?.kinds ?? {}).slice(0, 300)}`; out.tris = Math.max(out.tris, s.triangles);
+      a.naked.forEach((n) => out.naked.add(n)); Object.assign(out.old, a.old); if (!G.game.loading && G.state === 'playing') { const now = a.wrong.map((w) => w.replace(/-?\d+\.\d+/, '#')); a.wrong.forEach((w, k) => { if (before.includes(now[k])) out.wrong[now[k]] = `${w} (step ${beat0()})`; }); before = now; }          // twice in a row: a leap is none
       await new Promise((r) => setTimeout(r));
     } else if (i % 12 === 0) await new Promise((r) => setTimeout(r));
     if (G.state === 'dead') { out.deaths++; document.querySelector('#ui .gp-over .gp-button--primary')?.click(); for (let k = 0; k < 200 && G.game.loading !== false; k++) await new Promise((r) => setTimeout(r, 50)); }
@@ -62,14 +64,15 @@ const play = async ({ to, limit }) => {
   return out;
 };
 async function playing(from, to, limit) {
-  const s = await open({ hero, beat: from });
+  const s = await open({ hero, beat: from, ...(args.mortal ? { difficulty: 'normal' } : {}) });
   try {
-    const r = await s.page.evaluate(play, { to, limit });
+    const r = await s.page.evaluate(play, { to, limit, mortal: !!args.mortal });
     say(r.end || (r.to >= to && !r.late), `${hero}: step ${r.from} to ${r.end ? 'the closing screen' : r.to}, ${r.seconds} s of play in ${r.wall} s${r.late ? ` – too slow or stuck: ${r.late}` : ''}`);
     if (to > 118) say(!!r.end, 'the closing screen comes');
     if (r.stuck.length) console.log(`      stuck for a while: ${r.stuck.join(' | ').slice(0, 600)}`);
     soft(!r.naked.length, `everybody has a realistic body${r.naked.length ? `, except ${r.naked.join(', ')}` : ''}`);
     say(!Object.keys(r.old).length, `no old thing is drawn${Object.keys(r.old).length ? `: ${JSON.stringify(r.old).slice(0, 700)}` : ''}`);
+    { const w = Object.values(r.wrong); say(!w.length, `everybody is to be seen and stands on the ground${w.length ? `, except ${w.slice(0, 6).join(' | ')}` : ''}`); }
     say(r.calls <= LIMIT.calls && r.tris <= LIMIT.triangles, `on the way at most ${r.calls} draw calls (${LIMIT.calls}), ${Math.round(r.tris / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)`);
     if (args.verbose || r.tris > LIMIT.triangles) console.log(`      most triangles: ${r.where}`);
     console.log(`      the game had to wait for figures in ${r.held} frames, defeats: ${r.deaths}`);
@@ -154,15 +157,18 @@ const PARTS = {
     try {
       const beats = await s.page.evaluate(() => window.__pilot.beats), [k, n] = String(args.slice ?? '1/1').split('/').map(Number), mine = beats.filter((_, i) => i % n === k - 1), rows = [];
       for (const b of mine) for (let i = 0; i < b.shots; i++) {
-        const r = await s.page.evaluate(async ([n, i, t]) => { const P = window.__pilot; if (!(await P.freeze(n, i, t))) return null; const s = P.draw(1), a = P.audit(), w = P.pilot.director.state.target; return { calls: s.calls, tris: s.triangles, ...a, who: w?.npcId ?? w?.classId ?? w?.typeId ?? (w ? 'milo' : '-') }; }, [b.beat, i, Math.min(1.2, (b.seconds[i] ?? 3) * 0.5)]);
+        const r = await s.page.evaluate(async ([n, i, t]) => { const P = window.__pilot; if (!(await P.freeze(n, i, t))) return null; P.pilot.post.cut(); const f = P.draw(1, 0), s = P.draw(1), a = P.audit(), w = P.pilot.director.state.target; return { calls: s.calls, tris: s.triangles, firstCalls: f.calls, firstTris: f.triangles, ...a, who: w?.npcId ?? w?.classId ?? w?.typeId ?? (w ? 'milo' : '-') }; }, [b.beat, i, Math.min(1.2, (b.seconds[i] ?? 3) * 0.5)]);
         if (!r) { say(false, `cutscene ${b.beat}, shot ${i}: never comes`); continue; }
         rows.push(r); const at = `cutscene ${b.beat}.${i}`;
         if (args.verbose) console.log(`      ${at}: ${r.calls} calls, ${Math.round(r.tris / 1e3)}k, sharp on ${r.who}`);
         if (r.calls > LIMIT.calls || r.tris > LIMIT.triangles) say(false, `${at}: ${r.calls} draw calls, ${Math.round(r.tris / 1e3)}k triangles`);
         if (Object.keys(r.old).length) say(false, `${at}: old things ${JSON.stringify(r.old).slice(0, 300)}`);
         if (r.naked.length) soft(false, `${at}: without body: ${r.naked.join(', ')}`);
+        if (r.wrong.length) say(false, `${at}: ${r.wrong.join(', ')}`);
       }
-      say(rows.length > 0, `${rows.length} shots in ${mine.length} cutscenes: at most ${Math.max(...rows.map((r) => r.calls))} draw calls (${LIMIT.calls}), ${Math.round(Math.max(...rows.map((r) => r.tris)) / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)`); quiet(s);
+      say(rows.length > 0, `${rows.length} shots in ${mine.length} cutscenes: at most ${Math.max(...rows.map((r) => r.calls))} draw calls (${LIMIT.calls}), ${Math.round(Math.max(...rows.map((r) => r.tris)) / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)`);
+      { const c = Math.max(...rows.map((r) => r.firstCalls)), t = Math.max(...rows.map((r) => r.firstTris)); say(c <= LIMIT.calls * 1.1 && t <= LIMIT.triangles * 1.1, `the very first picture after a cut (every shadow map anew): at most ${c} draw calls, ${Math.round(t / 1e3)}k triangles (a tenth more than the budget is allowed for one picture)`); }
+      quiet(s);
     } finally { await s.close(); }
   },
   async places() {
@@ -181,22 +187,27 @@ const PARTS = {
       const over = rows.filter((r) => r.calls > LIMIT.calls || r.tris > LIMIT.triangles), old = rows.filter((r) => Object.keys(r.old).length), naked = only(rows.flatMap((r) => r.naked));
       say(!over.length, `budgets at ${PLACES.length} places: at most ${Math.max(...rows.map((r) => r.calls))} draw calls (${LIMIT.calls}), ${Math.round(Math.max(...rows.map((r) => r.tris)) / 1e3)}k triangles (${LIMIT.triangles / 1e3}k)${over.length ? `, too much: ${over.map((r) => r.n).join(', ')}` : ''}`);
       say(!old.length, `no old thing is drawn${old.length ? `: ${old.slice(0, 3).map((r) => `${r.n} ${JSON.stringify(r.old).slice(0, 400)}`).join(' | ')}` : ''}`);
-      soft(!naked.length, `everybody has a realistic body${naked.length ? `, except ${naked.join(', ')}` : ''}`); quiet(s);
+      soft(!naked.length, `everybody has a realistic body${naked.length ? `, except ${naked.join(', ')}` : ''}`);
+      const wrong = only(rows.flatMap((r) => r.wrong)); say(!wrong.length, `everybody is to be seen and stands on the ground${wrong.length ? `, except ${wrong.slice(0, 6).join(' | ')}` : ''}`); quiet(s);
     } finally { await s.close(); }
   },
   async memory() {
     const s = await open({ hero, beat: 0 }, { route: GPU_LEDGER });
     try {
       const trail = [];
-      for (const beat of [0, 26, 34, 67, 76, 104]) {
-        await s.page.evaluate(async (n) => { const P = window.__pilot; if (n) await P.jump(n); await P.everybody(); await P.step(1 / 30, 20); P.draw(1); }, beat);
-        const r = await s.page.evaluate(() => { const P = window.__pilot, T = P.pilot.post.targets, st = P.G.renderer.stats; let px = 0; for (const k in T) if (T[k]?.width && /^(scene|laid|a|b|farB?|ao2?|haze2?|d\d|u\d|lens)$/.test(k)) px += T[k].width * T[k].height * ({ scene: 20, far: 4, farB: 4, ao: 4, ao2: 4 }[k] ?? 8); const top = window.__gpu.peak; window.__gpu.peak = 0; return { top, all: window.__gpu.bytes, px, area: st.width * st.height, files: P.loadedBytes().loaded, bodies: P.bodyStats().templates.map((t) => t.id) }; });
+      const at = async (beat, who = '') => {
+        await s.page.evaluate(async ([n, who]) => { const P = window.__pilot; if (n) await (who ? P.jump(n, who) : P.jump(n)); await P.everybody(); await P.step(1 / 30, 20); P.draw(1); }, [beat, who]);
+        const r = await s.page.evaluate(() => { const P = window.__pilot, T = P.pilot.post.targets, st = P.G.renderer.stats; let px = 0; for (const k in T) if (T[k]?.width && /^(scene|laid|a|b|farB?|ao2?|haze2?|d\d|u\d|lens)$/.test(k)) px += T[k].width * T[k].height * ({ scene: 20, far: 4, farB: 4, ao: 4, ao2: 4 }[k] ?? 8); const top = window.__gpu.peak; window.__gpu.peak = 0; return { top, all: window.__gpu.bytes, px, area: st.width * st.height, files: P.loadedBytes().loaded, bodies: P.bodyStats().templates.map((t) => t.id), buffers: window.__gpu.buffers ?? 0 }; });
         const phone = r.all + r.px * (1688 * 780 / r.area - 1);
-        trail.push([beat, phone, r.files, r.bodies, phone - r.all + r.top]);
-      }
-      const most = Math.max(...trail.map((t) => t[1]));
+        trail.push([who ? `${beat} (${who})` : beat, phone, r.files, r.bodies, phone - r.all + r.top, r.buffers]);
+      };
+      for (const beat of [0, 26, 34, 67, 76, 104]) await at(beat);
+      // another hero, and a journey that is taken up in the middle: whoever played before must have made room first
+      const next = hero === 'dwarf' ? 'elf' : 'dwarf'; await at(26, next); await at(26, hero);
+      const most = Math.max(...trail.map((t) => t[1])), peak = Math.max(...trail.map((t) => t[4]));
       say(most <= LIMIT.bytes, `textures and targets on a phone (1688 × 780), tier "${quality}": at most ${Math.round(most / 1e6)} MB (${LIMIT.bytes / 1e6})`);
-      for (const t of trail) console.log(`      step ${t[0]}: ${Math.round(t[1] / 1e6)} MB, ${(t[2] / 1e6).toFixed(1)} MB downloaded, highest moment on the way there ${Math.round(t[4] / 1e6)} MB, bodies ${t[3].join(' ')}`);
+      say(peak <= LIMIT.bytes * 1.1, `highest moment behind a curtain: ${Math.round(peak / 1e6)} MB (a tenth more than the budget)`);
+      for (const t of trail) console.log(`      step ${t[0]}: ${Math.round(t[1] / 1e6)} MB, ${(t[2] / 1e6).toFixed(1)} MB downloaded, highest moment on the way there ${Math.round(t[4] / 1e6)} MB, models ${Math.round(t[5] / 1e6)} MB more, bodies ${t[3].join(' ')}`);
       if (args.verbose) console.log(await s.page.evaluate(() => { const by = new Map(); for (const [n, l] of window.__gpu.live.values()) { const e = by.get(l) ?? [0, 0]; e[0] += n; e[1]++; by.set(l, e); } return [...by].sort((a, b) => b[1][0] - a[1][0]).slice(0, 26).map(([l, [n, c]]) => `      ${(n / 1e6).toFixed(1).padStart(6)} MB  ${c} × ${l}`).join('\n'); }), `\n${s.infos.slice(0, 40).join('\n')}`);
       quiet(s);
     } finally { await s.close(); }
@@ -232,6 +243,30 @@ const PARTS = {
       const r = await look({}, [kind, from]), e = await apart(plain.shot, r.shot); if (args.out) keep(r.shot, `${kind}${from}`);
       say(r.spoiled > 0 && !r.q.ready && e < 4 && (from || !r.q.count), `a chip that ${text}: ${r.q.count} packed, then left alone (${r.spoiled} spoiled parts, none shown: ${e.toFixed(2)} apart)`);
     }
+  },
+  /** As a new phone sees it: no hooks, the pack of small pictures, the real names of the saves. Best run in the copy of publish.mjs. */
+  async player() {
+    const w = await openPilot({ file: args.index ? 'index.html' : file, viewport: MOBILE, mobile: true, wait: false, query: { hooks: '' } }), p = w.page, tap = (label) => p.evaluate((label) => { const b = [...document.querySelectorAll('#ui button, #pilot button')].filter((x) => x.offsetParent && x.textContent.trim().startsWith(label)).pop(); b?.click(); return !!b; }, label);
+    const wait = async (js, limit = 120000) => { for (const end = Date.now() + limit; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) if (await p.evaluate(js).catch(() => false)) return true; return false; };          // no waitForFunction: it needs eval, which the page forbids
+    try {
+      say(await wait("document.querySelector('#ui .gp-title')?.offsetParent", 330000), 'the title comes');
+      say(await p.evaluate(() => !window.__pilot), 'no hooks on this page');
+      await p.waitForTimeout(800); say(await tap('Neues Spiel') && await wait("document.querySelectorAll('#ui .gp-select .gp-class').length === 3", 20000), 'the choice shows three heroes');
+      await p.evaluate(() => document.querySelectorAll('#ui .gp-select .gp-class')[2].click()); await p.waitForTimeout(400); await p.evaluate(() => [...document.querySelectorAll('#ui .gp-select .gp-button--primary')].pop()?.click());
+      await wait("[...document.querySelectorAll('#ui button')].some((b) => b.offsetParent && b.textContent.trim() === 'Verstanden')", 20000); say(await tap('Verstanden'), 'the page explains how to play');
+      say(await wait("document.querySelector('#ui .k1-ultra')", 20000) && await tap('Bei „Hoch“'), 'the question about ultra comes, "Hoch" stays');
+      say(await wait("document.querySelector('#ui')?.dataset.state === 'cutscene'"), 'the first scene begins');
+      const before = [...w.server.asked];
+      say(before.some(([f, n]) => f.endsWith('layers.pack') && n > 0) && !before.some(([f]) => /world\/[gs]\d+_d\.webp$/.test(f)), 'the small pictures come in one file');
+      for (let i = 0; i < 12 && await p.evaluate(() => document.querySelector('#ui')?.dataset.state !== 'playing'); i++) { await p.keyboard.press('Escape'); await tap('Überspringen'); await p.waitForTimeout(1500); }
+      say(await wait("document.querySelector('#ui')?.dataset.state === 'playing'", 60000), 'then somebody plays');
+      await p.waitForTimeout(3000);
+      const keys = await p.evaluate(() => Object.keys(localStorage));
+      say(keys.length > 0 && keys.every((k) => /kapitel1\b/.test(k) && !/kapitel1\.test/.test(k)), `saves lie under the real name: ${keys.join(', ')}`);
+      const lost = [...w.server.asked].filter(([f, n]) => n < 0 && f !== 'favicon.ico').map(([f]) => f);
+      say(!lost.length, `every file is there${lost.length ? `, except ${lost.slice(0, 6).join(', ')}` : ''} (${[...w.server.asked].length} files, ${([...w.server.asked].reduce((n, [, b]) => n + Math.max(0, b), 0) / 1e6).toFixed(1)} MB)`);
+      quiet(w);
+    } finally { await w.close(); }
   },
   async broken() {
     const told = (s) => s.page.evaluate(() => document.querySelector('#pilot .k1-note.is-on, #ui .k1-retry')?.textContent ?? '');

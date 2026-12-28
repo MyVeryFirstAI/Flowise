@@ -42,7 +42,7 @@ async function main() {
   if (window.__glutNoWebGL) return;
   progress('Die Szene wird gebaut …', 0.03);
   prepareFiles({ quality: params.get('quality'), assets: params.get('assets') });
-  countFetches('pilot/assets/world/');
+  countFetches('pilot/assets/world/'); countFetches('pilot/assets/ultra/');
   const wantsReal = params.get('look') !== 'old';
   const early = wantsReal ? fetchReal() : null;             // the big files travel while the scene is being built
   const unwatch = wantsReal ? watchDownload(early, (share, detail) => progress('Die realistische Grafik wird geladen …', share, detail)) : null;

@@ -665,7 +665,7 @@ def cape_weights(v, t):
 
 
 CNC, CNR = 31, 11
-CS_ = {'henna': dict(open=.13, top=.030, len=lambda a: .30 + .30 * np.exp(-((math.pi - np.abs(a)) / .62) ** 2) + .16 * np.exp(-((np.abs(a) - .30) / .30) ** 2), pleats=10, deep=.019),
+CS_ = {'henna': dict(open=.13, top=.030, len=lambda a: .30 + .30 * np.exp(-((math.pi - np.abs(a)) / .62) ** 2) + .16 * np.exp(-((np.abs(a) - .30) / .30) ** 2), pleats=13, deep=.021),
        'veit': dict(open=.34, top=.022, len=lambda a: .345 + .03 * np.sin(a * 3 + 1) + .02 * np.cos(a), pleats=9, deep=.021)}.get(WHO)
 
 
@@ -684,10 +684,11 @@ def build_cape():
     ys = np.linspace(y_top, y_top - .66 * HK, 45)
     c0 = lambda y: V(0, y, lerp(J['neck'][2] - .006, J['chest'][2] + .010, smoothstep(y_top - .02, y_top - .14, y)))
     R_ = np.array([[np.linalg.norm(hs.out(c0(y), V(math.sin(a), 0, math.cos(a)), .5, default=c0(y) + V(math.sin(a), 0, math.cos(a)) * .055) - c0(y)) for a in al] for y in ys])
-    R_ = np.maximum.accumulate(R_, 0)                              # it hangs from the widest place above
+    for i in range(1, len(R_)):                                    # it hangs from the widest place above and sinks back towards the body below it: heavy wool, no bell
+        R_[i] = np.maximum(R_[i] + .004, R_[i - 1] - (.30 if WHO == 'henna' else .12) * abs(ys[i] - ys[i - 1]))
     for _ in range(3):
         R_[:, 1:-1] = np.maximum(R_[:, 1:-1], (R_[:, :-2] + 2 * R_[:, 1:-1] + R_[:, 2:]) / 4) * .5 + ((R_[:, :-2] + 2 * R_[:, 1:-1] + R_[:, 2:]) / 4) * .5
-    R_ = R_ + .005 + .012 * smoothstep(.05, .5, np.linspace(0, 1, 45))[:, None]
+    R_ = R_ + .006 + (.004 if WHO == 'henna' else .012) * smoothstep(.05, .5, np.linspace(0, 1, 45))[:, None]
     pts, meta = np.zeros((CNR, CNC, 3)), np.zeros((CNR, CNC, 2))
     for c, a in enumerate(al):
         d = V(math.sin(a), 0, math.cos(a))
@@ -715,7 +716,7 @@ def build_cape():
     hv = hv + n_ * (h + (fbm(hv * 18, 3, 5) - .5) * .004)[:, None]
     k = len(v0)
     w, wh = cape_weights(hv[:k], t_[:k]), cape_weights(hv, t_)
-    lo_ = hs.push_out(hv[:k], .014, 2)
+    lo_ = hs.push_out(hv[:k], .017 if WHO == 'henna' else .014, 2)
     return unskin(hv, wh), hf, unskin(lo_, w), f, np.c_[u_, t_][:k], w, lo_
 
 
@@ -933,7 +934,7 @@ def hair_height(p):
     return (p[..., 1] - EY) / HS - np.interp(az, *HAIRLINE)
 
 
-HEAD_TRIS = 2650
+HEAD_TRIS = 2580 if WHO == 'jost' else 2650
 skin_parts, skin_src = [], []
 for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f, 'mouth', False), ('neck', NECK_F, 'neck', False), ('handL', hand_f['L'], 'hand', False), ('handR', hand_f['R'], 'hand', True), *((('armL', arm_f['L'], 'arm', False), ('armR', arm_f['R'], 'arm', True)) if ROLLED else ())):
     rim_ = boundary(body.f[fs], len(body.v))
@@ -947,18 +948,18 @@ for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f
         front = np.maximum(front, .7 * (np.abs(fx) > .070) * (np.abs(fy) < .06))
         front = np.maximum(front, np.clip(1 - smoothstep(-.105, -.09, fy), 0, 1) * (fz > 0) * .6)
         front = np.maximum(front, rim_[p.src])
-        p = decimate_part(p, 1 - .90 * (1 - front[p.tris].mean()), front, 1.0)
+        p = thin_open(p, 1 - .90 * (1 - front[p.tris].mean()), front, 1.0)
         if len(p.tris) > HEAD_TRIS:
-            p = decimate_part(p, HEAD_TRIS / len(p.tris), rim_[p.src].astype(float))
+            p = thin_open(p, HEAD_TRIS / len(p.tris), rim_[p.src].astype(float))
     elif zone == 'mouth':
-        p = decimate_part(p, .22, np.maximum(smoothstep(-.022 * HS, -.012 * HS, p.pos[:, 2] - p.pos[:, 2].max()), rim_[p.src]))
+        p = mouth_lining(p, body, mouth_f, head_f, HS)
     elif zone == 'hand':
         p = decimate_part(p, .20, np.maximum(rim_[p.src], .5 * smoothstep(2.25, 2.7, arm_param(p.pos, name[-1])[0])))
     else:
         p = decimate_part(p, .45, rim_[p.src].astype(float))
     p.zone = name
     skin_parts.append(p)
-skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TCELL, GCELL, scale=HS, fine=False)
+skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TCELL, GCELL, scale=HS, fine=False, drops=(.0058, .0058) if WHO in ('grete', 'jost') else (.0036, .0016), lift=.0055 if WHO in ('grete', 'jost') else .0035)
 EYES = {}
 for s in 'LR':
     G, c, r, th = eyeball(body, s.lower(), 8, 14)
@@ -984,7 +985,7 @@ ev_ = ev_[(ev_[:, 0] > ev_[:, 0].max() - .012 * HS) & (np.abs(ev_[:, 1] - EY) < 
 EAR = (ev_.min(0) + ev_.max(0)) / 2                    # middle of the outer ear
 CROWN = HC + V(.010, .10, -.035) * HS
 r_ = np.random.default_rng({'henna': 21, 'veit': 22, 'grete': 23, 'jost': 24}[WHO])
-HAIR = {'henna': (.500, .488, .475), 'veit': (.680, .660, .620), 'grete': (.300, .185, .110), 'jost': (.215, .150, .105)}[WHO]      # tint (sRGB)
+HAIR = {'henna': (.500, .488, .475), 'veit': (.600, .580, .545), 'grete': (.300, .185, .110), 'jost': (.215, .150, .105)}[WHO]      # tint (sRGB)
 
 
 scalp_f = head_f[hair_height(_hc) > -.004]
@@ -1144,9 +1145,10 @@ elif WHO == 'grete':
               layer(.0190, (.030, .056), (.0050, .0100), .016, ('thin0', 'thin1'), 1.0, .001, segs=4, roll=.4, noise=.45, stand=.45, taper=.4, free=.75, sag=.4)]
 elif WHO == 'veit':
     bald = lambda q: 1 - .88 * np.exp(-(np.linalg.norm((q - CROWN) / HS * [1, .5, .8], axis=-1) / .046) ** 2) - .35 * smoothstep(.055, .085, (q[:, 1] - EY) / HS) * smoothstep(-.02, .05, (q[:, 2] - HC[2]) / HS)
-    LAYERS = [plus(layer(.0145, (.026, .040), (.0012, .0028), .030, ('dense0', 'dense1'), .35, .003, bald, segs=2, roll=.10, noise=.12, stand=.15, taper=.35), edge_hairs(.0110, .012, .026)),
-              layer(.0175, (.028, .046), (.0030, .0070), .024, ('lock0', 'lock1', 'thin0'), .75, .003, bald, segs=3, roll=.30, noise=.35, stand=.40, taper=.4, free=.8),
-              layer(.0290, (.022, .044), (.0050, .0100), .018, ('thin0', 'thin1'), 1.0, .000, segs=3, roll=.5, noise=.60, stand=.55, taper=.35, free=.7)]
+    # long thin strands: locks as wide as they are long lay on his head like scales
+    LAYERS = [plus(layer(.0168, (.048, .066), (.0010, .0022), .023, ('dense0', 'dense1'), .22, .003, bald, segs=3, roll=.06, noise=.08, stand=.10, taper=.55), edge_hairs(.0105, .014, .030)),
+              layer(.0172, (.050, .076), (.0022, .0050), .0140, ('lock0', 'thin0', 'lock1'), .62, .002, bald, segs=3, roll=.16, noise=.22, stand=.26, taper=.62, free=.85),
+              layer(.0235, (.040, .072), (.0036, .0080), .0115, ('thin0', 'thin1'), .95, .000, segs=3, roll=.35, noise=.42, stand=.40, taper=.6, free=.7)]
 else:
     LAYERS = [plus(layer(.0175, (.036, .050), (.0016, .0034), .040, ('dense0', 'dense1'), .25, .003, segs=3, roll=.10, noise=.10, stand=.14, taper=.35), edge_hairs(.0110, .014, .028)),
               layer(.0180, (.040, .058), (.0050, .0095), .030, ('lock0', 'lock1', 'dense1'), .65, .003, segs=3, roll=.28, noise=.30, stand=.45, taper=.4, free=.85),
@@ -1648,7 +1650,7 @@ def paint_skin(size, ao=None):
     rough[mo], occ[mo] = .55, .35
     col[mo] = (mid * np.array([.34, .22, .22]))[mo]
     for sl, c_ in paint_mouth(size, TCELL, GCELL):
-        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, .38, (.5, .5, 1), True, .50
+        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, np.where(c_.max(-1) < .21, .95, .38), (.5, .5, 1), True, .50
     col = push_pull(np.clip(col, 0, 1), M)
     orm = push_pull(np.stack([occ, np.clip(rough, .04, .95), np.zeros_like(occ)], -1), M)
     return col, nor, orm

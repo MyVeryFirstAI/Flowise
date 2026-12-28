@@ -147,17 +147,18 @@ export function createLight(renderer) {
     gGround: { value: black }, gGroundAt: { value: new THREE.Vector4(0, 0, 1 / BOUNCE.size, 0) }, gShift: { value: new THREE.Vector2() },
   };
   const LOOP = lightLoop();
-  let live = false, frame = 0, extra = true;
+  let live = false, frame = 0, extra = true, anew = false;
 
   // ───────────────────────────── materials ─────────────────────────────
-  const known = new Map();                                 // material → its own uniforms
+  const known = new Map(), changed = new WeakMap();         // material → its own uniforms; changed: also those that were disposed and are used again
   const plainKey = THREE.Material.prototype.customProgramCacheKey;
 
   const lit = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial;
   function enhance(m) {
+    if (changed.has(m)) { known.set(m, changed.get(m)); if (live) m.needsUpdate = true; return; }
     const before = m.onBeforeCompile, key = m.customProgramCacheKey, plain = key === plainKey ? before.toString() : null;
     const own = { gBones: { value: null }, gMoved: { value: 0 } };
-    known.set(m, own);
+    known.set(m, own); changed.set(m, own);
     m.addEventListener('dispose', () => known.delete(m));
     m.customProgramCacheKey = () => (plain ?? key.call(m)) + (live ? `|ultra${m.transparent ? 't' : ''}` : '');
     m.onBeforeCompile = (s, r) => {
@@ -330,7 +331,7 @@ export function createLight(renderer) {
     s.autoUpdate = false; if (!s.map || (fire.light.intensity > 0 && frame % 2)) s.needsUpdate = true;
   }
   /** Figures carry generous bounds (3 m); for the narrow faces of the cube they are taken as slim as they are. */
-  class Slim extends THREE.Frustum { intersectsSphere(b) { const r = b.radius; b.radius = Math.min(r, 1.6); const seen = super.intersectsSphere(b); b.radius = r; return seen; } }
+  class Slim extends THREE.Frustum { intersectsSphere(b) { const r = b.radius; if (r > 2) b.radius = Math.min(r * 0.43, 1.6); const seen = super.intersectsSphere(b); b.radius = r; return seen; } }
   /** Another strength for one picture; after() gives the old one back. */
   const borrowed = [];
   function borrow(l, k) { borrowed.push(l, l.intensity); l.intensity *= k; }
@@ -434,6 +435,7 @@ export function createLight(renderer) {
       focusAt.set(p.x, p.y + (subject?.height ?? 1.8) * (close ? 0.72 : 0.5), p.z);
       if (camera.position.distanceToSquared(lastEye) > 16) all = true;
       lastEye.copy(camera.position);
+      anew = all;
       G.scene.updateMatrixWorld();
       cascaded = feature('cascades') > 1 && G.sky.sun.castShadow;
       if (feature('fireShadow')) aimFire(focusAt, dt);
@@ -443,7 +445,8 @@ export function createLight(renderer) {
     after() {
       if (!live) return;
       giveBack();
-      if (feature('bounce')) lightFromGround(focusAt);       // for the next picture: only now all shadow maps exist
+      if (feature('bounce') && !anew) lightFromGround(focusAt);       // for the next picture: only now all shadow maps exist. Not together
+                                                                       // with all of them (cut): that picture has enough to do
       if (!cascaded) return;
       const { sun } = G.sky;
       sun.position.copy(kept.pos); sun.updateMatrixWorld();

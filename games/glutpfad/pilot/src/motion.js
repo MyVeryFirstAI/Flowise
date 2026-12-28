@@ -29,6 +29,7 @@ const ARMS = {
   guard: [[0, 0, 3], [-16, -8, 17], [-74, 0, 0], [14, 0, -4]],               // in reach of a foe
   run: [[0, 0, 0], [24, 6, 20], [-74, 0, 0], [26, 0, 0]],                    // running: the blade trails beside the hip, clear of the ground
   lantern: [[0, 0, 3], [-34, -4, 10], [-62, 0, 0], [0, 0, 0]],
+  lanternTale: [[0, 0, 3], [-6, -4, 25], [-34, 0, 0], [0, 0, 0]],              // while they talk: the arm hangs, the light beside the thigh
   lanternHigh: [[0, 0, 8], [-66, -6, 14], [-58, 0, 0], [0, 0, 0]],
   show: [[0, 0, 3], [-28, -10, 8], [-58, 0, 0], [6, 0, 0]],                  // something in the hand that everybody shall see
   close: [[0, 0, 6], [-24, -30, 4], [-92, 0, 0], [0, 0, 0]],                 // hand at the chest
@@ -61,11 +62,11 @@ const STYLE = {
     gaits: ['walk0', 'walk1', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'idle', idles: ['idle', 'stout', 'idle', 'grace'], guard: 'ready', crouch: 'cower', sneak: 'walk0',
     shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.024 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.027 }, attack3: { clip: 'strike3', legs: 0.8, pull: 0.5 },
       heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
-    right: 'sword', breath: 1, lean: 1, run: 0.17, bow: [16, 24, 15],
+    right: 'sword', easy: 0.15, breath: 1, lean: 1, run: 0.17, bow: [16, 24, 15],
   },
   halfling: {
     gaits: ['step', 'tread', 'jog', 'scurry'], back: 'back', side: ['sideL', 'sideR'], idle: 'wary', idles: ['wary', 'idle', 'wary', 'stout'], guard: 'look', crouch: 'cower', sneak: 'creep',
-    shots: { down: { clip: 'kneel', free: false, loop: true }, death: { clip: 'crumple', free: true } }, left: 'lantern', breath: 1.35, lean: 0.5, fear: 1, short: 0.82, reach: 0.72, bow: [10, 18, 10],
+    shots: { down: { clip: 'kneel', free: false, loop: true }, death: { clip: 'crumple', free: true } }, left: 'lantern', easy: 0.12, breath: 1.35, lean: 0.5, fear: 1, short: 0.82, reach: 0.72, bow: [10, 18, 10],
   },
   wicht: {
     gaits: ['stalk', 'rush'], idle: 'lurk', guard: 'lurk', crouch: 'lurk', sneak: 'stalk',
@@ -83,7 +84,7 @@ Object.assign(STYLE, {
     archer: true, left: { rest: 'bow', guard: 'bowGuard', run: 'bowRun' }, breath: 0.9, lean: 1.1, run: 0.13, bow: [7, 14, 9], waits: { every: 2.6, wide: 1.3, down: 0.12 },
   },
   dwarf: {
-    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'idle'], guard: 'ready', crouch: 'cower', sneak: 'trudge',
+    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'idle'], easy: 0.34, guard: 'ready', crouch: 'cower', sneak: 'trudge',
     shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.5, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.5, lag: 0.02 }, attack3: { clip: 'chop', legs: 0.9, pull: 0.55, bend: 0.85 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.55 },
       throw: { clip: 'throw', legs: 0.6, pull: 0.3 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
     right: { rest: 'axe', guard: 'axeGuard', run: 'axeRun' }, left: { rest: 'shield', guard: 'shieldGuard', run: 'shield' },
@@ -146,7 +147,7 @@ let library = null, loading = null;
 export function loadMotion(dir = 'pilot/assets') {
   return loading ??= Promise.all([loadAsset(`${dir}/motion.json`), loadAsset(`${dir}/motion.bin`)])
     .then(([table, bin]) => (library = unpack(table, bin)))
-    .catch((err) => { console.warn(`[pilot] no motion data, the game's own clips stay: ${err?.message ?? err}`); return null; });
+    .catch((err) => { loading = null; console.warn(`[pilot] no motion data, the game's own clips stay: ${err?.message ?? err}`); return null; });
 }
 
 const KEEP = [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]];
@@ -178,6 +179,14 @@ function unpack(table, bin) {
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _m = new THREE.Matrix4();
 const ID = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+
+/** How a hat is held at its brim: turns of the hands (model space), of the hat in the right hand, and half its width between the palms (m). */
+export const HAT_GRIP = (() => {
+  const hand = (s) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-34 * DEG, 0, 0)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * 38 * DEG));
+  const hat = new THREE.Quaternion().setFromEuler(new THREE.Euler(56 * DEG, 0, 0)), handR = hand(-1), side = 0.196;
+  const back = handR.clone().invert().multiply(hat);                                                        // hat as seen from the right hand
+  return { side, handR, back, handL: hat.clone().invert().multiply(hand(1)), pos: new THREE.Vector3(side, 0, 0).applyQuaternion(back) };
+})();
 
 const armPose = (name, side) => ARMS[name].map(([x, y, z]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x * DEG, y * DEG * side, z * DEG * side, 'YXZ')));
 /** Rotation as a vector (axis · angle, shortest way). */
@@ -269,7 +278,7 @@ class Motion {
     /** A deed under way (ACTS), who is spoken with, and how much the hands take part in the words. */
     this.deed = null; this.partner = null; this.partnerT = 0; this.speak = { on: 0, energy: 0.5, clip: 'talk1', u: Math.random(), w: 0 };
     this.sway = 0; this.moodPose = { back: 0, head: 0 };
-    this.close = armPose('close', -1);
+    this.close = armPose('close', -1); this.taleL = armPose('lanternTale', 1);
     this.shows = armPose('show', -1); this.holding = 0; this.held = 0;                               // holding: 1 while a thing of the story is in the right hand
     if (style.archer) this.loose = [armPose('loose', 1), armPose('loose', -1)];                     // in the recording both hands were busy in front of the chest
     this.hang = style.hang ? [new Pendulum(this.reach, 2.6), new Pendulum(this.reach, 2.6)] : null;
@@ -280,14 +289,15 @@ class Motion {
   }
 
   /** Start anew without fading (first picture, teleport). */
-  reset() { this.fresh = 0; this.speak.w = 0; this.pos.x = NaN; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); this.spin = 0; for (const f of this.feet) { f.planted = false; f.swing = -1; f.off.set(0, 0, 0); } if (this.lantern) this.lantern.pendulum.init = false; }
+  reset() { this.fresh = 0; this.speak.w = 0; this.pos.x = NaN; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); this.spin = 0; for (const f of this.feet) { f.planted = false; f.swing = -1; f.off.set(0, 0, 0); f.cx = f.cz = f.cy = f.cyaw = undefined; } if (this.lantern) this.lantern.pendulum.init = false; }
 
   // ── what is going on ──
 
   /** Speed, turning and acceleration as they really are on the ground. */
   sense(dt) {
     const g = this.body.character.group, s = this.body.group.scale.y || 1, yaw = g.rotation.y;
-    if (Number.isNaN(this.pos.x) || Math.hypot(g.position.x - this.pos.x, g.position.z - this.pos.z) > 1.5) { this.reset(); this.pos.copy(g.position); this.yaw = yaw; }
+    const way = Math.hypot(g.position.x - this.pos.x, g.position.z - this.pos.z);
+    if (!(way < 1.5) || (way > 0.35 && way > 25 * dt)) { this.reset(); this.pos.copy(g.position); this.yaw = yaw; }          // new here, or set down somewhere else: nobody runs that fast
     if (dt > 0) {
       const k = 1 / dt / s, vx = (g.position.x - this.pos.x) * k, vz = (g.position.z - this.pos.z) * k, sin = Math.sin(yaw), cos = Math.cos(yaw);
       const side = vx * cos - vz * sin, ahead = vx * sin + vz * cos;                                  // + = left, + = forward
@@ -314,7 +324,7 @@ class Motion {
 
   mood(dt, name) {
     if ((this.senseT = (this.senseT ?? 0) - dt) <= 0) { this.senseT = 0.25; this.actor = (G.actors ?? []).find((a) => a.visual === this.body.character) ?? null; this.danger(); }
-    const tale = G.state === 'cutscene' || G.state === 'dialogue' && !this.foe?.isBoss;             // while they talk nobody stands ready to strike at a foe two gardens away
+    const tale = this.tale = G.state === 'cutscene' || G.state === 'dialogue' && !this.foe?.isBoss;             // while they talk nobody stands ready to strike at a foe two gardens away
     const fight = !tale && this.foe && this.foeD < 9 || /^(attack|heavy|block|cast|dodge)/.test(name) ? 1 : 0;
     this.guard = damp(this.guard, fight, fight ? 5 : tale ? 9 : 1.1, dt);
     this.fear = damp(this.fear, !tale && this.style.fear && this.foe ? smooth(11, 4, this.foeD) : 0, 2, dt);
@@ -383,9 +393,12 @@ class Motion {
 
   /** Standing: never the same few seconds again and again. One way of standing goes over into another after a while, each at its own pace. */
   wait(dt, first, share) {
-    const all = this.style.idles, w = this.waiting ??= { a: first, b: null, ua: Math.random(), ub: 0, k: 0, pa: 1, pb: 1, t: 4 + Math.random() * 5 };
+    let all = this.style.idles;
+    if (this.tale && all?.includes('wary')) { all = this.calm ??= all.map((n) => (n === 'wary' ? 'idle' : n)); if (first === this.clips.wary) first = this.clips.idle; }        // nobody cowers through a talk
+    const w = this.waiting ??= { a: first, b: null, ua: Math.random(), ub: 0, k: 0, pa: 1, pb: 1, t: 4 + Math.random() * 5 };
     w.ua += dt / w.a.dur * w.pa * (1 + 0.25 * this.effort);
     if (!all || all.length < 2) { this.add(w.a, w.ua, share); return; }
+    if (all === this.calm && !w.b && w.a === this.clips.wary) w.t = 0;
     if (!w.b && (w.t -= dt) <= 0) {
       const name = all[Math.floor(Math.random() * all.length)], b = this.clips[name];
       w.t = 4 + Math.random() * 7;
@@ -616,6 +629,21 @@ class Motion {
     this.reachFor(ARMR, _v2.copy(this.dp).multiplyScalar(k), w, this.dq);
   }
 
+  /** A wide hat before the belly, its crown to the front: the right hand has one side of the brim (it stays in this hand, see HAT_GRIP), the left hand finds the other. */
+  brim() {
+    const d = this.deed, k = this.held, busy = d?.now?.upper ? smooth(0, 0.16, d.u) * (1 - smooth(0.86, 1, d.u)) : d ? 1 : 0, { bones, tpl } = this.body;
+    if (k < 0.01 || !bones.sock_handR) return;
+    this.pose(HANDR); this.pose(HANDL);
+    const arm = tpl.local[FORER].length() + tpl.local[HANDR].length(), palm = _v4.copy(bones.sock_handR.position);
+    const R = new THREE.Quaternion().copy(HAT_GRIP.handR), at = new THREE.Vector3(-HAT_GRIP.side, 0, 0).add(this.mp[CHEST]);
+    at.y -= arm * 0.42; at.z += arm * 0.36 + 0.10;
+    this.reachFor(ARMR, at.sub(palm.applyQuaternion(R)).clone(), k * (1 - busy), R);
+    this.pose(HANDR);
+    const turned = this.mq[HANDR].clone().multiply(HAT_GRIP.back), other = _v4.copy(bones.sock_handR.position).applyQuaternion(this.mq[HANDR]).add(this.mp[HANDR]).add(new THREE.Vector3(1.86 * HAT_GRIP.side, 0, 0).applyQuaternion(turned)).clone();
+    const L = turned.multiply(HAT_GRIP.handL), palmL = (bones.sock_handL ?? bones.sock_handR).position.clone().applyQuaternion(L);
+    this.reachFor(ARML, other.sub(palmL), k * (1 - busy) * (this.left?.light ? 1 - clamp(this.anim._holdW[0], 0, 1) : 1), L);
+  }
+
   /** Left hand on the shaft in a blow with both hands. */
   /** Both hands stay on a thing that moves: deed.grip(out, t) gives the place in the world. */
   grip(d) {
@@ -765,7 +793,8 @@ class Motion {
       } else if (this.left) {
         const held = anim._holdW[0], tmp = this.tmp ??= this.left.rest.map(() => new THREE.Quaternion());
         const high = Math.max(this.fear * 0.55, this.peer ?? 0) * (1 - fast);
-        for (let i = 0; i < 4; i++) tmp[i].copy(this.left.rest[i]).slerp(this.left.high[i], high);
+        this.hangs = damp(this.hangs ?? 0, this.tale ? 1 : 0, 4, dt);
+        for (let i = 0; i < 4; i++) tmp[i].copy(this.left.rest[i]).slerp(this.taleL[i], this.hangs).slerp(this.left.high[i], high);
         this.carry(SHL, tmp, held * 0.96, 0.16, main);
         this.carry(SHR, this.close, 0.6 * this.fear * (1 - this.walk * 0.6), 0.3, main);
       }
@@ -776,13 +805,13 @@ class Motion {
       if (this.walk > 0.01) { before(q[HIPS], 0, -0.62 * this.walk, 0); this.overlay(clip, BOW[name] === 'aim' ? this.idleT / clip.dur * 0.5 : anim.time01, this.walk, { back: 0, world: 1 }); }
     } else if (upper) for (let i = SPINE; i <= HANDR; i++) q[i].copy(this.body.driver[i].quaternion);
     else if (mode === 'over') this.over();
-    if (loco && !upper && style.hug) for (const [arm, side] of [[ARML, 1], [ARMR, -1]]) {               // arms that hang, not such as stand off
-      const d = _v.set(0, -1, 0).applyQuaternion(q[arm]), out = Math.atan2(d.x * side, Math.max(0.05, -d.y)), less = Math.max(0, out - style.hug) * 0.85 * (1 - this.walk);
+    const hug = style.hug ?? (this.tale ? style.easy : 0);
+    if (loco && !upper && hug) for (const [arm, side] of [[ARML, 1], [ARMR, -1]]) {               // arms that hang, not such as stand off
+      const d = _v.set(0, -1, 0).applyQuaternion(q[arm]), out = Math.atan2(d.x * side, Math.max(0.05, -d.y)), less = Math.max(0, out - hug) * 0.85 * (1 - this.walk);
       if (less > 0.001) q[arm].premultiply(_q.setFromAxisAngle(_v4.set(0, 0, 1), -less * side));
     }
     if (mode === 'loco' && !upper) this.gesture(dt, name); else this.speak.w = damp(this.speak.w, 0, 6, dt);
     this.held = damp(this.held, this.holding, 5, dt);
-    if (loco && !upper) this.carry(SHR, this.shows, this.held * 0.94, 0.12, null);
     const d = this.deed;
     if (d?.now?.upper) this.overlay(this.clips[d.now.clip], d.u, smooth(0, 0.16, d.u) * (1 - smooth(0.86, 1, d.u)), { left: (d.arms ?? d.now.arms) === 'R' ? 0 : 1, right: (d.arms ?? d.now.arms) === 'L' ? 0 : 1, back: 0.6, swap: d.swap });
     else if (mode === 'act' && d?.now?.arms && this.left?.light) this.carry(SHL, this.left.rest, anim._holdW[0] * 0.96, 0, null);
@@ -1040,6 +1069,7 @@ class Motion {
     if (mode === 'shot' && anim._clip?.marks?.hit) this.aim(def);
     else if (mode === 'driver' && this.right && style.stoop && anim._clip?.marks?.hit) this.aim(THRUST);
     if (acting && deed.grip) this.grip(deed);
+    if (mode === 'loco') this.brim();
     if (style.two) this.bothHands(dt, mode === 'shot' && style.two.test(name) ? 1 : 0);
     if (style.archer) this.string(dt, name);
     this.remember(dt);

@@ -107,6 +107,31 @@ export function together(leaf, wood, spot) {
   return { pos: join(leaf.pos, wood.pos), nor: join(leaf.nor, wood.nor), uv: join(leaf.uv, uv), col: join(leaf.col, col), dat: join(leaf.dat, new Uint8Array(m * 4)), index: join(leaf.index, index, n + m > 65535 ? Uint32Array : Uint16Array) };
 }
 
+/** A heap of cut hay, two metres long: a rounded back, ends laid across it, loose stalks standing off all round. `straw` brings the place of its picture in the atlas. */
+export function hayPart(straw) {
+  const u = straw.uv, pos = [], nor = [], uv = [], col = [], dat = [], index = [], rnd = makeRandom(260); let u0 = 1, u1 = 0, v0 = 1, v1 = 0;
+  for (let i = 0; i < u.length; i += 2) { u0 = Math.min(u0, u[i]); u1 = Math.max(u1, u[i]); v0 = Math.min(v0, u[i + 1]); v1 = Math.max(v1, u[i + 1]); }
+  const back = (x, z) => 0.27 * Math.max(0, 1 - (x / 1.12) ** 4) ** 0.7 * Math.max(0, 1 - (z / 0.66) ** 2) ** 0.75;
+  const put = (x, y, z, a, b, n, k) => { const l = Math.hypot(...n) || 1; pos.push(x, y, z); nor.push(n[0] / l, n[1] / l, n[2] / l); uv.push(u0 + (u1 - u0) * a, v0 + (v1 - v0) * b); const c = Math.round(128 * k); col.push(c, c, c, 255); dat.push(0, 0, 0, 0); return pos.length / 3 - 1; };
+  /** A piece of the picture laid over the back: middle, turn, half length and width, a little above it. */
+  const lay = (cx, cz, turn, hl, hw, nx, nz, lift, tone, cut = [0, 1]) => {
+    const c = Math.cos(turn), s = Math.sin(turn), first = pos.length / 3;
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+      const p = i / nx * 2 - 1, q = (j / nz * 2 - 1) * (1 - 0.62 * Math.abs(p) ** 5), x = cx + p * hl * c - q * hw * s, z = cz + p * hl * s + q * hw * c, h = back(x, z), low = Math.max(Math.abs(p), Math.abs(q)) ** 3;
+      put(x, h + 0.012 + lift * (1 - low) + 0.015 * Math.sin(x * 9 + z * 5) * (h > 0.05 ? 1 : 0) - (h > 0 ? 0 : 0.03), z, cut[0] + (cut[1] - cut[0]) * i / nx, j / nz, [x * 0.35, 1, z * 1.5], tone * (0.46 + 0.62 * clamp01(h / 0.2)));
+    }
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = first + i * (nz + 1) + j, b = a + nz + 1; index.push(a, a + 1, b + 1, a, b + 1, b); }
+  };
+  lay(0, 0, 0, 1.0, 0.70, 6, 6, 0, 1);
+  lay(0.98, 0.04, 1.42, 0.62, 0.46, 3, 3, 0.03, 0.95, [0.05, 0.75]); lay(-0.98, -0.05, 1.72, 0.60, 0.48, 3, 3, 0.03, 0.92, [0.25, 0.95]); lay(0.12, 0, 0.62, 0.78, 0.44, 4, 2, 0.035, 1.08);
+  for (let k = 0; k < 9; k++) {                                 // loose stalks: upright pieces whose upper edge is the ragged one
+    const a = k / 9 * 6.283 + rnd() * 0.5, x = Math.cos(a) * 0.86 * (0.55 + 0.45 * rnd()), z = Math.sin(a) * 0.40, t = Math.atan2(Math.cos(a) * 0.4, -Math.sin(a) * 0.9) + (rnd() - 0.5) * 0.8, w = 0.34 + rnd() * 0.16, h = 0.17 + rnd() * 0.12, c = Math.cos(t) * w, s = Math.sin(t) * w, ox = Math.cos(a) * h * 1.1, oz = Math.sin(a) * h * 1.1, y = back(x, z) * 0.55, s0 = rnd() * 0.6, n = [Math.cos(a) * 0.4, 1, Math.sin(a) * 0.6];
+    const v = [put(x - c, y, z - s, s0, 0.42, n, 0.62), put(x + c, y, z + s, s0 + 0.38, 0.42, n, 0.62), put(x + c + ox, y + h, z + s + oz, s0 + 0.38, 0, n, 1.05), put(x - c + ox, y + h, z - s + oz, s0, 0, n, 1.05)];
+    index.push(v[0], v[1], v[2], v[0], v[2], v[3]);
+  }
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), col: new Uint8Array(col), dat: new Uint8Array(dat), index: new Uint16Array(index), solid: false };
+}
+
 /** Collects copies of parts into one fixed mesh. `warp(p)` may move the finished world positions (slopes). */
 export class Merge {
   constructor() { this.list = []; this.nv = 0; this.ni = 0; }
@@ -147,6 +172,8 @@ export class Merge {
 export const KINDS = ['fir_a', 'fir_b', 'fir_c', 'broad', 'oak', 'elder', 'birch', 'willow', 'apple', 'pine'];
 const [FIR, FIR2, FIR3, BROAD, OAK, ELDER, BIRCH, WILLOW, APPLE, PINE] = KINDS.keys();
 const TRUNK = { oak: 0.55, pine: 0.36, birch: 0.24, willow: 0.66 };      // radius of the colliders at scale 1 (src/world/props)
+/** Radius of the foot of every kind at scale 1. */
+const WIDE = [0.42, 0.42, 0.40, 0.50, 0.85, 0.62, 0.30, 0.95, 0.42, 0.42];
 const inside = (x, z, [ax, az, r]) => smooth(r, r * 0.72, Math.hypot(x - ax, z - az));
 const toLine = (x, z, list) => { let best = 1e9; for (let i = 1; i < list.length; i++) { const [ax, az] = list[i - 1], ex = list[i][0] - ax, ez = list[i][1] - az, t = clamp01(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)); best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t)); } return best; };
 
@@ -155,6 +182,10 @@ const DISTELGRUND = {
   stubble: [[156, 97, 25], [147, 92, 19], [170, 104, 15]],                // the hay field, abandoned in the middle of the harvest
   heather: [[172, 462, 34], [158, 444, 22], [190, 446, 22], [174, 492, 24]],
   paving: [[176, 236, 21], [181, 241, 15], [170, 230, 14]], street: { width: 2.3, from: [146, 201], to: [193, 279] },
+  /** Places where people fight: what grows there stays low and thin, so that feet, foes and warnings on the ground show. */
+  arena: [[172, 462, 36], [152, 456, 20], [190, 474, 20], [175, 486, 20], [127, 152, 24], [158, 96, 20]],
+  /** Puddles of the first road: x, z, size. */
+  puddles: [[178.4, 33, 2.3], [176.3, 38.5, 1.5], [180.6, 44, 2.6], [178.2, 52, 1.9], [181.6, 58, 2.4], [176.6, 66, 2.0], [173, 76, 1.8], [131, 143, 1.6]],
   orchard: [[110, 392, 34]], pines: [[204, 500, 60], [138, 500, 60], [170, 556, 70]],
   /** Lines of sight that stay free of trees and cliffs: from, to, half width at both ends. */
   views: [[[109.6, 396], [207, 291], 5, 13], [[172, 470], [176, 250], 9, 30], [[176, 214], [172, 462], 7, 16], [[157, 444], [172, 480], 6, 12], [[180, 70], [72, 128], 7, 9]],
@@ -180,7 +211,7 @@ export function landOf(level) {
   const dense = (list, x, z) => { let k = 0; for (const [a, b, r, d] of list) k = Math.max(k, d * smooth(r, r * 0.6, Math.hypot(x - a, z - b))); return k; };
   const stubble = most(own.stubble), square = most(own.paving);
   return {
-    special: own !== undefined && !!own.stubble, pools, streams: own.streams ?? [], stubble, heather: most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept),
+    special: own !== undefined && !!own.stubble, pools, streams: own.streams ?? [], stubble, heather: most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept), arena: most(own.arena), puddles: own.puddles ?? [],
     flowers: (x, z) => dense(flowers, x, z), meadow: (x, z) => dense(fields, x, z), bushes: (x, z) => dense(bushes, x, z), graves,
     paving(x, z) {
       let k = square(x, z);
@@ -260,10 +291,11 @@ export function paintMaps(level, { lamps, houses, trees, dirt, land }) {
     let path = smooth(2.5, 1.1, pd + (noise(x / 2.7, z / 2.7, 5) - 0.5) * 1.5) * 0.95;
     path = Math.max(path, bare[k]);
     const rut = pd < 2.4 ? Math.exp(-(((Math.abs(pd + (noise(x / 9, z / 9, 21) - 0.5) * 0.5) - 0.78) / 0.24) ** 2)) * smooth(0.36, 0.62, noise(x / 5, z / 5, 31)) : 0;
-    let mud = Math.max(rut * 0.74, path > 0.05 ? smooth(0.60, 0.86, noise(x / 6, z / 6, 41)) * path * 0.80 : 0);
+    let mud = Math.max(rut * 0.50, path > 0.05 ? smooth(0.60, 0.86, noise(x / 6, z / 6, 41)) * path * 0.62 : 0);          // ruts are wet, water stands only where a puddle is
+    for (const [a, b, r] of land.puddles) { const dx = x - a, dz = z - b, d = Math.hypot(dx * 1.25, dz * 0.85); if (d < r * 2.2) mud = Math.max(mud, 0.98 * smooth(r * 1.25, r * 0.30, d + ((noise(x / 1.5, z / 1.5, 48) - 0.5) * 1.35 + (noise(x / 0.7, z / 0.7, 49) - 0.5) * 0.5) * r * 0.75) * (0.35 + 0.65 * smooth(4.2, 2.4, pd))); }
     if (pave > 0) mud = Math.max(mud * (1 - 0.6 * pave), pave * smooth(0.70, 0.84, noise(x / 7.3, z / 7.3, 47)) * 0.72);
     for (const o of houses) if (Math.abs(x - o.x) < 7 && Math.abs(z - o.z) < 7) mud *= smooth(4.4, 6.2, Math.hypot(x - o.x, z - o.z));
-    if (land.pools.length) { const d = land.toWater(x, z); if (d < 6) mud = Math.max(mud, 0.62 * smooth(3.4, 0.2, d + (noise(x / 3, z / 3, 45) - 0.5) * 2.4)); }
+    if (land.pools.length) { const d = land.toWater(x, z); if (d < 6) mud = Math.max(mud, 0.50 * smooth(3.0, 0.2, d + (noise(x / 3, z / 3, 45) - 0.5) * 2.4)); }
     const stubble = land.stubble(x, z), heath = land.heather(x, z), litter = smooth(-3.2, 2.2, e + (noise(x / 4, z / 4, 51) - 0.5) * 4) * (0.65 + 0.5 * noise(x / 7, z / 7, 61)) * (1 - 0.8 * stubble);
     mask[q] = path * 255; mask[q + 1] = clamp01(mud) * 255; mask[q + 2] = clamp01(litter) * 255;
     mask[q + 3] = clamp01(pave * (0.55 + 0.9 * noise(x / 4.4, z / 4.4, 53))) * 255;
@@ -294,7 +326,9 @@ export function clearance(level) {
 /** Trees: the ones of the level where they stand, in their kind, and a real wood beyond the rim, whose kinds change along the way. */
 export function plantTrees(level, houses, land) {
   const rnd = makeRandom(77), T = level.terrain, out = [], [sx, sz] = level.size, pick = (...list) => { let r = rnd(); for (const [k, p] of list) { r -= p; if (r <= 0) return k; } return list[0][0]; };
-  const put = (x, z, k, s) => out.push(item(x, T.heightAt(x, z) - 0.06, z, rnd() * 6.283, s, 0.86 + rnd() * 0.28, { k, e: T.edgeAt(x, z) }));
+  const put = (x, z, k, s) => out.push(item(x, T.heightAt(x, z) - 0.06 - Math.min(0.9, foot(x, z) * s * WIDE[k]), z, rnd() * 6.283, s, 0.86 + rnd() * 0.28, { k, e: T.edgeAt(x, z) }));
+  /** On a slope the foot of a trunk goes down to where its lower side meets the ground: rise per metre. */
+  function foot(x, z) { const y = Math.max(0.3, T.normalAt(x, z, _n).y); return Math.sqrt(1 - y * y) / y; }
   /** Size of a kind so that it is about as high as the others around it. */
   const usual = [0.88, 0.88, 0.8, 0.92, 0.92, 0.92, 0.86, 0.92, 1.05, 0.80];
   for (const c of level.props.colliders) {
@@ -307,7 +341,7 @@ export function plantTrees(level, houses, land) {
     const s = c.r / TRUNK[kind];
     if (land.orchard(c.x, c.z) > 0.25 && T.edgeAt(c.x, c.z) < 1.5) put(c.x, c.z, APPLE, 1.12 * Math.sqrt(s) * v);
     else if (kind === 'birch') put(c.x, c.z, BIRCH, 0.80 * s * v);
-    else if (kind === 'willow') put(c.x, c.z, WILLOW, 0.92 * Math.min(1.15, s) * v);
+    else if (kind === 'willow') put(c.x, c.z, WILLOW, (land.arena(c.x, c.z) > 0.05 ? 0.70 : 0.92) * Math.min(1.15, s) * v);          // smaller where people fight beneath them
     else if (kind === 'pine') put(c.x, c.z, rnd() < 0.82 ? PINE : FIR2, 0.76 * s * v);
     else put(c.x, c.z, s > 1.02 ? pick([OAK, 0.55], [ELDER, 0.45]) : pick([BROAD, 0.45], [ELDER, 0.3], [OAK, 0.25]), 0.92 * s * v);
   }
@@ -319,7 +353,7 @@ export function plantTrees(level, houses, land) {
     if (e < 2.0 || e > 46 || x < 1 || z < 1 || x > sx - 1 || z > sz - 1 || houses.some((o) => Math.hypot(x - o.x, z - o.z) < Math.max(o.w, o.d) * 0.6 + 3.6) || T.normalAt(x, z, _n).y < 0.56) continue;
     const garden = land.orchard(x, z), pine = land.pines(x, z), wet = land.special ? land.toWater(x, z) : 99;
     const dens = (0.30 + 0.95 * noise(x / 13, z / 13, 7) * smooth(1.5, 7, e)) * (garden > 0.3 && e < 12 ? 0.55 : 1);
-    if (r > dens || wet < 1.2 || land.open(x, z) > open || near(x, z, 2.6)) continue;
+    if (r > dens || wet < 1.2 || land.open(x, z) > open || (land.arena(x, z) > 0.05 && e < 9) || near(x, z, 2.6)) continue;
     const zone = noise(x / 17, z / 17, 3), stand = noise(x / 11, z / 11, 27);
     if (!land.special) { const fir = zone + (e > 12 ? 0.25 : 0) > 0.40; put(x, z, fir ? pick([FIR, 0.42], [FIR2, 0.38], [FIR3, 0.2]) : pick([BROAD, 0.5], [OAK, 0.18], [ELDER, 0.32]), fir ? 0.58 + rnd() * 0.60 : 0.66 + rnd() * 0.55); continue; }
     let k;
@@ -363,24 +397,25 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
     const homes = houses.filter((o) => Math.hypot(mx - o.x, mz - o.z) < 16), low = land.pools.length > 0 && land.toWater(mx, mz) < 16, special = land.special;
     const H = (x, z) => T.heightAt(x, z), dry = (x, z) => !low || (land.waterAt(x, z) < H(x, z) && !land.dug(x, z));
     // slopes that look away from the low sun: what grows there must not shine while its ground lies in shade
-    const sunny = (x, z) => { if (e0 < -3) return 1; const n = T.normalAt(x, z, _n); return 0.52 + 0.48 * smooth(-0.10, 0.14, n.x * -0.36 + n.y * 0.165 + n.z * 0.92); };
+    const sunny = (x, z) => { if (e0 < -3) return 1; const n = T.normalAt(x, z, _n); return 0.55 + 0.45 * smooth(-0.13, 0.02, n.x * -0.36 + n.y * 0.165 + n.z * 0.92); };
     const tuft = (x, z, v, s, r = 0.12 + rnd() * 0.45, t = 0.85 + rnd() * 0.3) => near.push(item(x, H(x, z) - 0.03, z, rnd() * 6.283, s, t, { r, v }));
     for (let z = Z + step / 2; z < Z + CELL; z += step) { yield; for (let x = X + step / 2; x < X + CELL; x += step) {
       const a = rnd(), b = rnd(), c = rnd(), d = rnd(), px = x + (rnd() - 0.5) * step, pz = z + (rnd() - 0.5) * step, e = T.edgeAt(px, pz);
       if (e > 13) continue;
       const p = maps.path(px, pz), m = maps.mud(px, pz), l = maps.litter(px, pz), pave = maps.pave(px, pz), field = maps.field(px, pz), clump = noise(px / 2.3, pz / 2.3, 13), patch = noise(px / 8, pz / 8, 14);
       const stub = Math.max(0, field * 2 - 1), heath = Math.max(0, 1 - field * 2);
-      let keep = (1 - smooth(0.10, 0.80, p)) * (1 - m) * (1 - 0.72 * l) * (0.62 + 0.8 * smooth(0.25, 0.7, clump * 0.6 + patch * 0.4)) * (1 - 0.93 * smooth(0.12, 0.45, pave));
-      if (stub > 0.35) { if (a < 0.62 * (1 - smooth(0.2, 0.8, p)) && free(px, pz) > 0.15) tuft(px, pz, b < 0.86 ? STUB : 3, b < 0.86 ? 0.9 + 0.35 * c : 0.42 + 0.2 * c, d * 0.9); continue; }
-      if (heath > 0.2) keep *= 0.55 + 0.45 * (1 - heath);
-      if (keep < 0.24) keep *= smooth(0.05, 0.24, keep);           // no lonely stars of grass on bare earth
-      if (a > keep || free(px, pz) < 0.12 || (e > 0 && T.normalAt(px, pz, _n).y < 0.76) || (low && !dry(px, pz))) continue;
+      let keep = (1 - smooth(0.10, 0.80, p)) * (1 - smooth(0.20, 0.72, m)) * (1 - 0.72 * l) * (0.62 + 0.8 * smooth(0.25, 0.7, clump * 0.6 + patch * 0.4)) * (1 - 0.93 * smooth(0.12, 0.45, pave));
+      if (stub > 0.35) { if (a < 0.62 * (1 - smooth(0.2, 0.8, p)) && free(px, pz) > 0.15) { if (e < 0 || T.normalAt(px, pz, _n).y > 0.88) tuft(px, pz, b < 0.86 ? STUB : 3, b < 0.86 ? 0.9 + 0.35 * c : 0.42 + 0.2 * c, d * 0.9); } continue; }
+      const fight = heath > 0 ? land.arena(px, pz) * (1 - 0.6 * smooth(-3.5, -0.5, e)) : 0;          // towards the rim it may stand high again
+      if (heath > 0.2) keep *= 0.55 + 0.45 * Math.max(1 - heath, fight);
+      if (keep < 0.36) keep *= smooth(0.10, 0.36, keep);           // no lonely stars of grass on bare earth
+      if (a > keep ** 0.74 || free(px, pz) < 0.12 || (e > 0 && T.normalAt(px, pz, _n).y < 0.80 + 0.06 * d) || (low && !dry(px, pz))) continue;
       // species grow in their own patches: high grass, last year's grass, short turf where people walk, clover, fresh grass between
       const high = noise(px / 11, pz / 11, 17), old = noise(px / 9, pz / 9, 19), cl = noise(px / 3.4, pz / 3.4, 29), edge = smooth(0.02, 0.30, p);
       let v = 0;
       if (edge > 0.25 + 0.5 * c || patch < 0.26 || pave > 0.15) v = cl > 0.70 && pave > 0.15 ? 4 : 3; else if (cl > 0.77) v = 4; else if (high > 0.56 + 0.2 * (d - 0.5)) v = b < 0.45 ? 1 : 0; else if (old > 0.67 + 0.3 * (d - 0.5)) v = 2; else if (d < 0.16) v = 3;
-      if (heath > 0.2) { if (d < 0.75 * heath * smooth(0.30, 0.62, noise(px / 3.8, pz / 3.8, 33) * 0.6 + heath * 0.5)) v = HEATH; else if (v < 2 || v === 4) v = c < 0.6 ? 3 : 2; }
-      const s = (v === HEATH ? 0.62 + 0.45 * c : v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * edge) * (1 - 0.45 * smooth(0.10, 0.5, pave)) * (0.55 + 0.45 * smooth(0.08, 0.50, keep));
+      if (heath > 0.2) { if (d < (0.75 - 0.18 * fight) * heath * smooth(0.30, 0.62, noise(px / 3.8, pz / 3.8, 33) * 0.6 + heath * 0.5)) v = HEATH; else if (v < 2 || v === 4) v = c < 0.6 ? 3 : 2; }
+      const s = (1 - 0.38 * fight) * (v === HEATH ? 0.50 + 0.38 * c : v === 1 ? 0.62 + 0.42 * high : v === 2 ? 0.58 + 0.34 * patch : v === 3 ? 0.55 + 0.25 * (1 - b) : v === 4 ? 0.40 + 0.28 * cl : 0.62 + 0.36 * patch) * (0.78 + 0.44 * clump) * (1 - 0.40 * edge) * (1 - 0.45 * smooth(0.10, 0.5, pave)) * (0.55 + 0.45 * smooth(0.08, 0.50, keep));
       (v < 3 && a < 0.42 * keep ? far : near).push(item(px, H(px, pz) - 0.03, pz, c * 6.283, s, (0.78 + d * 0.40) * sunny(px, pz), { r: b * 0.999, v }));
     } }
     // single plants: ferns, bushes, rosettes, reeds
@@ -421,10 +456,11 @@ export function plantCover(level, maps, clear, houses, land, tileOf) {
     if (special && land.stubble(mx, mz) > 0) for (let row = Math.floor((X * 0.82 - (Z + CELL) * 0.57) / 3.1); row <= Math.ceil(((X + CELL) * 0.82 - Z * 0.57) / 3.1); row++) for (let t = Math.floor((X * 0.57 + Z * 0.82) / 1.75) - 1; t <= ((X + CELL) * 0.57 + (Z + CELL) * 0.82) / 1.75; t++) {
       const spot = (k) => { const u = row * 3.1 + (noise(k * 0.21, row * 7.3, 65) - 0.5) * 0.9, v = k * 1.75; return [u * 0.82 + v * 0.57, v * 0.82 - u * 0.57]; }, lies = (k) => { const [a, b] = spot(k); return land.stubble(a, b) >= 0.45 && noise(k * 0.16, row * 3.1, 69) >= 0.34 && maps.path(a, b) <= 0.30; };
       const [x, z] = spot(t);
-      if (x < X || z < Z || x >= X + CELL || z >= Z + CELL || !lies(t) || free(x, z) < 0.9 || T.normalAt(x, z, _n).y < 0.955) continue;       // on a slope it would hang in the air
+      if (x < X || z < Z || x >= X + CELL || z >= Z + CELL || !lies(t) || free(x, z) < 0.9 || T.normalAt(x, z, _n).y < 0.93) continue;       // on a bank nobody has mown
       const end = !lies(t - 1) || !lies(t + 1);                        // where a row stops it runs out in a small heap
       const yaw = Math.atan2(-0.82, 0.57) + (noise(t * 0.3, row, 70) - 0.5) * 0.3 + (end ? (rnd() - 0.5) * 1.6 : 0) + (rnd() < 0.5 ? Math.PI : 0);
-      swathes.push(item(x, H(x, z) - 0.01, z, yaw, (end ? 0.62 : 0.95) + rnd() * 0.2, 0.88 + rnd() * 0.24));
+      const by = (a, b) => (H(x + a, z + b) - H(x - a, z - b)) / 1.8;      // it lies on the slope: rise per metre in x and z
+      swathes.push(item(x, H(x, z) - 0.035, z, yaw, (end ? 0.66 : 0.98) + rnd() * 0.2, 0.86 + rnd() * 0.24, { tilt: [by(0.9, 0), by(0, 0.9)] }));
     }
     made++;
     return { i: ci, j: cj, x: mx, z: mz, y: H(mx, mz), grass: pack(near), far: pack(far), plants, litter, swathes, used: 0 };

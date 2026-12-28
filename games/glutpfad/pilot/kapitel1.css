@@ -11,6 +11,10 @@
   opacity: 0; transform: translate(-50%, -8px); transition: opacity 0.25s, transform 0.25s; text-align: center; }
 .k1-note.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #pilot .k1-note:not(.is-on) button { pointer-events: none; }
+.k1-note.is-asking { top: auto; bottom: calc(var(--sb) + 14px); max-width: min(56cqw, 23em); padding: 8px 12px; font-size: 13px; line-height: 1.3; transform: translate(-50%, 8px); }
+.k1-note.is-asking.is-on { transform: translate(-50%, 0); }
+#pilot .k1-note.is-asking button { min-height: 40px; padding: 0 14px; font-size: 13px; }
+.k1-note.is-asking .k1-ask { margin-top: 7px; }
 .k1-ask { display: flex; justify-content: center; gap: 10px; margin-top: 10px; }
 .k1-wait { position: absolute; left: 50%; bottom: calc(var(--sb) + 14px); z-index: 2; transform: translateX(-50%); white-space: nowrap; padding: 8px 16px 12px; border-radius: 8px; overflow: hidden; background: rgba(12, 10, 8, 0.9); font-size: 14px; font-variant-numeric: tabular-nums; }
 .k1-wait i { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--gp-gold); transform-origin: 0 50%; transform: scaleX(0); }
@@ -39,7 +43,9 @@
 .k1-end__inner { display: flex; flex-direction: column; align-items: center; gap: 0.7em; width: min(100%, 44em); }
 .k1-end__title { margin: 0; font: 500 clamp(1.7em, 6.6cqh, 2.6em)/1.1 var(--gp-serif); letter-spacing: 0.06em; color: var(--gp-gold-bright); text-shadow: 0 0 24px rgba(255, 140, 50, 0.45); }
 .k1-end__text { margin: 0; max-width: 34em; font: 400 1.1em/1.45 var(--gp-serif); color: var(--gp-parch); }
-#ui .k1-end__stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#ui .k1-end__stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.k1-end__loot { max-width: 44em; }
+.k1-end__points { margin: 0; font-size: max(12px, 0.92em); color: var(--gp-ember-soft); }
 .k1-end__menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7em; }
 .k1-end__note { max-width: 40em; }
 .k1-hint { margin: -0.2em 0 0; }
@@ -50,3 +56,12 @@
 #ui .gp-title__hint { left: 50%; }
 /* when a finished journey leaves nothing to go on with, a new one is the first choice again */
 #ui .gp-title__menu > .gp-button[hidden]:first-child ~ .k1-fresh { background: linear-gradient(180deg, #8c3a18, #5a1f0c); border-color: var(--gp-gold); }
+
+/* A scene has a slim bar above and a tall one below: what is said stands in the black, not on hands, lanterns and hats (director.js, RAISE). */
+#ui .gp-bars i { height: 7cqh; }
+#ui .gp-bars i:last-child { height: max(17cqh, calc(var(--sb) + 58px)); }
+#ui.is-cinematic .gp-hud__bc { bottom: calc(var(--sb) + 0.55em); width: min(calc(100cqw - 2 * var(--sr) - 17em), 40em); }
+#ui.is-cinematic .gp-bark { background: none; }
+#ui.is-narrow.is-cinematic .gp-hud__bc { bottom: calc(var(--sb) + 48px); width: min(92cqw, 34em); }
+/* A new level has the middle of the picture to itself for its three seconds. */
+#ui:has(.gp-levelup.is-on) .gp-hint { visibility: hidden; }

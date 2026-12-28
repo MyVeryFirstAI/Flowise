@@ -119,6 +119,8 @@ class Mesh:
             P.append(a + f * L * t + o + (ring[:, :1] * s + j[:, :1]) * r + (ring[:, 1:] * s + j[:, 1:]) * q)
             uv.append(np.stack([off[0] + per / tex, np.full(9, off[1] + L * t / tex)], 1))
         P, uv = np.concatenate(P), np.concatenate(uv)
+        if layer == PLANK:                           # the boards of that picture lie along u: grain along the beam, one board wide
+            uv = np.stack([uv[:, 1], uv[:, 0] * .36], 1)
         T = []
         for k in range(n):
             for i in range(8 if back else 5):
@@ -142,7 +144,8 @@ class Mesh:
             if k == 3 and not back:
                 continue
             P = [a + n * off - t * hw, a + n * off + t * hw, b + n * off * taper + t * hw * taper, b + n * off * taper - t * hw * taper]
-            self.add(P, [[0, 2, 1], [0, 3, 2]], [[0, 0], [2 * hw / tex, 0], [2 * hw / tex, L / tex], [0, L / tex]], layer, tint=tint, N=np.tile(n, (4, 1)))
+            uv = np.array([[0, 0], [2 * hw / tex, 0], [2 * hw / tex, L / tex], [0, L / tex]])
+            self.add(P, [[0, 2, 1], [0, 3, 2]], uv[:, ::-1] * [1, .36] if layer == PLANK else uv, layer, tint=tint, N=np.tile(n, (4, 1)))
         return self
 
     def box(self, w, h, d, x, y, z, layer, **kw):

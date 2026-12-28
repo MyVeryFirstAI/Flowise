@@ -2,12 +2,14 @@
 // chapter with all three heroes, and the tier "ultra"), and every request is noted.
 //   node pilot/tools/files.mjs [--page pilot|kapitel1]    sizes and paths, sums at the end (the page itself is the hosted index.html); both pages without --page
 //   node pilot/tools/files.mjs --page kapitel1 --plain    only the paths, one per line (for publishing)
+//   node pilot/tools/files.mjs --text                      counts only text (modules, styles) as servers send it, compressed
 //   node pilot/tools/files.mjs --packed                   counts models as they will be after pack.mjs --write, and text as servers send it (gzip)
 //   node pilot/tools/files.mjs --write                    also refresh pilot/src/sizes.js (loading bar, one list for both pages) and the preload list of the page
 // Starts a browser (through the queue on a shared machine). Run --write after every change of assets or modules. Exits with 1 when a file is missing or a limit is broken.
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { credits } from './credits.mjs';
 import { openPilot, parseArgs, ROOT } from './lib.mjs';
 
 const args = parseArgs(), ULTRA = /^pilot\/assets\/ultra\//, ASSET = /^pilot\/assets\//;
@@ -18,7 +20,8 @@ const PAGES = {
 };
 const say = (text) => (args.plain ? console.error(text) : console.log(text));
 /** Bytes that travel. */
-const size = (f, n) => (args.packed && /\.(glb|bin|js|css|html|json|md)$/.test(f) && n > 0 && fs.existsSync(path.join(ROOT, f)) ? Math.min(n, gzipSync(fs.readFileSync(path.join(ROOT, f)), { level: 9 }).length) : n);
+const COUNTED = args.packed ? /\.(glb|bin|js|css|html|json|md)$/ : args.text ? /\.(js|css|html|md)$/ : null;
+const size = (f, n) => (COUNTED?.test(f) && n > 0 && fs.existsSync(path.join(ROOT, f)) ? Math.min(n, gzipSync(fs.readFileSync(path.join(ROOT, f)), { level: 9 }).length) : n);
 const { PACK } = await import('../src/pack.js');
 if (PACK) {                                              // the pack must hold what lies beside it
   const all = fs.readFileSync(path.join(ROOT, PACK.file)), old = Object.entries(PACK.list).filter(([f, [from, n]]) => { const abs = path.join(ROOT, f); return !fs.existsSync(abs) || !fs.readFileSync(abs).equals(all.subarray(from, from + n)); });
@@ -26,6 +29,7 @@ if (PACK) {                                              // the pack must hold w
 }
 let bad = 0;
 const known = {};
+{ const { text, now } = credits(); if (text !== now) { console.error('pilot/CREDITS.md is older than its parts: run credits.mjs --write'); process.exit(1); } }
 
 for (const name of args.page ? [args.page] : Object.keys(PAGES)) {
   const limit = PAGES[name], asked = await (name === 'pilot' ? runPilot() : runChapter());
@@ -81,7 +85,10 @@ async function runChapter() {
       await P.everybody(200000);
       for (const id of ['human', 'elf', 'dwarf']) { await prepareCharacter(id); await heroPicture(id); await faceOf(id); }
       for (const id of ['halfling', 'villager_elder', 'villager_eldress', 'villager_f', 'villager_m', 'haeuptling']) await faceOf(id);
+      await prepareCharacter('haeuptling');                              // comes with step 68
       await P.setQuality('ultra'); await P.step(1 / 30, 5);
+      const { loadAsset } = await import('./pilot/src/glb.js');          // the finer figures of whoever does not stand there now
+      for (const n of ['sylwen', 'hilka', 'knacker']) await loadAsset(`pilot/assets/ultra/${n}.glb`);
       await new Promise((r) => setTimeout(r, 1500));
     });
     return { all: new Map([...s.server.asked].filter(([f]) => !tests.test(f))), first };

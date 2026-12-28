@@ -9,6 +9,7 @@ import { KEY } from './realMaterials.js';
 import { everyFrame } from './realCharacter.js';
 import { SCENES, TALKS } from './shots.js';
 import { airOfShot } from './mood.js';
+import { setMood } from './speech.js';
 
 const DEG = Math.PI / 180, UP = new THREE.Vector3(0, 1, 0);
 const _h = new THREE.Vector3(), _f = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _k = new THREE.Vector3();
@@ -16,6 +17,8 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix
 const CLOSE = 7, TIGHT = 0.58;           // shots without an entry: metres up to which a speaker is brought nearer; the longest lens as a share of the game's
 const FIRE = new THREE.Color(1.0, 0.62, 0.34), SKY = new THREE.Color(0.86, 0.90, 1.0), GLOW = new THREE.Color(1.0, 0.80, 0.58);
 const MOVE = 3.2;                        // how fast the lens finds another distance (per second)
+const X = new THREE.Vector3(1, 0, 0);
+const RAISE = 0.1;                       // in a scene the black bar below is taller than the one above (kapitel1.css): the middle of the free picture lies this much higher (share of half its height)
 const EYES = 0.045;                      // eyes above the joint of the head, as a share of the height… of a head: see eyesOf()
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -28,17 +31,43 @@ export function createDirector({ post, onCut }) {
   const cam = G.cam, ui = G.ui;
   const state = { shot: 0, speaker: null, said: 0, dist: 0, head: new THREE.Vector3(), held: false, factor: 1, power: 1, cinema: false, on: false, target: null, key: '' };
   /** The shot under way: spec of shots.js and what became of it on the spot. */
-  let own = null, clock = 0;
+  let own = null, clock = 0, raised = false;
 
   const cinematic = cam.cinematic.bind(cam), end = cam.endCinematic.bind(cam);
   cam.cinematic = (shot) => {
     const done = cinematic(shot);
-    state.shot++; state.cinema = true;
+    if (!state.cinema) state.boss = G.script?.stage?.def?.do === 'boss';
+    state.shot++; state.cinema = true; leaving = null;
     begin(shot);
     onCut?.(shot);
     return done;
   };
-  cam.endCinematic = () => { if (state.cinema) { state.cinema = false; state.said = 0; state.speaker = null; own = null; airOfShot(null); } return end(); };
+  // Back to play with a cut: a glide out of a close picture would show shoulders and grass while somebody already plays. The last picture of the
+  // scene stays until it is clear that no other scene follows, and through a fade to black.
+  let leaving = null;
+  cam.endCinematic = () => {
+    const was = state.cinema, c = G.camera;
+    if (was) {
+      const next = G.chapter?.script?.[(G.script?.beatIndex ?? -1) + 1];
+      leaving = { pos: c.position.clone(), quat: c.quaternion.clone(), fov: c.fov, frames: 3, until: next?.do === 'fade' && next.out ? G.time + (next.dur ?? 1) + 0.1 : 0, boss: state.boss };
+      state.cinema = false; state.said = 0; state.speaker = null; own = null; airOfShot(null);
+    }
+    return end();
+  };
+  function leave(camera) {
+    const l = leaving;
+    if (cam.mode === 'cinematic') { leaving = null; return; }
+    camera.position.copy(l.pos); camera.quaternion.copy(l.quat);
+    if (camera.fov !== l.fov) { camera.fov = l.fov; camera.updateProjectionMatrix(); }
+    camera.updateMatrixWorld();
+    if (--l.frames > 0 || G.time < l.until) return;
+    leaving = null;
+    const boss = l.boss && G.player ? G.enemies.find((e) => e.isBoss && e.alive) : null;
+    if (boss) cam.yaw = Math.atan2(boss.pos.x - G.player.pos.x, boss.pos.z - G.player.pos.z);       // the fight begins with him in the picture
+    cam.fovKick(0.05, 0.1);                                                    // makes the game write its own angle of view again
+    cam.snap(); fresh = true;
+  }
+  let fresh = false;
   const snap = cam.snapBehind?.bind(cam);
   if (snap) cam.snapBehind = (...a) => { const r = snap(...a); post().cut(); return r; };
 
@@ -115,7 +144,7 @@ export function createDirector({ post, onCut }) {
     if (!e) airOfShot(null);
     if (e) {
       const cuts = Array.isArray(e.def) ? e.def : [e.def];
-      own = { ...e, cuts, i: -1 };
+      own = { ...e, cuts, i: -1 }; raised = !e.talk;
       stageScene(e);
       next(0);
     }
@@ -166,6 +195,55 @@ export function createDirector({ post, onCut }) {
     }
     return { from, to, fov: Math.min(wide, 62), fovTo: Math.min(wide, 62), who, base, tight };
   }
+  const probe = new THREE.PerspectiveCamera();
+  /**
+   * People stand where the player left them. Of several pictures of the same face take the one in which nobody stands before the lens, nobody
+   * else is cut off at the neck and no wall presses the camera into the face; the picture that was asked for wins if all is well.
+   */
+  function whole(c, aspect, talk) {
+    const x = c.x ?? 0, y = c.y ?? 0.34, H = c.H, ang = c.ang ?? 0, top = talk ? 1.02 : 0.86, tries = [c];
+    if (talk) {
+      const sign = Math.sign(ang || 1), most = Math.max(24, Math.abs(ang));
+      for (const a of [ang, -ang, sign * most * 1.6, -sign * most * 1.6, sign * 10, sign * most * 2, -sign * most * 2]) for (const [h, k] of [[1, 1], [0.8, 2]]) tries.push({ ...c, ang: a, H: H * h, x: -Math.sign(a || 1) * Math.abs(x) * k });
+    } else tries.push({ ...c, y: y - 0.16 }, { ...c, y: y - 0.28 }, { ...c, x: x * 2.6 }, { ...c, H: H * 1.2, y: y - 0.2 }, { ...c, ang: ang * 0.6 }, { ...c, ang: ang * 1.4 }, { ...c, H: H * 0.8, x: x * 2.6 }, { ...c, x: -x * 1.6 }, { ...c, H: H * 0.72, x: -x * 1.6 });
+    if (c.two) for (const k of [1.2, 1.45, 1.75]) tries.push({ ...c, H: H * k }, { ...c, H: H * k, y: y - 0.14 });               // both of them, whatever their height
+    let best = c, least = Infinity;
+    probe.aspect = aspect;
+    for (let i = 0; i < tries.length; i++) {
+      const t = tries[i], p = placeOf(t);
+      if (!p) return c;
+      const far = p.from.distanceTo(p.base), wish = t.H / (2 * Math.tan((t.fov ?? 30) * DEG / 2));
+      let bad = i * 0.03 + 2.5 * Math.max(0, 0.9 - far / wish);
+      probe.fov = p.fov; probe.position.copy(p.from); probe.updateProjectionMatrix();
+      aimAt(probe, p.from, p.base, t.x ?? 0, t.y ?? 0.34, p.fov); probe.updateMatrixWorld();
+      for (const a of G.actors ?? []) if (a !== p.who && a.group?.visible !== false && !a.removed && !a.dead) bad += blocks(a, p, far) || (beheaded(a, top) ? 1 : 0);
+      if (c.two) for (const a of [p.who, actorOf(c.two)]) if (a?.pos && !within(a, talk ? 0.97 : 0.86)) bad += 1.5;
+      if (bad < least - 1e-6) { least = bad; best = t; }
+      if (least < 0.03 * (i + 1)) break;
+    }
+    return best;
+  }
+  /** Does somebody stand between the lens and the face (3), or so near the lens that a shoulder fills the picture (2)? */
+  function blocks(a, p, far) {
+    if (a.pos.y + (a.height ?? 1.7) * 1.05 < Math.min(p.from.y, p.base.y) - 0.35) return 0;
+    const dx = p.base.x - p.from.x, dz = p.base.z - p.from.z, l = Math.hypot(dx, dz) || 1, ax = a.pos.x - p.from.x, az = a.pos.z - p.from.z;
+    const along = (ax * dx + az * dz) / l, off = Math.abs(ax * dz - az * dx) / l, wide = (a.height ?? 1.7) * 0.36;
+    if (along < -0.25 || along > l - 0.1) return 0;
+    if (off < wide * (0.55 + 0.45 * (1 - along / l)) + 0.05) return 3;
+    return off < wide + along * Math.tan(probe.fov * DEG / 2) * probe.aspect * 0.8 && along < l * 0.6 ? 2 : 0;
+  }
+  /** The whole head of somebody lies in the picture. */
+  function within(a, top) { _k.copy(a.pos); _k.y += (a.height ?? 1.7) * 1.03; _k.project(probe); return _k.y < top && _k.y > -0.4 && Math.abs(_k.x) < 0.9; }
+  function beheaded(a, top) {
+    const h = a.height ?? 1.7;
+    _k.copy(a.pos).applyMatrix4(probe.matrixWorldInverse);
+    if (_k.z > -0.3 || _k.z < -8) return false;
+    const right = _a.setFromMatrixColumn(probe.matrixWorld, 0).multiplyScalar(h * 0.17);
+    const body = [0.5, 0.65, 0.8].some((y) => [-1, 0, 1].some((s) => { _b.copy(a.pos).addScaledVector(right, s); _b.y += h * y; _b.project(probe); return Math.abs(_b.x) < 1 && _b.y > -0.35 && _b.y < top; }));
+    if (!body) return false;
+    _k.copy(a.pos); _k.y += h; _k.project(probe);
+    return _k.y > top || Math.abs(_k.x) > 1;
+  }
   /** +1 or −1: which way `ang` turns so that the camera stays on its side of the line between two people. */
   function sideOf(axis) {
     const { line, side = 1 } = own.scene ?? {}, a = actorOf(line?.[0]), b = actorOf(line?.[1]);
@@ -211,6 +289,7 @@ export function createDirector({ post, onCut }) {
     lantern = c.lantern;
     airOfShot(c.air ?? null);
     if (c.act) for (const [id, name] of Object.entries(c.act)) actorOf(id)?.visual?.real?.act?.(name, {});
+    if (c.mood) for (const [id, name] of Object.entries(c.mood)) if (actorOf(id)) setMood(actorOf(id), name, 6);
   }
   const hold = (dt) => {
     const milo = G.state === 'cutscene' && lantern && G.halfling?.visual?.real?.motion;
@@ -228,7 +307,8 @@ export function createDirector({ post, onCut }) {
 
   const mine = { q: new THREE.Quaternion(), fov: 0, p: new THREE.Vector3() }, base = { q: new THREE.Quaternion(), fov: 50 };
   /** Turn a camera at p so that point `at` lies at (x, y) of the picture (−1…1), horizon level. */
-  function aimAt(camera, p, at, x, y, fov) {
+  function aimAt(camera, p, at, x, y_, fov) {
+    const y = y_ + (raised ? RAISE : 0);
     const v = Math.tan(fov * DEG / 2), h = v * camera.aspect;
     _d.copy(at).sub(p);
     const flat = Math.hypot(_d.x, _d.z), r = Math.hypot(flat, _d.y);
@@ -246,6 +326,7 @@ export function createDirector({ post, onCut }) {
   function roll(camera, dt) {
     const stage = own.stage, t = own.talk ? clock : stage.t ?? clock;
     while (own.i + 1 < own.cuts.length && t >= (own.cuts[own.i + 1].at ?? 1e9)) next(own.i + 1);
+    if (!own.place && own.c.on && !own.c.over && !own.c.turn) own.c = whole(own.c, camera.aspect, !!own.talk);
     const c = own.c, p = own.place ??= placeOf(c);
     if (!p) { own = null; return null; }
     const span = Math.max(0.1, own.t1 - own.t0), e = own.talk ? 1 - Math.exp(-t * 0.32) : c.flow === 'on' ? clamp((t - own.t0) / span, 0, 1) : glide((t - own.t0) / span);
@@ -254,6 +335,7 @@ export function createDirector({ post, onCut }) {
     if (p.look) {                                                                  // the land
       _a.copy(p.look); if (p.lookTo) _a.lerp(p.lookTo, e);
       _m.lookAt(camera.position, _a, UP); camera.quaternion.setFromRotationMatrix(_m);
+      if (raised) camera.quaternion.multiply(_q.setFromAxisAngle(X, -Math.atan(RAISE * Math.tan(fov * DEG / 2))));
     } else {
       eyesOf(p.who, _h);
       if (c.two) { const b = actorOf(c.two); if (b) _h.lerp(eyesOf(b, _b), c.share ?? 0.5); }
@@ -369,6 +451,7 @@ export function createDirector({ post, onCut }) {
     state, eyesOf, get own() { return own; },
     update(dt) {
       const camera = G.camera, on = cam.mode === 'cinematic';
+      if (leaving) leave(camera); else if (fresh) { fresh = false; if (!on) { post().cut(); onCut?.(); } }
       if (!on) { state.on = false; own = null; KEY.uKeyC.value.setScalar(0); if (post().focus?.mine) post().focus = null; return; }
       if (G.state !== 'paused') clock += dt;
       let c = own ? roll(camera, dt) : null;

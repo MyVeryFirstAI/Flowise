@@ -175,8 +175,7 @@ void RE_Direct_Real(const in IncidentLight lamp, const in vec3 P, const in vec3 
 const FADE = /* glsl */`
 if (uFade < 1.0) {
 #ifdef R_ASH                                               // the Fahlen crumble to ash instead of just thinning out
-  float rAsh = texture2D(uGrain, vRest.xy * 1.7 + vRest.z * 0.6).r * 0.6 + texture2D(uGrain, vRest.zy * 5.1).g * 0.4;
-  float rCut = smoothstep(0.18, 0.82, rAsh) * 0.86 + ${IGN} * 0.14;
+  float rCut = rCutOf();
 #else
   float rCut = ${IGN};
 #endif
@@ -338,6 +337,8 @@ function softEdge(mat, src, effects, o) {
 // the place of the basic ones while the tier runs, together with a finer picture of the hair. Missing file → the basic ones stay.
 // The page prepares a tier before the figures are dressed, so known files stand here; others announce themselves with their first material.
 const wanted = new Set(['kael', 'milo', 'wicht'].map((n) => `pilot/assets/ultra/${n}.glb`)), richFiles = new Map();
+/** The chapter: only the finer file of the hero who is really played is fetched (Milo's and the foes' always). @param {string[]} heroes names of files, e.g. ['sylwen'] */
+export function richHeroes(heroes) { for (const n of ['kael', 'sylwen', 'hilka']) { const path = `pilot/assets/ultra/${n}.glb`; if (heroes.includes(n)) wanted.add(path); else if (!richFiles.has(path)) wanted.delete(path); } }
 function loadRich(path) {
   if (!richFiles.has(path)) {
     richFiles.set(path, null);
@@ -491,6 +492,10 @@ export function createRealMaterial(src, effects, o = {}) {
         #ifdef R_THIN
         rThin = vThin;
         #endif
+        ${o.ash || kind === 'hair' || kind === 'eye' || kind === 'glow' ? '' : `{                    // people of flesh: a thin edge of sky at the distance the game is played from, none in close shots
+          float rAway = smoothstep(3.5, 8.0, length(vViewPosition)), rSkyward = saturate((vec4(normal, 0.0) * viewMatrix).y * 0.8 + 0.35);
+          totalEmissiveRadiance += vec3(0.30, 0.33, 0.36) * pow(rGraze, 3.0) * rSkyward * 0.30 * rAway;
+        }`}
         #ifdef R_ASH
         {                                                                       // against the dusk: ash paler with distance, a cold edge all around
           float rFar = smoothstep(3.0, 13.0, length(vViewPosition));
@@ -498,10 +503,11 @@ export function createRealMaterial(src, effects, o = {}) {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(rLum) * ${kind === 'skin' ? 'vec3(1.34, 1.38, 1.36) + 0.010, 0.16 + 0.34 * rFar' : 'vec3(1.15), 0.10 * rFar'});
           diffuseColor.rgb *= ${kind === 'skin' ? '0.74 + 0.20 * rFar' : '0.70 + 0.12 * rFar'};                 // darker than the dust they walk on, with a lit edge
           float rEdge = saturate(dot((vec4(normal, 0.0) * viewMatrix).xyz, normalize(vec3(-0.36, 0.75, 0.92))) * 0.75 + 0.35);          // cold light from the sky behind them, not from below
-          totalEmissiveRadiance += vec3(0.20, 0.33, 0.42) * pow(rGraze, 2.4) * rEdge * (${kind === 'skin' ? '0.34 + 0.46 * rFar' : '0.14 + 0.30 * rFar'}) + diffuseColor.rgb * 0.10 * rFar;
+          totalEmissiveRadiance += vec3(0.20, 0.33, 0.42) * mix(pow(rGraze, 2.4), pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6), 0.35 + 0.65 * rFar) * rEdge * (${kind === 'skin' ? '0.34 + 0.46 * rFar' : '0.17 + 0.44 * rFar'}) + diffuseColor.rgb * 0.10 * rFar;
           ${kind === 'glow' || kind === 'eye' ? 'totalEmissiveRadiance *= 1.35 + 2.4 * rFar;' : ''}
         }
-        if (uFade < 1.0) totalEmissiveRadiance += vec3(3.4, 0.80, 0.07) * pow(smoothstep(0.085, 0.0, uFade - rCutOf()), 2.0);       // like paper burning away
+        if (uFade < 1.0) diffuseColor.rgb *= 0.30 + 0.70 * smoothstep(0.01, 0.13, uFade - rCutOf());
+        if (uFade < 1.0) totalEmissiveRadiance += vec3(2.2, 0.50, 0.05) * pow(smoothstep(0.034, 0.0, uFade - rCutOf()), 1.6) + vec3(0.12, 0.022, 0.003) * smoothstep(0.09, 0.0, uFade - rCutOf());       // like paper burning away
         #endif`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         ${kind === 'cloth' ? 'material.specularColor *= 0.35; material.specularColorBlended *= 0.35; material.specularF90 *= 0.2;            // wool and sacking do not shine: the sky would lie on them like dust'
@@ -525,8 +531,11 @@ export function createRealMaterial(src, effects, o = {}) {
       #include <opaque_fragment>`);
     if (o.ash) {
       f = f.replace('void main() {', `float rCutOf() {
-        float a = texture2D(uGrain, vRest.xy * 1.7 + vRest.z * 0.6).r * 0.6 + texture2D(uGrain, vRest.zy * 5.1).g * 0.4;
-        return smoothstep(0.18, 0.82, a) * 0.86 + ${IGN} * 0.14;
+        // From the feet up, in tongues as wide as a hand: a closed body with one burning edge. Finer grain breaks up into single black and white pixels.
+        vec3 q = vRest * 6.5;
+        float a = sin(q.x + 1.7 * sin(q.z * 0.8 + 1.0)) * sin(q.z * 1.2 + 1.3 * sin(q.x * 0.9)) * 0.5 + 0.5;
+        float b = textureLod(uGrain, vRest.xy * 0.55 + vRest.z * 0.4, 3.0).r;
+        return clamp(clamp(vRest.y / 1.75, 0.0, 1.0) * 0.66 + a * 0.18 + smoothstep(0.25, 0.75, b) * 0.15, 0.0, 0.985);
       }
       void main() {`);
     }

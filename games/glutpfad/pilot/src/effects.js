@@ -7,6 +7,7 @@
 // Draws: 1 particles (clouds, fire, sparks, bits) · 2 ribbons · 3 marks · 4 air · 5 shade under bodies · 6 mist, 7 hot air (full only)
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
+import { stage } from '../../src/core/stage.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
 import { feature } from './tier.js';
 import { createFoeEffects } from './effectsFoes.js';
@@ -235,39 +236,40 @@ void FX_MAIN() {
 
 const AIR_VERT = /* glsl */`
 attribute vec4 aSeed; attribute float aKind;               // 0 ash, 1 pollen, 2 leaf, 3 gnat, 4 cinder
-uniform float uTime, uFloor, uWind, uAsh, uNear; uniform vec3 uMid;${LIT_PARS}${FOG_PARS}
+uniform float uTime, uFloor, uWind, uAsh, uEmber, uNear; uniform vec3 uMid;${LIT_PARS}${FOG_PARS}
 varying vec2 vU; varying vec4 vCol; varying float vHot;
 void main() {
-  vec3 box = vec3(22.0, 8.0, 22.0), v = vec3(0.34, -0.42, 0.13), sway = vec3(0.7, 0.35, 0.7); float f = 0.8, ph = aSeed.w * 6.2831853, size = mix(0.011, 0.030, aSeed.x * aSeed.x), t = uTime;
-  if (aKind > 3.5) { v = vec3(0.30, 0.20, 0.1); size = 0.007; f = 1.1; }
-  else if (aKind > 2.5) { v = vec3(0.0); size = 0.011; box = vec3(26.0, 1.0, 26.0); }
-  else if (aKind > 1.5) { v = vec3(0.75, -0.95, 0.30); size = mix(0.035, 0.065, aSeed.y); sway = vec3(1.0, 0.3, 1.0); f = 1.3; }
-  else if (aKind > 0.5) { v = vec3(0.10, -0.015, 0.05); size = mix(0.006, 0.013, aSeed.y); sway = vec3(0.6, 0.4, 0.6); f = 0.35; }
+  float kind = aKind < 0.5 && fract(aSeed.y * 7.31 + aSeed.w * 3.17) < uEmber ? 4.0 : aKind;            // over the great fire a part of the ash glows and rises
+  vec3 box = vec3(22.0, 8.0, 22.0), v = vec3(0.34, -0.42, -0.20), sway = vec3(0.7, 0.35, 0.7); float f = 0.8, ph = aSeed.w * 6.2831853, size = mix(0.036, 0.100, aSeed.x * aSeed.x), t = uTime;
+  if (kind > 3.5) { v = vec3(0.30, mix(0.20, 0.75, min(1.0, uEmber * 3.0)), -0.18); size = aKind < 0.5 ? mix(0.008, 0.017, aSeed.x * aSeed.x) : 0.007; f = 1.1; }
+  else if (kind > 2.5) { v = vec3(0.0); size = 0.011; box = vec3(26.0, 1.0, 26.0); }
+  else if (kind > 1.5) { v = vec3(0.75, -0.95, -0.44); size = mix(0.035, 0.065, aSeed.y); sway = vec3(1.0, 0.3, 1.0); f = 1.3; }
+  else if (kind > 0.5) { v = vec3(0.10, -0.015, -0.06); size = mix(0.006, 0.013, aSeed.y); sway = vec3(0.6, 0.4, 0.6); f = 0.35; }
   v.xz *= 0.5 + uWind;
   vec3 s = vec3(sin(t * f * (0.6 + aSeed.x) + ph), sin(t * f * 0.8 * (0.5 + aSeed.y) + ph * 1.7), cos(t * f * (0.6 + aSeed.z) + ph * 2.3)) * sway, p;
-  if (aKind > 2.5 && aKind < 3.5) {                        // gnats dance in small columns that stay where they are
+  if (kind > 2.5 && kind < 3.5) {                        // gnats dance in small columns that stay where they are
     float g = floor(aSeed.w * 5.0); vec3 home = fract(sin(vec3(g + 1.0, g + 7.0, g + 13.0) * 12.9898) * 43758.5453) * box;
     p = mod(home - uMid + 0.5 * box, box) - 0.5 * box; p.y = uFloor + 1.5 + home.y * 0.7 - uMid.y;
     vec3 q = aSeed.xyz * 6.28; p += vec3(sin(t * 5.1 * (0.7 + aSeed.x) + q.x) + sin(t * 9.7 + q.y), 1.3 * sin(t * 3.7 * (0.6 + aSeed.y) + q.z), cos(t * 4.7 * (0.7 + aSeed.z) + q.y) + sin(t * 8.3 + q.x)) * vec3(0.17, 0.32, 0.17);
   } else p = mod(aSeed.xyz * box + v * t + s - uMid + 0.5 * box, box) - 0.5 * box;
   vec3 e = abs(p) / (0.5 * box), w = p + uMid;
-  float edge = (1.0 - smoothstep(0.75, 1.0, max(e.x, e.z))) * (aKind > 2.5 && aKind < 3.5 ? 1.0 : 1.0 - smoothstep(0.8, 1.0, e.y));
+  float edge = (1.0 - smoothstep(0.75, 1.0, max(e.x, e.z))) * (kind > 2.5 && kind < 3.5 ? 1.0 : 1.0 - smoothstep(0.8, 1.0, e.y));
   vec4 mv = viewMatrix * vec4(w, 1.0); float dist = -mv.z, px = dist * 0.0016, wide = min(max(size, px), dist * 0.02);
   float a = ph + t * (aSeed.x - 0.5) * 3.0, cc = cos(a), ss = sin(a); vec2 c = position.xy;
-  if (aKind < 2.5) c.x *= aKind > 1.5 ? cos(t * (1.6 + aSeed.y * 2.0) + ph * 3.0) : mix(1.0, cos(t * 2.0 + ph), 0.6);
+  if (kind < 2.5) c.x *= kind > 1.5 ? cos(t * (1.6 + aSeed.y * 2.0) + ph * 3.0) : mix(1.0, cos(t * 2.0 + ph), 0.6);
   mv.xy += vec2(cc * c.x - ss * c.y, ss * c.x + cc * c.y) * wide;
   gl_Position = projectionMatrix * mv;
   vec3 look = normalize(w - cameraPosition); float into = max(dot(look, uSunDir), 0.0), fog = exp(-uFogDensity * uFogDensity * dist * dist);
-  float tile = aKind < 0.5 ? 4.0 : aKind < 1.5 ? 7.0 : aKind < 2.5 ? (aSeed.y > 0.5 ? 1.0 : 0.0) : aKind < 3.5 ? 5.0 : 7.0;
+  float tile = kind < 0.5 ? 4.0 : kind < 1.5 ? 7.0 : kind < 2.5 ? (aSeed.y > 0.5 ? 1.0 : 0.0) : kind < 3.5 ? 5.0 : 7.0;
   vU = (vec2(mod(tile, 4.0), tile > 3.5 ? 0.0 : 1.0) + uv * 0.97 + 0.015) * vec2(0.25, 0.5);
   vec3 l = (uSky * 0.8 + uGround * 0.2 + uSun * (0.35 + 1.3 * pow(into, 4.0))) * 0.3183;
   float cover = min(1.0, size * size / (px * px));
   vCol = vec4(l, edge * smoothstep(0.8, 2.4, dist) * smoothstep(uNear - 0.2, uNear, dist) * fog); vHot = 0.0;
-  if (aKind > 3.5) { vHot = 1.0; vCol.rgb = vec3(7.0, 1.7, 0.2) * smoothstep(-0.1, 0.8, sin(t * (0.7 + aSeed.y) + ph * 5.0)) * cover; vCol.a *= uAsh; }
-  else if (aKind > 2.5) vCol.a *= 0.75;
-  else if (aKind > 1.5) vCol.rgb *= 0.75 + 1.4 * pow(into, 3.0);
-  else if (aKind > 0.5) { vCol.rgb = (uSky * 0.10 + uSun * (0.10 + 2.6 * pow(into, 6.0))) * vec3(1.0, 0.93, 0.8) * (0.7 + 0.8 * cover); vHot = 1.0; vCol.a *= 0.55 * smoothstep(-0.6, 0.6, sin(t * 0.6 + ph * 3.0)); }
-  else vCol.a *= uAsh * mix(0.45, 0.9, cover);
+  if (kind > 3.5) { vHot = 1.0; vCol.rgb = vec3(7.0, 1.7, 0.2) * smoothstep(-0.1, 0.8, sin(t * (0.7 + aSeed.y) + ph * 5.0)) * cover; vCol.a *= max(uAsh, min(1.0, uEmber * 4.0)); }
+  else if (kind > 2.5) vCol.a *= 0.75;
+  else if (kind > 1.5) vCol.rgb *= 0.75 + 1.4 * pow(into, 3.0);
+  else if (kind > 0.5) { vCol.rgb = (uSky * 0.10 + uSun * (0.10 + 2.6 * pow(into, 6.0))) * vec3(1.0, 0.93, 0.8) * (0.7 + 0.8 * cover); vHot = 1.0; vCol.a *= 0.55 * smoothstep(-0.6, 0.6, sin(t * 0.6 + ph * 3.0)); }
+  else { vCol.rgb *= vec3(1.25, 1.21, 1.17); vCol.a *= uAsh * mix(0.6, 1.0, cover); }      // grey: brighter and it reads as snow
 }`;
 const AIR_FRAG = /* glsl */`
 uniform sampler2D tBits;${EXTRA}
@@ -333,15 +335,31 @@ function place(p, out) {
   return out;
 }
 
+/** One picture as a texture. A connection that breaks or stands still is not the end: it is asked for again, up to five times within about 20 seconds. */
+export async function steadyPicture(url) {
+  for (let i = 0; ; i++) {
+    let watch;
+    try { return await Promise.race([new THREE.TextureLoader().loadAsync(url), new Promise((_, no) => { watch = setTimeout(() => no(new Error(`${url} does not arrive`)), 25000); })]); }
+    catch (err) { if (i >= 4) throw err instanceof Error ? err : new Error(`${url} is missing`); await new Promise((go) => setTimeout(go, 600 * 2 ** i)); }
+    finally { clearTimeout(watch); }
+  }
+}
 let pictures = null;
-/** Fetch the pictures; may be called early, they are only loaded once. */
+/** Fetch the pictures; may be called early, they are only loaded once. A failure is not kept: the next call tries again. */
 export function loadPictures() {
   return pictures ??= Promise.all(Object.entries(FILES).map(async ([key, file]) => {
-    const t = await new THREE.TextureLoader().loadAsync(DIR + file);
+    const t = await steadyPicture(DIR + file);
     t.colorSpace = THREE.NoColorSpace; t.anisotropy = key === 'marks' ? 4 : 1;
     if (key === 'flow') { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
     return [key, t];
-  })).then((list) => (pictures.list = list));
+  })).then((list) => { pictures.list = list; return list; }, (err) => { pictures = null; throw err; });
+}
+/** The same, for those who can wait: goes on trying every quarter of a minute until everything is there or `off()` says that nobody needs it any more. */
+export async function awaitPictures(load, off = () => false) {
+  for (;;) try { return await load(); } catch (err) {
+    console.warn(`[pilot] effects: ${err?.message ?? 'a picture is missing'}, trying again`);
+    await new Promise((go) => setTimeout(go, 15000)); if (off()) throw err;
+  }
 }
 
 /** Fires that the world describes itself instead of the game's sprites (worldObjects.js): {x, y, z, h, r, set, amp(), grow?, low?, smoke?, embers?};
@@ -357,7 +375,7 @@ export function createEffects() {
     uLampP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampC: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
     tDepth: { value: noise }, uSoft: { value: new THREE.Vector3() },
     tPuff: { value: null }, tBurst: { value: null }, tFlame: { value: null }, tFlow: { value: null }, tBits: { value: null }, tMarks: { value: null },
-    uPx: { value: 0.004 }, uNear: { value: 0 }, uFloor: { value: 0 }, uWind: { value: 0.3 }, uAsh: { value: 1 }, uMid: { value: new THREE.Vector3() },
+    uPx: { value: 0.004 }, uNear: { value: 0 }, uFloor: { value: 0 }, uWind: { value: 0.3 }, uAsh: { value: 1 }, uEmber: { value: 0 }, uMid: { value: new THREE.Vector3() },
   };
   const material = (vertexShader, fragmentShader, o = {}) => new THREE.ShaderMaterial({ uniforms: U, vertexShader, fragmentShader, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, ...o });
   const flatten = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
@@ -367,8 +385,8 @@ export function createEffects() {
   // ── pictures
   let shown = false;
   const take = (list) => { for (const [key, t] of list) U[`t${key[0].toUpperCase()}${key.slice(1)}`].value = t; return shown = true; };
-  const ready = loadPictures().then(take, (err) => { console.warn(`[pilot] effects: ${err?.message ?? 'a picture is missing'}`); return false; });
-  if (pictures.list) take(pictures.list);
+  const ready = awaitPictures(loadPictures).then(take, () => false);          // the effects begin as soon as the pictures are there
+  if (pictures?.list) take(pictures.list);
 
   // ── particles: clouds and flames are sorted by distance, the small ones come after them
   const soft = new Float32Array(SOFT_MAX * PS), tiny = new Float32Array(TINY_MAX * PS), inst = new Float32Array((SOFT_MAX + FIRE_MAX + TINY_MAX) * INST);
@@ -431,7 +449,7 @@ export function createEffects() {
   }
 
   // tongues of fire that burn for a moment where a blow or an ability left them
-  const LICKS = 40, licks = Array.from({ length: LICKS }, () => ({ x: 0, y: 0, z: 0, size: 1, t: 1, life: 0, seed: 0 }));
+  const LICKS = 64, licks = Array.from({ length: LICKS }, () => ({ x: 0, y: 0, z: 0, size: 1, t: 1, life: 0, seed: 0 }));
   function lick(x, z, y, size, life, wait = 0) {
     let l = licks[0]; for (const c of licks) if (c.life - c.t < l.life - l.t) l = c;
     l.x = x; l.y = groundAt(x, z, y) - 0.04; l.z = z; l.size = size; l.t = -wait; l.life = life; l.seed = Math.random();
@@ -612,11 +630,12 @@ export function createEffects() {
   /** Low flames along the blade; they stream away from where it goes. */
   function coatBlade(b, dt) {
     const m = 0.045 / Math.max(dt, 0.008), lx = clamp((b.tip.x - _tip.x) * m, -1.4, 1.4) + wind.x * 0.1, lz = clamp((b.tip.z - _tip.z) * m, -1.4, 1.4) + wind.z * 0.1;
-    for (let i = 0; i < 7 && nFlames < FIRE_MAX; i++) {
-      const f = flames[nFlames++], u = 0.24 + i * 0.12;
+    for (let i = 0; i < 9 && nFlames < FIRE_MAX; i++) {     // they overlap, no two alike, and wander slowly along the steel
+      const f = flames[nFlames++], own = (i * 0.618034) % 1, u = clamp(0.17 + i * 0.10 + 0.05 * Math.sin(time * 1.7 + i * 2.6), 0.14, 1.0);
       f.x = _hand.x + (_tip.x - _hand.x) * u; f.y = _hand.y + (_tip.y - _hand.y) * u - 0.05; f.z = _hand.z + (_tip.z - _hand.z) * u;
-      f.size = (0.34 - i * 0.018) * (0.85 + 0.25 * Math.sin(time * 7 + i * 1.9)); f.tall = 0.8; f.lx = lx * u; f.lz = lz * u; f.bright = 0.42; f.amp = 0.9; f.seed = (i * 0.37) % 1;
+      f.size = (0.19 + 0.21 * own - i * 0.008) * (0.85 + 0.22 * Math.sin(time * (5 + 4 * own) + i * 1.9)); f.tall = 0.55 + 0.45 * ((own * 3) % 1); f.lx = lx * u; f.lz = lz * u; f.bright = 0.42; f.amp = 0.9; f.seed = (i * 0.37) % 1;
     }
+    for (let i = 0; i < 12; i++) { const u = 0.15 + i * 0.075; gleam(_hand.x + (_tip.x - _hand.x) * u, _hand.y + (_tip.y - _hand.y) * u, _hand.z + (_tip.z - _hand.z) * u, 0.030 + 0.010 * Math.sin(time * 3 + i * 2.1), EMBER, 0.7 + 0.3 * Math.sin(time * 4.3 + i * 1.3), dt * 2); }      // the steel itself glows from end to end
   }
   function drawBlade(b) {
     if (b.n < 2 || used >= BANDS) return;
@@ -666,9 +685,9 @@ export function createEffects() {
   }
 
   // ── air: everything small that drifts around the camera, moved by the graphics chip alone
-  const AIR = 620, aGeo = new THREE.InstancedBufferGeometry(); aGeo.index = quad.index; aGeo.setAttribute('position', quad.attributes.position); aGeo.setAttribute('uv', quad.attributes.uv);
+  const AIR = 1200, aGeo = new THREE.InstancedBufferGeometry(); aGeo.index = quad.index; aGeo.setAttribute('position', quad.attributes.position); aGeo.setAttribute('uv', quad.attributes.uv);
   { const s = new Float32Array(AIR * 4), k = new Float32Array(AIR); for (let i = 0; i < AIR * 4; i++) s[i] = Math.random();
-    for (let i = 0; i < AIR; i++) { const m = i % 31; k[i] = m < 11 ? 0 : m < 25 ? 1 : m < 27 ? 2 : m < 30 ? 3 : 4; }
+    for (let i = 0; i < AIR; i++) { const m = i % 62; k[i] = m < 45 ? 0 : m < 56 ? 1 : m < 58 ? 2 : m < 61 ? 3 : 4; }      // mostly ash: it falls all through the chapter
     aGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(s, 4)); aGeo.setAttribute('aKind', new THREE.InstancedBufferAttribute(k, 1)); }
   const aMesh = mesh(aGeo, material(AIR_VERT, AIR_FRAG), 9, 'air');
 
@@ -682,7 +701,7 @@ export function createEffects() {
   function driftMist(camera) {
     const B = 84, c = camera.position, w = time * 0.55 * (0.5 + U.uWind.value);
     for (let i = 0; i < MIST; i++) {
-      const s = sheets[i], x = ((s.x * B + w * s.k - c.x) % B + B * 1.5) % B - B / 2 + c.x, z = ((s.z * B + w * 0.35 * s.k - c.z) % B + B * 1.5) % B - B / 2 + c.z;
+      const s = sheets[i], x = ((s.x * B + w * s.k - c.x) % B + B * 1.5) % B - B / 2 + c.x, z = ((s.z * B - w * 0.59 * s.k - c.z) % B + B * 1.5) % B - B / 2 + c.z;
       fAt[i * 4] = x; fAt[i * 4 + 1] = groundAt(x, z, U.uFloor.value) - 0.25; fAt[i * 4 + 2] = z;
     }
     fAtA.needsUpdate = true;
@@ -1044,7 +1063,7 @@ export function createEffects() {
       U.uWind.value = s.wind ?? 0.3;
     }
     const w = U.uWind.value, gust = 0.75 + 0.35 * Math.sin(time * 0.31) + 0.2 * Math.sin(time * 0.83 + 1);
-    wind.set(0.93, 0, 0.37).multiplyScalar((0.25 + 0.9 * w) * gust);
+    wind.set(0.86, 0, -0.51).multiplyScalar((0.25 + 0.9 * w) * gust);
     // the four lamps that matter most here
     const P = U.uLampP.value, C = U.uLampC.value; for (const p of P) p.w = 0;
     for (const l of lamps) {
@@ -1056,13 +1075,15 @@ export function createEffects() {
     }
     // distances of the last picture, if there are any
     const depth = effects.post?.depth ?? null, size = G.renderer.three.domElement;
-    U.uPx.value = 2.6 * 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, Math.min(size.height, 1.5 * (size.clientHeight || size.height)));      // no glowing point narrower than this, however far
+    U.uPx.value = 2.6 * 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, Math.min(size.height, 1.5 * (stage.h * stage.scale || size.height)));      // no glowing point narrower than this, however far
     U.uNear.value = effects.post?.focus ? Math.max(0, effects.post.focus.dist - 0.12) : 0;
     U.tDepth.value = depth ?? noise; U.uSoft.value.set(1 / size.width, 1 / size.height, depth ? 1 : 0);
     // air
     const m = U.uMid.value; camera.getWorldDirection(_d); _d.y = 0; if (_d.lengthSq() > 1e-6) _d.normalize();
     m.copy(camera.position).addScaledVector(_d, 6.5); m.y += 0.8; U.uFloor.value = G.player?.pos.y ?? m.y - 2;
-    U.uAsh.value = G.weather?.kind === 'ash' ? clamp(0.5 + G.weather.intensity, 0, 1) : 0.25;
+    const sky = G.weather; if (sky?.root) sky.root.visible = !/^(ash|embers)$/.test(sky.kind);            // asked anew every picture: the chapter sets its weather after the look has come
+    U.uAsh.value = sky?.kind === 'ash' ? clamp(0.5 + G.weather.intensity, 0, 1) : 0.25;
+    U.uEmber.value += ((sky?.kind === 'embers' ? 0.42 * clamp(G.weather.intensity, 0, 1) : 0) - U.uEmber.value) * 0.03;
   }
 
   const swapped = [], hidden = [], NONE = 0;
@@ -1106,13 +1127,12 @@ export function createEffects() {
         due = 0;
         // the game's own particles and ribbons sleep; its warnings on the ground and its lights go on
         fx.root.traverse((o) => { const f = o.material?.fragmentShader; if (f && (f.includes('uAtlas') || f.includes('vAlpha * vAlpha'))) { if (f.includes('uAtlas')) return; hide(o); } });
-        if (G.weather?.root && G.weather.kind === 'ash') hideWeather(true);
       } else {
         heroes.setActive(false); foes.setActive(false);
         for (const k in own) fx[k] = own[k];
         for (const [o, m] of swapped) o.material = m; swapped.length = 0;
         for (const [o, m] of hidden) o.layers.mask = m; hidden.length = 0;
-        hideWeather(false); letFiresGo(); wipe(); root.removeFromParent();
+        if (G.weather?.root) G.weather.root.visible = true; letFiresGo(); wipe(); root.removeFromParent();
         mLife.fill(-1e4); mAttr[2].clearUpdateRanges(); mAttr[2].needsUpdate = true; for (const s of slots) { s.until = -1; s.coals = false; }
       }
     },
@@ -1143,6 +1163,5 @@ export function createEffects() {
     /** For tools: the calls and helpers by hand. */
     debug: { mark, act, kinds: { SCORCH, CRACKS, BOOT, BARE, DUSTED, WAVE, COALS } },
   };
-  function hideWeather(on) { const w = G.weather?.root; if (w) w.visible = !on; }
   return effects;
 }

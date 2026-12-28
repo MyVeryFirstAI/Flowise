@@ -5,10 +5,13 @@ import { G } from '../../src/core/ctx.js';
 import { CLASSES } from '../../src/combat/classes.js';
 import { HERO_NAMES } from '../../src/story/schema.js';
 import { buildCharacter } from '../../src/entities/characters.js';
-import { button, el, fmtInt, fmtTime, icon } from '../../src/ui/kit.js';
+import { button, el, fmtInt, fmtTime, icon, iconFor } from '../../src/ui/kit.js';
+import { SLOT_UI } from '../../src/ui/fallback.js';
 import { dress, prepareCharacter } from './realCharacter.js';
 import { heroPicture, watchFaces } from './faces.js';
 import { TIER_NAMES } from './tier.js';
+import { ROOMY } from './glb.js';
+import { SIZES } from './sizes.js';
 
 const ORDER = ['elf', 'dwarf', 'human'];
 /** Where Milo stands on the title screen, where he looks, and the way of the camera around him. */
@@ -73,10 +76,10 @@ export function createFrontdoor(page, { run, first, chapter }) {
       dressTitle();
       const { action } = await showing;
       if (token !== game.token) return;
-      if (action === 'continue' && G.profile?.classId) { game.renewFullscreen(); await tell(); if (token === game.token) await game.continueGame(); return; }
+      if (action === 'continue' && G.profile?.classId) { game.renewFullscreen(); page.playedBy?.(G.profile.classId); await tell(); if (token === game.token) await game.continueGame(); return; }
       const pick = await ui.showClassSelect({ allowBack: true });
       if (token !== game.token) return;
-      if (pick?.classId) { prepareCharacter(pick.classId); await tell(); if (token === game.token) await game.newGame(pick.classId, pick.difficulty, chapter); return; }
+      if (pick?.classId) { page.playedBy?.(pick.classId); prepareCharacter(pick.classId); await tell(); if (token === game.token) await game.newGame(pick.classId, pick.difficulty, chapter); return; }
     }
   }
   /** The title of the game, with one line on what this page is. */
@@ -96,7 +99,7 @@ export function createFrontdoor(page, { run, first, chapter }) {
     if (s.askedUltra || q.tier === 'ultra' || !page.post.canUltra || q.tier === 'low') return;
     const answer = await ask('k1-ultra', [el('h2', 'gp-h2', 'Darf es noch schöner sein?'),
       el('p', 'gp-modal__text', 'Mit „Ultra“ bekommst du feineres Licht, weiche Schatten von Sonne und Feuer, Dunst und schärfere Gesichter. Das läuft auf neueren Handys und braucht etwas mehr Akku. Umstellen kannst du jederzeit in den Einstellungen.')],
-    [{ id: 'high', name: first ? 'Bei „Hoch“ bleiben' : `Bei „${TIER_NAMES[q.tier] ?? 'Hoch'}“ bleiben` }, { id: 'ultra', name: 'Ultra ausprobieren', main: true, text: 'lädt etwa 20 MB mehr' }]);
+    [{ id: 'high', name: first ? 'Bei „Hoch“ bleiben' : `Bei „${TIER_NAMES[q.tier] ?? 'Hoch'}“ bleiben` }, { id: 'ultra', name: 'Ultra ausprobieren', main: true, text: `lädt etwa ${ultraMb()} MB mehr` }]);
     remember({ askedUltra: true });
     if (answer === 'ultra') await setQuality('ultra');
   }
@@ -138,7 +141,7 @@ export function createFrontdoor(page, { run, first, chapter }) {
     const { mode, tier } = page.quality.state, want = G.settings.quality, on = want === 'ultra';
     options.ultra.setAttribute('aria-pressed', String(on));
     ['auto', 'low', 'medium', 'high'].forEach((id, i) => options.own[i]?.setAttribute('aria-pressed', String(id === want)));
-    options.hint.textContent = on ? 'Ultra: feines Licht, weiche Schatten, Dunst. Lädt beim ersten Mal etwa 20 MB.' : mode === 'auto' ? `Auto wählt, was flüssig läuft – im Moment „${TIER_NAMES[tier]}“.` : '';
+    options.hint.textContent = on ? `Ultra: feines Licht, weiche Schatten, Dunst. Lädt beim ersten Mal etwa ${ultraMb()} MB.` : mode === 'auto' ? `Auto wählt, was flüssig läuft – im Moment „${TIER_NAMES[tier]}“.` : '';
   }
 
   // ───────────────────────────── choice of hero ─────────────────────────────
@@ -196,11 +199,15 @@ export function createFrontdoor(page, { run, first, chapter }) {
     return new Promise((resolve) => {
       const done = (id) => { s.close(); resolve(id); };
       const fact = (ico, name, value) => el('div', 'gp-stat', icon(ico), el('dt', '', name), el('dd', '', value));
+      const loot = (stats.items ?? []).map((x) => (typeof x === 'string' ? G.items?.[x] : x)).filter(Boolean).map((it) => { const chip = el('span', 'gp-lootchip', iconFor({ icon: SLOT_UI.find((s) => s.id === it.slot)?.icon ?? 'item' }), it.name ?? ''); chip.dataset.rarity = it.rarity ?? 'common'; return chip; });
+      const points = G.profile?.skillPoints ?? 0;
       const again = button('Noch einmal', { cls: 'gp-button--primary', icon: 'retry', sound: 'ui_confirm', onClick: () => done('again') });
       const s = screen('k1-end', el('div', 'k1-end__inner',
         el('p', 'gp-kicker', 'Kapitel 1 abgeschlossen'), el('h1', 'k1-end__title', 'Das Dorffeuer brennt'),
         el('p', 'k1-end__text', `${HERO_NAMES[hero] ?? 'Ihr'} und Milo ziehen nach Norden. Hinter ihnen leuchtet der Hügel von Distelgrund.`),
-        el('dl', 'gp-stats k1-end__stats', fact('hourglass', 'Zeit', fmtTime(stats.time)), fact('sword', 'Besiegte Gegner', fmtInt(stats.kills)), fact('eye', 'Geheimnisse', `${stats.secrets} / ${stats.secretsTotal}`), fact('gold', 'Gold', `+${fmtInt(stats.gold)}`)),
+        el('dl', 'gp-stats k1-end__stats', fact('hourglass', 'Zeit', fmtTime(stats.time)), fact('sword', 'Besiegte Gegner', fmtInt(stats.kills)), fact('eye', 'Geheimnisse', `${stats.secrets} / ${stats.secretsTotal}`), fact('xp', 'Erfahrung', `+${fmtInt(stats.xp)}`), fact('gold', 'Gold', `+${fmtInt(stats.gold)}`)),
+        loot.length ? el('div', 'gp-loot k1-end__loot', el('span', 'gp-kicker', 'Beute'), el('div', 'gp-loot__list', loot)) : null,
+        points > 0 ? el('p', 'k1-end__points', `${points === 1 ? 'Ein Fähigkeitspunkt ist' : `${points} Fähigkeitspunkte sind`} noch frei. Einsetzen kannst du sie während der Reise im Pausenmenü.`) : null,
         el('nav', 'k1-end__menu', again, button('Anderer Held', { icon: 'travel', sound: 'ui_confirm', onClick: () => done('other') }), button('Zum Titel', { icon: 'home', onClick: () => done('title') })),
         el('p', 'gp-sub k1-end__note', 'Bisher ist nur dieses Kapitel in der neuen Grafik gebaut. Die Kapitel 2 bis 10 sind noch nicht umgestellt.')));
     });
@@ -210,6 +217,13 @@ export function createFrontdoor(page, { run, first, chapter }) {
 
   // The title has no chapter selection and no other chapter to go on with: what is there is said by dressTitle().
   return { backdrop, titleCamera, titleFlow, finish, retry, paintQuality: paint, setQuality };
+}
+
+/** Megabytes of the finest quality for one journey on this device: from the same list as the loading bar. */
+function ultraMb() {
+  const all = Object.entries(SIZES).filter(([f]) => f.startsWith('pilot/assets/ultra/')), size = (test) => all.filter(([f]) => test.test(f)).map(([, n]) => n);
+  const sum = (l) => l.reduce((a, b) => a + b, 0);
+  return Math.max(1, Math.round((sum(size(/\/(world|milo|wicht|speerwicht|knacker)\.glb$/)) + Math.max(0, ...size(/\/(kael|sylwen|hilka)\.glb$/)) + (ROOMY ? sum(size(/world_r/)) : 0)) / 1e6));
 }
 
 /** Small answers that the settings of the game do not know (its own reader drops them). */

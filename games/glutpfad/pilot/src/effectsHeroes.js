@@ -210,9 +210,11 @@ export function createHeroEffects(kit) {
     light(_w.set(x, groundAt(x, z, 0) + 0.8, z), { color: 0xff8434, intensity: 15, dist: 11, dur: 0.75 });
   }
   function flare(w, q, k) {
-    w.turn += 2.399963; const a = w.turn, s = Math.sin(a), c = Math.cos(a), wx = w.x + s * q, wz = w.z + c * q, y = groundAt(wx, wz, 0), v = w.r * rnd(0.5, 0.95);
+    w.turn += 2.399963; const a = w.turn + 0.22 * Math.sin(w.turn * 3 + w.x) + 0.13 * Math.sin(w.turn * 7 + w.z), s = Math.sin(a), c = Math.cos(a), wx = w.x + s * q, wz = w.z + c * q, y = groundAt(wx, wz, 0), v = w.r * rnd(0.5, 0.95);
     if (Math.hypot(wx - G.camera.position.x, wz - G.camera.position.z) < 3) return;   // not across the whole picture
-    lick(wx, wz, y, rnd(0.65, 1.25) * (1.1 - 0.3 * k), rnd(0.45, 1.0));
+    const high = Math.random() ** 2, side = rnd(0.2, 0.5) * (Math.random() < 0.5 ? 1 : -1);      // a few high ones over a low, unbroken band
+    lick(wx, wz, y, (0.42 + 0.95 * high) * (1.1 - 0.3 * k), rnd(0.4, 0.8) + 0.4 * high);
+    lick(wx + c * side, wz - s * side, y, rnd(0.24, 0.44), rnd(0.7, 1.4));
     if (Math.random() < 0.6) blaze(wx + s * 0.2, y + rnd(0.08, 0.3), wz + c * 0.2, s * v, rnd(0.2, 0.9), c * v, rnd(0.35, 0.65), 0.22, rnd(0.8, 1.25), 0.85, 0.4);
   }
   function roll(dt) {
@@ -237,9 +239,9 @@ export function createHeroEffects(kit) {
     const si = Math.sin(yaw), co = Math.cos(yaw), y = p.pos.y;
     for (let i = 0; i < 12; i++) {
       const u = i / 11, d = 0.9 + u * long * 0.45, v = long * (1.1 + 1.9 * u) * rnd(0.9, 1.1), w = rnd(-0.5, 0.5) * (0.3 + 0.7 * u), wx = p.pos.x + si * d, wz = p.pos.z + co * d;
-      blaze(wx, y + 1.0 - 0.45 * u + rnd(-0.12, 0.12), wz, si * v + co * w, rnd(-0.6, 0.3) - 0.8 * u, co * v - si * w, rnd(0.34, 0.62), 0.26 + 0.12 * u, rnd(0.75, 1.1) + 0.45 * u, 1.0, 0.30);
+      blaze(wx, y + 0.66 - 0.34 * u + rnd(-0.10, 0.08), wz, si * v + co * w, rnd(-0.7, 0.0) - 0.4 * u, co * v - si * w, rnd(0.30, 0.52), 0.18 + 0.10 * u, rnd(0.45, 0.68) + 0.30 * u, 1.0, 0.24);      // stays below the chest: the faces are above it
     }
-    for (let i = 0; i < 9; i++) { const d = 1.2 + (i + rnd(0, 0.8)) / 9 * long, w = rnd(-0.35, 0.35); lick(p.pos.x + si * d + co * w, p.pos.z + co * d - si * w, y, rnd(0.5, 0.95), rnd(0.5, 1.1), 0.04 + d * 0.035); }
+    for (let i = 0; i < 9; i++) { const d = 1.2 + (i + rnd(0, 0.8)) / 9 * long, w = rnd(-0.35, 0.35); lick(p.pos.x + si * d + co * w, p.pos.z + co * d - si * w, y, i % 3 ? rnd(0.28, 0.55) : rnd(0.6, 0.85), rnd(0.5, 1.2), 0.04 + d * 0.035); }
     for (let i = count(26); i > 0; i--) { const u = Math.random(), v = long * rnd(0.8, 2.6), w = rnd(-1, 1); spark(p.pos.x + si * (1 + u * 1.5), y + rnd(0.6, 1.2), p.pos.z + co * (1 + u * 1.5), si * v + co * w, rnd(-0.6, 1.4), co * v - si * w, rnd(0.4, 1.4), rnd(0.006, 0.012), EMBER, rnd(0.9, 1.5), false); }
     mark(SCORCH, p.pos.x + si * (1 + long / 2), p.pos.z + co * (1 + long / 2), 0.62, long * 0.5, yaw, 18, 0.6);
     light(_w.set(p.pos.x + si * 2.2, y + 0.9, p.pos.z + co * 2.2), { color: 0xff8434, intensity: 13, dist: 9, dur: 0.55 });

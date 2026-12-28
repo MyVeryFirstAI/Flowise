@@ -4,7 +4,7 @@
 //   group.add(f.group) · f.set(on, atOnce) · f.update(dt, camera) each frame · f.light 0…1 · f.setTier() · f.dispose()
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
-import { loadPictures } from './effects.js';
+import { awaitPictures, loadPictures, steadyPicture } from './effects.js';
 import { feature } from './tier.js';
 
 const DIR = new URL('../assets/world/', import.meta.url).href;
@@ -120,7 +120,7 @@ const FLAMES = [[0.0, -0.8, 18.5, 0.10, 0.56], [-1.05, -0.5, 13.0, 0.26, 0.46], 
 let films = null;
 /** The film and its movement, fetched once. */
 export const loadBlaze = () => (films ??= Promise.all(['blaze.webp', 'blaze_v.png'].map(async (file, i) => {
-  const t = await new THREE.TextureLoader().loadAsync(DIR + file); t.colorSpace = THREE.NoColorSpace;
+  const t = await steadyPicture(DIR + file); t.colorSpace = THREE.NoColorSpace;
   if (i) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
   return t;
 })).catch((err) => { films = null; throw err; }));
@@ -143,22 +143,24 @@ export function createGreatFire({ x, y, z, scale = 1, own = (o) => o }) {
   const fire = layer('blaze:flames', FLAME_VERT, FLAME_FRAG, 8, { iA: FLAMES.flatMap(([a, b, h]) => [a, b, h, h * WIDE]), iB: FLAMES.flatMap(([, , , s, l], i) => [hash(i + 2.2), s, l, i % 2 ? -1 : 1]) }, FLAMES.length);
   const glow = layer('blaze:glow', GLOW_VERT, GLOW_FRAG, 6, {}, 1);
   const embers = layer('blaze:embers', EMBER_VERT, EMBER_FRAG, 9, { iS: seeds(520, 3) }, 520);
-  let on = false, t = 0, ready = false;
-  Promise.all([loadBlaze(), loadPictures()]).then(([[film, flow], list]) => { U.tFilm.value = film; U.tFlowB.value = flow; U.tPuff.value = (list ?? []).find(([k]) => k === 'puff')?.[1] ?? blank; ready = true; })
+  let on = false, t = 0, ready = false, gone = false;
+  Promise.all([awaitPictures(loadBlaze, () => gone), awaitPictures(loadPictures, () => gone)]).then(([[film, flow], list]) => { U.tFilm.value = film; U.tFlowB.value = flow; U.tPuff.value = (list ?? []).find(([k]) => k === 'puff')?.[1] ?? blank; ready = true; })
     .catch((err) => console.warn(`[pilot] great fire: ${err?.message ?? 'a picture is missing'}`));
   let sent = false;
   const self = {
     group, light: 0,
     /** Lit (it catches within some seconds) or out. */
     set(value, atOnce) { on = value; if (atOnce) t = on ? CATCH : 0; else if (!on) t = 0; },
+    /** Lit, but it only catches after so many seconds (the spark is still on its way, speech.js). */
+    wait(seconds) { if (t <= 0) t = -seconds; },
     setTier() { const full = (feature('effects') ?? 1) > 1; U.uGain.value = feature('grade') ? 0.84 : 0.95;        // the finer chain lets bright things bleed: less is more orange
       smoke.geometry.instanceCount = full ? 26 : 13; embers.geometry.instanceCount = full ? 520 : 240; fire.geometry.instanceCount = full ? FLAMES.length : 7; },
     update(dt, camera) {
       const d = Math.hypot(camera.position.x - x, camera.position.z - z);
       if (ready && !sent && d < 260) { sent = true; for (const k of ['tFilm', 'tFlowB']) G.renderer?.three.initTexture(U[k].value); }        // its pictures are on the chip before anybody lights it
-      if (on) t = Math.min(CATCH, t + dt);
-      const grow = on ? smooth(0, 1, t / CATCH) * 0.35 + 0.65 * (t / CATCH) : 0; self.light = on ? 0.12 + 0.88 * grow : 0;
-      group.visible = on && ready && d < 420;
+      if (on) { const was = t; t = Math.min(CATCH, t + dt); if (was < 0 && t >= 0) t = CATCH * 0.22; }          // the spark falls into dry brushwood
+      const grow = on && t > 0 ? smooth(0, 1, t / CATCH) * 0.35 + 0.65 * (t / CATCH) : 0; self.light = on && t >= 0 ? 0.12 + 0.88 * grow : 0;
+      group.visible = on && t >= 0 && ready && d < 420;
       if (!group.visible) return;
       U.uTime.value = (U.uTime.value + dt) % 3600; U.uGrow.value = grow;
       const fog = G.scene?.fog; if (fog) { U.uFogColor.value.copy(fog.color); U.uFogDensity.value = fog.density ?? 0; }
@@ -167,7 +169,7 @@ export function createGreatFire({ x, y, z, scale = 1, own = (o) => o }) {
       U.uPx.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, G.renderer?.three.domElement.height ?? 720);
       glow.visible = grow > 0.02; embers.visible = d < 170; smoke.visible = d < 330;
     },
-    dispose() { group.removeFromParent(); },
+    dispose() { gone = true; group.removeFromParent(); },
   };
   self.setTier();
   return self;

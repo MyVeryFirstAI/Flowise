@@ -2326,48 +2326,118 @@ def hair_cards(name, material, locks, rects, weights, cols=3, bow=.16, round_=.8
     return q
 
 
-def mouth_parts(body, rig, mouth_f, head_f, delta, teeth, tongue, scale=1.0, fine=False, material='skin', drop=0.0, forward=0.0):
-    """Two bows of teeth and a tongue behind the closed lips, moving with the jaw of the morphs. teeth, tongue: cells (x, y, w, h) of the skin atlas,
-    painted by paint_mouth(). delta = {morph: offsets of all body vertices}. Returns Parts with .zone = teethU, teethL, tongue.
-    drop, forward (metres): moves the upper row down and both rows towards the lips, where the lining of the mouth hides them."""
+def thin_open(p, ratio, protect=None, keep=1.0):
+    """decimate_part() with the mouth held open: closed lips touch, and a point of the lower lip would be joined to the upper one (a flap across the open mouth)."""
+    if 'mouthOpen' not in (p.morphs or {}):
+        return decimate_part(p, ratio, protect, keep)
+    rest = p.pos.copy()
+    p.pos = rest + p.morphs['mouthOpen']
+    p.morphs = {**p.morphs, '_rest': rest - p.pos}
+    q = decimate_part(p, ratio, protect, keep)
+    q.pos = q.pos + q.morphs.pop('_rest')
+    return q
+
+
+def lip_line(body, mouth_f, head_f):
+    """Where the lips meet: middle, half width and depth z(|x|) of that line."""
+    rim = np.intersect1d(body.f[mouth_f], body.f[head_f])
+    q = body.v[rim]
+    k = np.polyfit(np.abs(q[:, 0]), q[:, 2], 3)
+    half = np.abs(q[:, 0]).max()
+    return q.mean(0), half, lambda x: np.polyval(k, np.minimum(np.abs(x), half))
+
+
+def mouth_lining(p, body, mouth_f, head_f, scale=1.0, fine=False):
+    """Of the lining of the mouth (a Part with all its faces and morphs) only the inner side of the lips stays, in its full shape; everything behind
+    it is the dark hollow of mouth_parts(). A thinned lining runs right across the open mouth, in front of the teeth."""
+    c, half, zl = lip_line(body, mouth_f, head_f)
+    near = p.pos[:, 2] > zl(p.pos[:, 0]) - .0085 * scale
+    tr = p.tris[near[p.tris].all(1)]
+    used, inv = np.unique(tr, return_inverse=True)
+    q = Part(p.name, p.material, p.pos[used], p.nrm[used], p.uv[used], inv.reshape(-1, 3), p.w[used], {k: d[used] for k, d in p.morphs.items()})
+    if fine or len(q.tris) < 60:
+        return q
+    k = np.clip((q.pos[:, 2] - zl(q.pos[:, 0])) / (.0085 * scale) + 1, 0, 1)
+    return thin_open(q, .52, np.maximum(k, boundary(q.tris, len(q.pos)).astype(float)))
+
+
+def mouth_parts(body, rig, mouth_f, head_f, delta, teeth, tongue, scale=1.0, fine=False, material='skin', drops=(.0036, .0016), lift=.0035, sack=1.28, hide=0.0):
+    """Two bows of teeth, a tongue and a dark hollow behind the closed lips, moving with the jaw of the morphs. teeth, tongue: cells (x, y, w, h) of the
+    skin atlas, painted by paint_mouth(). delta = {morph: offsets of all body vertices}. Returns Parts with .zone = teethU, teethL, tongue, hollow.
+    The teeth follow the inner side of the lips (2 mm behind it); use mouth_lining() for the lining, else it hangs in front of them."""
     HS_, out = scale, []
-    rim = np.intersect1d(body.f[mouth_f], body.f[head_f])             # line of the lips
-    c, half = body.v[rim].mean(0), np.abs(body.v[rim][:, 0]).max()
+    c, half, zl = lip_line(body, mouth_f, head_f)
     low = np.unique(body.f[base().faces_of('helper-lower-teeth')])
     jaw = {k: d[low].mean(0) for k, d in delta.items()}
+    inner = body.v[np.setdiff1d(body.f[mouth_f], body.f[head_f])]
+    u_ = np.linspace(-1, 1, 17 if fine else 11)
+    wide = half * .94
     for nm, sg_ in (('teethU', 1), ('teethL', -1)):
-        u_ = np.linspace(-1, 1, 15 if fine else 9)
-        bow = [(u * half * .92, -.017 * HS_ - .024 * HS_ * abs(u) ** 2.4 - (.002 * HS_ if sg_ < 0 else 0)) for u in u_]
-        G = np.array([[V(x_, c[1] - (drop if sg_ > 0 else 0) + sg_ * h_ * HS_ + .0012 * HS_ * sg_ * abs(u) ** 2, c[2] + forward + z_ - b_ * HS_) for u, (x_, z_) in zip(u_, bow)] for h_, b_ in ((.0105, .003), (.0055, .0002), (-.0003, .0010))])
+        # inner side of the lip in front of this row: its foremost points between 2 and 9 mm above (below) the line of the lips
+        band = inner[(sg_ * (inner[:, 1] - c[1]) > .0015 * HS_) & (sg_ * (inner[:, 1] - c[1]) < .0095 * HS_) & (inner[:, 2] > zl(inner[:, 0]) - .012 * HS_)]
+        zs = []
+        for x_ in np.linspace(0, wide, 7):
+            near = band[np.abs(np.abs(band[:, 0]) - x_) < .0045 * HS_]
+            zs.append(np.quantile(near[:, 2], .15) if len(near) else zl(x_) - .005 * HS_)
+        k = np.polyfit(np.linspace(0, 1, 7) ** 2, zs, 1)
+        k[0] = min(k[0], -.010 * HS_)
+        bow = [(u * wide, k[1] + k[0] * u * u - (.0020 if sg_ > 0 else .0034) * HS_ - .0015 * HS_ * abs(u) ** 6) for u in u_]
+        drop = drops[0 if sg_ > 0 else 1] * HS_                    # the upper row shows a little under the lip, the lower one hardly above it
+        G = np.array([[V(x_, c[1] - drop + sg_ * h_ * HS_ + .0014 * HS_ * sg_ * abs(u) ** 2, z_ - b_ * HS_) for u, (x_, z_) in zip(u_, bow)] for h_, b_ in ((.0125, .0030), (.0060, .0002), (-.0003, .0008))])
         vv, uu = np.meshgrid([.02, .5, .98], (u_ + 1) / 2, indexing='ij')
         p = grid_part(nm, material, G, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu * teeth[2] + teeth[0], vv * teeth[3] + teeth[1]], -1))
         if p.nrm[:, 2].mean() < 0:
             p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
-        p.morphs = {k: np.tile(d * .92, (len(p.pos), 1)) for k, d in jaw.items()} if sg_ < 0 else {}
+        # hide: lips that do not quite close would show a white line. At rest the rows stand further apart, an opening mouth brings them together
+        come = {k_: V(0, -sg_ * hide * HS_ * q_, 0) for k_, q_ in (('mouthOpen', 1), ('mouthWide', 1), ('mouthRound', .6), ('fear', .5), ('smile', .4)) if k_ in jaw} if hide else {}
+        p.pos = p.pos + V(0, sg_ * hide * HS_, 0)
+        p.morphs = {k_: np.tile((jaw[k_] if sg_ < 0 else V(0, 0, 0)) + come.get(k_, V(0, 0, 0)), (len(p.pos), 1)) for k_ in (jaw if sg_ < 0 else come)}
         p.zone = nm
         out.append(p)
-    n_ = (6, 9) if fine else (4, 6)
+    front = out[0].pos[:, 2].max()
+    n_ = (6, 10) if fine else (5, 8)
     th, al = np.meshgrid(np.linspace(.06, math.pi - .06, n_[0]), np.linspace(0, 2 * math.pi, n_[1], endpoint=False), indexing='ij')
-    G = np.stack([np.sin(th) * np.cos(al) * .0155, np.sin(th) * np.sin(al) * .0050 - .0095, -.040 - .018 * np.cos(th)], -1) * HS_ + c
+    G = np.stack([np.sin(th) ** .7 * np.cos(al) * .0180, np.sin(th) * np.sin(al) * .0050 - .0100 + lift, -.026 - .018 * np.cos(th)], -1) * HS_ + V(c[0], c[1], front)
     uu, vv = np.meshgrid(np.linspace(0, 1, n_[1] + 1), np.linspace(0, 1, n_[0]))
-    p = grid_part('tongue', material, G, wrap=True, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu * tongue[2] + tongue[0], vv * tongue[3] + tongue[1]], -1))
+    p = grid_part('tongue', material, G, wrap=True, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([(.14 + .86 * uu) * tongue[2] + tongue[0], vv * tongue[3] + tongue[1]], -1))
     if np.einsum('ij,ij->', p.nrm, p.pos - p.pos.mean(0)) < 0:
         p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
-    p.morphs = {k: np.tile(d * .75, (len(p.pos), 1)) for k, d in jaw.items()}
+    p.morphs = {k_: np.tile(d * .75, (len(p.pos), 1)) for k_, d in jaw.items()}
     p.zone = 'tongue'
+    out.append(p)
+    # the hollow: a sack open to the front, its rim inside the flesh of the lips; the lower half goes with the jaw
+    m = 20 if fine else 14
+    al = np.linspace(0, 2 * math.pi, m, endpoint=False)
+    G, D = [], []
+    for back, size in ((0, 1.0), (.014, 1.0), (.032, .82), (.046, .45), (.050, .05)):
+        x_, up = np.cos(al) * half * sack * size, np.sin(al)
+        y_ = c[1] + np.where(up > 0, up * .0150, up * .0125) * HS_ * size - .001 * HS_
+        G.append(np.stack([x_, y_, zl(x_) * (size == 1) + zl(0) * (size < 1) - (np.where(up > 0, .006, .009) * np.abs(up) ** .5 + .002 + .0026 * np.abs(np.cos(al)) ** 6 + back) * HS_], 1))
+        D.append(smoothstep(.15, -.55, up))
+    G, D = np.array(G), np.array(D).ravel()
+    at = np.array([tongue[0] + tongue[2] * .05, tongue[1] + tongue[3] * .5])
+    p = grid_part('hollow', material, G, wrap=True, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.tile(at, (G.shape[0], m + 1, 1)))
+    if np.einsum('ij,ij->', p.nrm, p.pos - p.pos.mean(0)) > 0:       # seen from inside
+        p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
+    d_ = np.linalg.norm(p.pos[:, None] - G.reshape(-1, 3)[None], axis=2).argmin(1)
+    p.morphs = {k_: d * (.96 * D[d_])[:, None] for k_, d in jaw.items()}
+    p.zone = 'hollow'
     return out + [p]
 
 
-def paint_mouth(size, teeth, tongue, tooth=(.70, .62, .50), gum=(.42, .17, .15), flesh=(.42, .185, .165)):
+def paint_mouth(size, teeth, tongue, tooth=(.70, .645, .55), gum=(.42, .17, .15), flesh=(.42, .185, .165)):
     """Colours for mouth_parts(): yields (slice of the atlas, colour). Roughness .38, occlusion .5 suit them."""
     for cell, kind in ((teeth, 't'), (tongue, 'g')):
         x0, y0, w, h = [int(round(q * size)) for q in cell]
         a, b = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
         if kind == 't':                                               # b = 0 at the gum .. 1 at the biting edge
-            gap = np.abs(np.mod(a * 14, 1) - .5) * 2
-            g = smoothstep(.52, .40, b + .10 * gap ** 3)
-            c = lerp(np.array(tooth), np.array(tooth) * .55, (gap ** 7)[..., None]) * (.72 + .35 * b[..., None])
-            c = lerp(c, np.array(gum), g[..., None]) * (1 - .55 * np.abs(a - .5)[..., None] * 2)
-        else:
+            q = np.abs(a - .5) * 2                                     # broad front teeth, narrower ones towards the corners
+            n = np.interp(q, [0, .20, .36, .54, .70, .85, 1], [0, 1, 2, 3, 4, 5, 6])
+            gap = np.abs(np.mod(n, 1) - .5) * 2
+            g = smoothstep(.46, .34, b + .12 * gap ** 3)
+            c = lerp(np.array(tooth), np.array(tooth) * .60, (gap ** 16)[..., None]) * (.80 + .24 * b[..., None]) * (1 - .10 * np.mod(n * .37 + .2, 1) * (n > 2))[..., None]
+            c = lerp(c, np.array(gum), g[..., None]) * (1 - .60 * q[..., None] ** 1.5)
+        else:                                                         # the first tenth of the cell is the dark of the hollow
             c = np.array(flesh) * (.75 + .5 * fbm(np.stack([a * 14, b * 14, a * 0], -1).reshape(-1, 3), 3, 4).reshape(h, w))[..., None]
+            c = np.where(a[..., None] < .11, np.array((.200, .062, .052)), c)
         yield np.s_[y0:y0 + h, x0:x0 + w], c

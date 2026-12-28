@@ -38,19 +38,21 @@ const tell = () => { if (listeners.size) { const p = loadedBytes(); for (const f
 /** Pictures that lie together in one file (pack.js). Tools see the single files, which are newer while somebody works on them, unless &pack=1. */
 const query = new URLSearchParams(location.search), packed = PACK && (!query.get('hooks') || query.get('pack')) && !query.get('assets') ? PACK : null;
 let bundle = null;
+const PACK_SIZE = packed ? Math.max(...Object.values(packed.list).map(([from, n]) => from + n)) : 0;
 async function fromBundle([from, length], get) {
   const all = await (bundle ??= fetchBytes(packed.file, get).catch((err) => { bundle = null; throw err; }));
   return all.slice(from, from + length);
 }
 
+const line = window.fetch.bind(window);    // as the browser made it: countFetches() puts another one in its place for everybody else
 const STALL = 25000;                     // ms without a single byte: this connection is dead, take a new one
 /** A mobile connection drops now and then: ask up to four times before giving up, and go on where it broke off when the server can do that. */
-async function fetchBytes(path, get = fetch) {
+async function fetchBytes(path, get = line) {
   if (packed?.list[path]) return fromBundle(packed.list[path], get);
   const got = { parts: [], size: 0, mark: null };
   for (let i = 1; ; i++) {
     const before = got.size;
-    try { return await unpack(await fetchOnce(path, get, got)); } catch (err) {
+    try { return await unpack(sound(path, await fetchOnce(path, get, got))); } catch (err) {
       if (/HTTP 40[34]|damaged/.test(err.message) || i >= 4 && got.size === before) { meter.delete(path); tell(); throw err; }
       if (got.size > before) i = 1;                         // it came a bit further: that counts
       await new Promise((done) => { setTimeout(done, 500 * i); });
@@ -96,10 +98,20 @@ async function fetchOnce(path, get, got) {
   return out.buffer;
 }
 
+/** First bytes of every kind of file; packed ones begin with 1f 8b. */
+const HEADS = { glb: ['glTF'], webp: ['RIFF'], jpg: ['\xff\xd8'], png: ['\x89PNG'], json: ['{', '['] };
+/** The page of a hotel's network, or half a file, is no picture: such an answer counts as none, so it is asked for again. */
+function sound(path, buffer) {
+  const b = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength)), head = String.fromCharCode(...b), known = HEADS[path.split('.').pop()];
+  const whole = path === packed?.file ? buffer.byteLength === PACK_SIZE : b[0] === 0x1f && b[1] === 0x8b ? buffer.byteLength > 18 : known ? known.some((h) => head.startsWith(h)) : b[0] !== 0x3c && buffer.byteLength > 0;
+  if (!whole) { meter.delete(path); throw new Error(`${path}: this is not the file (${buffer.byteLength} bytes)`); }
+  return buffer;
+}
+
 const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const BITMAP = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
-/** Let plain fetch() calls of other modules for files below `folder` count towards the loading bar, too. */
+/** Plain fetch() calls of other modules for files below `folder` go the same way as everything here: counted, repeated, gone on with, unpacked. Every folder with files of the world must be named, or its packed files arrive packed. */
 export function countFetches(folder) {
   const base = new URL(folder, ROOT).href, plain = window.fetch.bind(window);
   window.fetch = async (input, init) => {
@@ -174,6 +186,12 @@ export async function setFineTextures(on, most = 2048) {
   }
 }
 
+let grey = null;
+function greyPoint() {
+  if (!grey) { grey = document.createElement('canvas'); grey.width = grey.height = 1; const c = grey.getContext('2d'); c.fillStyle = 'rgb(128,128,150)'; c.fillRect(0, 0, 1, 1); }
+  return grey;
+}
+
 /**
  * Somebody has left the story (or comes back): his pictures and shapes leave the graphics card, the file stays in memory (a few MB).
  * Nobody with this body may be visible meanwhile. @returns {Promise<void>} when he can be drawn again
@@ -181,7 +199,8 @@ export async function setFineTextures(on, most = 2048) {
 export async function setAsleep(path, asleep) {
   const mine = pictures.filter((p) => p.file === path);
   if (asleep) {
-    for (const p of mine) { p.asleep = true; for (const t of p.textures) t.dispose(); }
+    // whoever still borrows one of his materials (a thrown spear in the ground) gets a grey point instead of an error
+    for (const p of mine) { p.asleep = true; for (const t of p.textures) t.dispose(); if (typeof p.textures[0].source.data?.close !== 'function') p.textures[0].source.data = greyPoint(); for (const t of p.textures) t.needsUpdate = true; }
     (await cache.get(path))?.scene.traverse((o) => o.geometry?.dispose());
     return;
   }
@@ -190,6 +209,7 @@ export async function setAsleep(path, asleep) {
     const want = fine ? Math.max(p.normal, Math.min(2048, p.fine)) : p.normal, map = await decodeImage(await p.bytes(), p.type, want);
     if (!p.asleep) { map.close?.(); continue; }
     p.now = want; p.asleep = false;
+    for (const t of p.textures) t.dispose();                // the grey point may lie on the graphics card in his place
     p.textures[0].source.data = map;
     for (const t of p.textures) t.needsUpdate = true;
     freeAfterUpload(p.textures[0]);

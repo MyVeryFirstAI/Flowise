@@ -35,7 +35,7 @@ def add(mesh, kind, P, box, wrap=False, out=None):
 
 
 # ---- the hat ---------------------------------------------------------------------------------------------------------------------------------
-NA = 36
+NA = 52
 AN = np.linspace(0, 2 * math.pi, NA, endpoint=False)          # 0 = front
 OVAL = np.array([.100, .118])                    # half axes of the opening: a large head, larger than Veit's
 
@@ -52,9 +52,9 @@ def bend(P, brim):
     a = np.arctan2(P[..., 0], P[..., 2])
     up = brim ** 1.4
     P = P.copy()
-    P[..., 1] += up * (-.026 * np.cos(a) - .010 + .016 * np.cos(2 * a + .3) * -1 + .009 * np.sin(3 * a + .8) + .005 * np.sin(5 * a + 2) + .003 * np.sin(8 * a))      # hangs in front, waves
-    n = fbm(P.reshape(-1, 3) * 16, 3, 4).reshape(P.shape[:-1]) - .5
-    P += norm(P * [1, .4, 1]) * (n * .010)[..., None]
+    P[..., 1] += up * (-.026 * np.cos(a) - .010 + .016 * np.cos(2 * a + .3) * -1 + .009 * np.sin(3 * a + .8) + .004 * np.sin(5 * a + 2))      # hangs in front, waves
+    n = fbm(P.reshape(-1, 3) * 7, 3, 2).reshape(P.shape[:-1]) - .5                                    # long bends only: a finer noise made corners in the outline of the brim
+    P += norm(P * [1, .4, 1]) * (n * .009)[..., None]
     return P
 
 

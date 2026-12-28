@@ -1,11 +1,12 @@
 // Drops what nobody can see from the pictures: small things (carts, fences, barrels: cells of world objects) far away in the haze,
 // shadows of parts of the village that fall far from the player, and the shadows of rags and small gear of the little foes, which
-// lie within the shadow of their bodies. The great fire on the hill stays, it is a landmark. Ultra keeps all shadows.
+// lie within the shadow of their bodies. The great fire on the hill stays, it is a landmark. Ultra keeps the shadows of
+// houses and cliffs however far they stand (a low sun throws them over a hundred metres) and drops only those of small things.
 //   const reach = createReach();  reach.update(camera, world.group) → every picture; reach.off() gives everything back
 import { G } from '../../src/core/ctx.js';
 import { isUltra } from './tier.js';
 
-const FAR = { high: 130, ultra: 200 }, SHADE = 34, LANDMARK = 520, FOES = /^wicht/, SMALL = 0.22;
+const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK = 520, FOES = /^wicht/, SMALL = 0.22;
 
 export function createReach() {
   let parts = null, world = null;
@@ -34,7 +35,7 @@ export function createReach() {
         c.at.copy(c.center).applyMatrix4(c.o.matrixWorld);
         const edge = (p) => Math.hypot(c.at.x - p.x, c.at.z - p.z) - c.r;
         if (c.cell) c.o.visible = edge(me) < far || c.at.z > LANDMARK;
-        c.o.castShadow = ultra || Math.min(edge(me), edge(who)) < SHADE;
+        c.o.castShadow = ultra && !c.cell || Math.min(edge(me), edge(who)) < (ultra ? SHADE_THINGS : SHADE);
       }
       if (!ultra) for (const a of G.enemies) { const b = a.visual?.real; if (b?.meshes && !slim.has(b) && FOES.test(a.visual.id)) plain(b); }
     },

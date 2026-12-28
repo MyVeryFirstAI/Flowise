@@ -219,16 +219,15 @@ for name, fs, zone in (('head', head_f, 'head'), ('mouth', mouth_f, 'mouth'), ('
     if zone == 'head':
         front = smoothstep(HC[2] - .01, HC[2] + .03, p.pos[:, 2]) * smoothstep(EY - .135, EY - .10, p.pos[:, 1]) * (1 - smoothstep(EY + .05, EY + .075, p.pos[:, 1]))
         front = np.maximum(front, .85 * (np.abs(p.pos[:, 0]) > .068) * (np.abs(p.pos[:, 1] - EY - .01) < .08))
-        p = decimate_part(p, 1 - (.55 if ULTRA else .88) * (1 - np.maximum(front, rim_)[p.tris].mean()), np.maximum(front, rim_), 1.0)
-        if not ULTRA and len(p.tris) > 3600:
+        p = thin_open(p, 1 - (.55 if ULTRA else .88) * (1 - np.maximum(front, rim_)[p.tris].mean()), np.maximum(front, rim_), 1.0)
+        if not ULTRA and len(p.tris) > 3470:
             f2 = smoothstep(HC[2] - .01, HC[2] + .03, p.pos[:, 2]) * smoothstep(EY - .135, EY - .10, p.pos[:, 1]) * (1 - smoothstep(EY + .04, EY + .07, p.pos[:, 1]))
-            p = decimate_part(p, 3600 / len(p.tris), np.maximum(np.maximum(f2 * .8, .75 * (np.abs(p.pos[:, 0]) > .070) * (np.abs(p.pos[:, 1] - EY - .01) < .08)), boundary_of(p)))
+            p = thin_open(p, 3470 / len(p.tris), np.maximum(np.maximum(f2 * .8, .75 * (np.abs(p.pos[:, 0]) > .070) * (np.abs(p.pos[:, 1] - EY - .01) < .08)), boundary_of(p)))
     else:
-        lips_ = smoothstep(-.022, -.012, p.pos[:, 2] - p.pos[:, 2].max()) if name == 'mouth' else rim_
-        p = decimate_part(p, {'mouth': .24, 'neck': .30, 'hand': .19}[zone] * sg(2, 1), lips_)
+        p = mouth_lining(p, body, mouth_f, head_f, 1.0, ULTRA) if name == 'mouth' else decimate_part(p, {'neck': .30, 'hand': .19}[zone] * sg(2, 1), rim_)
     p.zone = name
     skin_parts.append(p)
-skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TEETH, TONGUE, fine=ULTRA, drop=.0030, forward=.0060)
+skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TEETH, TONGUE, fine=ULTRA, drops=(.0030, .0030), lift=.0055, hide=.0034)
 EYES = {}
 for s in 'LR':
     G, c, r, th = eyeball(body, s.lower(), *((11, 24) if ULTRA else (8, 14)))
@@ -654,7 +653,7 @@ def paint_skin(size, ao=None):
         col[sl], rough[sl], nor[sl], M[sl] = ec, er, (.5, .5, 1), True
         occ[sl] = np.maximum(occ[sl], .78)
     for sl, c_ in paint_mouth(size, TEETH, TONGUE, gum=(.36, .16, .14)):
-        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, .38, (.5, .5, 1), True, .55
+        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, np.where(c_.max(-1) < .21, .95, .38), (.5, .5, 1), True, .55
     mo = zone('mouth')
     occ = np.where(sc_ > .5, np.maximum(occ, .62), occ)
     occ = np.maximum(occ, .80 * smoothstep(-.030, -.004, hh2) * (1 - earm))                        # no red glow of folds along the hairline

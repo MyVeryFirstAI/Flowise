@@ -263,6 +263,11 @@ export async function createObjects(ctx) {
   for (const p of of('signpost')) { common1('signpost', place(p.at[0], H(...p.at), p.at[1], p.rot ?? 0)); dirt?.push({ x: p.at[0], z: p.at[1], r: 1.3, k: 0.4 }); }
   for (const p of of('barrel')) { common1(`barrel${p.variant ? 1 : 0}`, beside(p, 0, 0, 0, 0, 1)); if (p.variant === 2) common1('barrel0', beside(p, 0.30, 0.34, -0.80, 0.5, 0.9, Math.PI / 2)); }
   for (const p of of('crate')) { common1(`crate${p.variant ? 1 : 0}`, beside(p, 0, 0, 0, 0, 1)); if (p.variant === 2) common1('crate0', beside(p, -0.55, 0, 0.75, 0.6, 0.72)); }
+  // what the traders have not yet unpacked stands close at the sides of their stalls, where nobody walks
+  for (const p of of('market_stall')) {
+    const k = p.variant ?? 0, s = k % 2 ? -1 : 1;
+    common1('crate0', beside(p, 1.62 * s, 0, -0.42, 0.25, 0.82)); common1('crate1', beside(p, 1.60 * s, 0, 0.36, -0.5 + k, 0.58)); common1('barrel0', beside(p, -1.62 * s, 0, -0.30, k * 2.1, 0.86)); if (k !== 1) common1('barrel1', beside(p, -1.60 * s, 0, 0.42, k + 1, 0.66));
+  }
   for (const p of of('fence')) {
     const [x1, z1] = p.from, [x2, z2] = p.to, len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 2.2)), yaw = Math.atan2(x2 - x1, z2 - z1); let last = null, k = x1 * 3.7 + z1;
     const rnd = () => hash(k++ * 1.31), zAxis = new THREE.Vector3(0, 0, 1);
@@ -429,14 +434,14 @@ export async function createObjects(ctx) {
   const blazes = [];
   for (const o of byId('beacon')) {
     const k1 = o.scale ?? 1, wood = burner(o, parts.beacon_burn.solid, `beacon:${o.id}`, 400, 12);
-    const blaze = createGreatFire({ x: o.x, y: o.y + 6.9 * k1, z: o.z, scale: k1 * 1.3, own }); group.add(blaze.group); blazes.push(blaze);
+    const blaze = createGreatFire({ x: o.x, y: o.y + 6.9 * k1, z: o.z, scale: k1 * 1.3, own }); group.add(blaze.group); blazes.push(blaze); o.blaze = blaze;
     hearths.push({ x: o.x, y: o.y + 7.2, z: o.z, h: 7, r: 3, set: [], amp: () => blaze.light, grow: () => 1, smoke: 0, embers: 0 }); hearths.version = (hearths.version ?? 0) + 1;
-    flames.push({ x: o.x, y: o.y + 9, z: o.z, strength: 9, lit: () => !!o.state.lit });
+    flames.push({ x: o.x, y: o.y + 9, z: o.z, strength: 9, lit: () => !!o.state.lit && blaze.light > 0 });
     let was = null;
     steps.push((dt, camera) => {
       const on = !!o.state.lit;
       if (on !== was) { blaze.set(on, was === null || atOnce(o, on)); was = on; }
-      wood.mesh.visible = on; blaze.update(dt, camera);
+      blaze.update(dt, camera); wood.mesh.visible = on && blaze.light > 0;
     });
     stack(o);
   }

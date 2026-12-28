@@ -722,7 +722,7 @@ export class RealBody {
       this.set('browUp', name === 'down' ? 0.7 : calm ? clamp((m?.browUp ?? 0) + (voice?.brow ?? 0), 0, 1) : 0, 8, dt);
       const fear = this.motion?.fear ?? 0;
       this.set('fear', name === 'down' ? 0.6 : Math.max(calm ? m?.fear ?? 0 : 0, fear * 0.7), 4, dt);
-      this.set('smile', calm && name !== 'down' ? clamp((this.tpl.def.smile ?? 0) * (m ? m.ease : 1) * (1 - fear) + (m?.smile ?? 0) + (this.wide ? 0 : (mouth?.wide ?? 0) * 0.3), -0.35, 1) : 0, mouth?.on ? 7 : 3, dt);
+      this.set('smile', calm && name !== 'down' ? clamp((this.tpl.def.smile ?? 0) * (m ? m.ease : 1) * (1 - fear) + (m?.smile ?? 0) + (this.wide ? 0 : (mouth?.wide ?? 0) * 0.3), -0.85, 1) : 0, mouth?.on ? 7 : 3, dt);
       if (bones.jaw && !this.talks) bones.jaw.rotation.x = damp(bones.jaw.rotation.x, Math.max(open, mouth?.open ?? 0) * 0.3, 40, dt);
     }
     if (!bones.eyeL && !bones.eyeR) return;
@@ -824,8 +824,8 @@ export function updateBodies() {
     const wait = patience(b, cam), sleeps = wait >= 12;
     if (b.asleep && !sleeps) { b.motion?.reset(); b.pending = Math.min(b.pending || 1 / 60, 1 / 30); for (const c of b.cloths) c.solver.reset?.(); }          // seen again: at once in the right pose
     b.asleep = sleeps;
-    if (wait && (b.skipped = (b.skipped ?? 0) + 1) <= wait) continue;
-    b.skipped = 0;
+    if (wait && b.posed && (b.skipped = (b.skipped ?? 0) + 1) <= wait) continue;                // whoever is new takes his pose at once, however far away
+    b.skipped = 0; b.posed = true;
     b.update();
   }
 }

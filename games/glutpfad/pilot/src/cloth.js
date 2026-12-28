@@ -299,7 +299,7 @@ export function createCloth(body, spec) {
         const lean = clamp((e[5] / scale - 0.78) / 0.19, 0, 1);
         for (let r = 1; r < rows; r++) pull[r] = 1 - Math.exp(-o.stiff * h * (r === 1 ? 14 * (0.25 + 0.75 * lean) : (5 * (1 - (r - 1) / (rows - 1)) ** 2 + 0.35) * lean));
       }
-      for (let s = 1; s <= steps; s++) step(h, s / steps, level > 1, 0.75 * blow, 0.05 * blow * Math.sin(t * 2.3), (0.35 + 0.25 * Math.sin(t * 0.9)) * blow);
+      for (let s = 1; s <= steps; s++) step(h, s / steps, level > 1, 0.75 * blow, 0.05 * blow * Math.sin(t * 2.3), (-0.44 + 0.25 * Math.sin(t * 0.9)) * blow);
       if (!(Math.abs(P[N * 3 - 1]) < 1e6)) { ready = false; reset(); }        // never let a broken number live on
       rescue = Math.max(0, rescue - dt);
       api.write();

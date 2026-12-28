@@ -8,9 +8,9 @@
 // Without --shots, --places and --title: everything. Prints draw calls and triangles per picture.
 import fs from 'node:fs';
 import path from 'node:path';
-import { openPilot, parseArgs, ROOT, MOBILE } from './lib.mjs';
+import { outDir, openPilot, parseArgs, ROOT, MOBILE } from './lib.mjs';
 
-const args = parseArgs(), all = !args.shots && !args.places && !args.title, dir = path.resolve(ROOT, args.out ?? 'pilot/out');
+const args = parseArgs(), all = !args.shots && !args.places && !args.title, dir = outDir(args.out ?? 'pilot/out');
 fs.mkdirSync(dir, { recursive: true });
 let [w, h] = args.size ? args.size.split('x').map(Number) : [MOBILE.width, MOBILE.height];
 if (args.upright) [w, h] = [Math.min(w, h), Math.max(w, h)];

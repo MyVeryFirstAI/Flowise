@@ -16,8 +16,8 @@ import { fetchWorld, loadModels, loadTextures, loadUltra, WORLD_FILES, YARD_FILE
 import { createWater } from './worldWater.js';
 import { forestMaterial, groundMaterial, leafMaterial, rockMaterial, shadowMaterial, skyMaterial, solidMaterial, U } from './worldMaterials.js';
 import { createLife } from './worldLife.js';
-import { planBoulders, planRock, Quarry, roundEnds } from './worldRock.js';
-import { baseGeometry, CELL, clearance, Crowd, GRASS, item, KINDS, landOf, makeRandom, Merge, noise, paintMaps, paintNoise, plantCover, plantTrees, smooth, together } from './worldScatter.js';
+import { breakSlopes, planBoulders, planRock, Quarry, roundEnds } from './worldRock.js';
+import { baseGeometry, CELL, clearance, Crowd, GRASS, hayPart, item, KINDS, landOf, makeRandom, Merge, noise, paintMaps, paintNoise, plantCover, plantTrees, smooth, together } from './worldScatter.js';
 
 export { WORLD_FILES };
 /** Fetch everything first. On the page of the chapter this includes the models of houses and things: a broken connection shows here, not as a village without houses. */
@@ -39,8 +39,8 @@ export const REAL_ENV = {
  */
 export const MOODS = {
   dusk: { sky: [0, 1, 0], stars: 0, ash: 0, mist: 1, skyTop: [1, 1, 1], skyLow: [1, 1, 1], skyHaze: 1 },
-  opening: { sunColor: 0xeedcc8, sunIntensity: 1.75, sunDisc: 0.25, ambientSky: 0x9aa6b6, ambientGround: 0x494643, ambientIntensity: 1.62, fogColor: 0x757c86, fogDensity: 0.0060, exposure: 1.40, contrast: 1.12, saturation: 0.86, vignette: 0.32, bloom: 0.36, sky: [1, 0, 0], stars: 0, ash: 1, mist: 1.0, skyTop: [0.42, 0.45, 0.52], skyLow: [0.92, 0.92, 0.94], skyHaze: 0.45 },
-  brook: { sunColor: 0xf3cda6, sunIntensity: 2.2, sunDisc: 0.5, ambientSky: 0x93a1b6, ambientIntensity: 1.60, fogColor: 0x6b7482, fogDensity: 0.0064, exposure: 1.44, contrast: 1.12, saturation: 0.90, sky: [0.68, 0.32, 0], stars: 0, ash: 0.72, mist: 1.2, skyTop: [0.48, 0.51, 0.59], skyLow: [0.92, 0.91, 0.92], skyHaze: 0.5 },
+  opening: { sunColor: 0xffb878, sunIntensity: 3.4, sunDisc: 0.9, ambientSky: 0x909ab0, ambientGround: 0x5a4e3e, ambientIntensity: 1.80, fogColor: 0x74646f, fogDensity: 0.0064, exposure: 1.48, contrast: 1.12, saturation: 0.99, vignette: 0.32, bloom: 0.44, sky: [0.22, 0.78, 0], stars: 0, ash: 0.55, mist: 1.1, skyTop: [0.70, 0.70, 0.77], skyLow: [1.0, 0.96, 0.92], skyHaze: 0.75 },
+  brook: { sunColor: 0xffbb7e, sunIntensity: 3.2, sunDisc: 0.85, ambientSky: 0x8c99b2, ambientGround: 0x4e453b, ambientIntensity: 1.52, fogColor: 0x6b6673, fogDensity: 0.0062, exposure: 1.47, contrast: 1.12, saturation: 0.97, sky: [0.26, 0.74, 0], stars: 0, ash: 0.58, mist: 1.2, skyTop: [0.62, 0.64, 0.73], skyLow: [0.98, 0.93, 0.90], skyHaze: 0.65 },
   village: { sunColor: 0xffbb80, sunIntensity: 2.9, sunDisc: 0.8, ambientSky: 0x8796b0, ambientIntensity: 1.30, fogColor: 0x5f6777, fogDensity: 0.0060, exposure: 1.46, saturation: 0.95, sky: [0.30, 0.70, 0], stars: 0, ash: 0.80, mist: 0.9, skyTop: [0.58, 0.60, 0.70], skyLow: [0.95, 0.92, 0.90], skyHaze: 0.6 },
   lamp: { sunColor: 0xffac6c, sunIntensity: 2.9, fogColor: 0x5f5d64, fogDensity: 0.0058, exposure: 1.46, sky: [0.10, 0.90, 0], stars: 0, ash: 0.68, mist: 0.85, skyTop: [0.60, 0.62, 0.74], skyLow: [0.96, 0.90, 0.86], skyHaze: 0.6 },
   orchard: { sunColor: 0xffa874, sunIntensity: 2.5, ambientSky: 0x7482a8, ambientIntensity: 1.28, fogColor: 0x51566f, fogDensity: 0.0056, exposure: 1.50, sky: [0, 0.80, 0.20], stars: 0.15, ash: 0.55, mist: 1.0, skyTop: [0.50, 0.55, 0.74], skyLow: [0.92, 0.84, 0.82], skyHaze: 0.55 },
@@ -125,7 +125,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   mats.fine = { ...mats.full, ground: own(groundMaterial(false, true)) };
   const has = (key, name = tier) => FEATURES[name]?.[key];
   const M = () => mats[['low', 'full', 'fine'][has('rockDetail') ?? 1]];
-  const crown = own(leafMaterial('tree', 0.30)), bush = own(leafMaterial('bush', 0.35)), blade = own(leafMaterial('grass', 0.28)), far = own(forestMaterial());
+  const crown = own(leafMaterial('tree', 0.30)), bush = own(leafMaterial('bush', 0.35)), blade = own(leafMaterial('grass', 0.28)), far = own(forestMaterial()), hayMat = own(leafMaterial('bush', 0.22, true));
   const shadeLeaf = own(shadowMaterial(true)), shadeWood = own(shadowMaterial(false)), dome = own(skyMaterial());
 
   // ── houses and things of the chapter: they tell where lamps shine and people walk, before the ground is painted
@@ -191,6 +191,9 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     ...stony.boulders.map((b) => ({ part: `bould${b.k}`, matrix: b.matrix, x: b.x, y: H(b.x, b.z) + 1, z: b.z, r: b.r, h: b.r + 1.5, tint: 1, small: true }))];
   const quarry = new Quarry(pieces, parts, ['1', '2'], M().rock, 'cliffs', M().rock); group.add(quarry.mesh, quarry.shade); own(quarry);
   rocks.push(...crag.scree, ...stony.small);
+  // steep ground that no scanned piece covers is broken up into beds and ledges itself (near ones only, see arrange)
+  const slopes = breakSlopes(chunks.map((c) => ({ geometry: c.geometry })), level, (x, z) => { let k = 0; for (const { item: c } of crag.cliffs) k = Math.max(k, smooth(c.r * 0.95, c.r * 0.55, Math.hypot(c.x - x, c.z - z))); return k; });
+  chunks.forEach((c, i) => { const s = c.geometry.boundingSphere; c.userData.shapes = [c.geometry, slopes[i] ? own(slopes[i]) : null]; c.userData.at = { x: s.center.x, z: s.center.z, r: s.radius }; });
   const near = [];                                                  // stones in and beside running water
   if (chapter) for (const s of land.streams) for (let q = 1; q < s.line.length; q++) {
     const [ax, az] = s.line[q - 1], [bx, bz] = s.line[q], l = Math.hypot(bx - ax, bz - az);
@@ -233,7 +236,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   const grass = crowdOf(own(baseGeometry(parts.grass0.leaf)), blade, 17000, 'grass', true), meadow = crowd(parts.grassFar.leaf, blade, 6000, 'grassFar');
   const plants = { fern: crowd(parts.fern.leaf, bush, 420, 'fern'), bushA: crowd(parts.bushA.leaf, bush, 420, 'bushA'), bushB: crowd(parts.bushB.leaf, bush, 420, 'bushB') };
   const roses = crowdOf(own(baseGeometry(parts.weed0.leaf)), bush, 900, 'rosettes', true), litter = crowdOf(own(baseGeometry(parts.litter0.leaf)), bush, 1400, 'litter', true);
-  const reeds = crowdOf(own(baseGeometry(parts.reed.leaf)), bush, 700, 'reeds', true), reedsFar = crowdOf(own(baseGeometry(parts.reed_far.leaf)), bush, 900, 'reedsFar', true), hay = crowd(parts.swathe.leaf, bush, 700, 'hay');
+  const reeds = crowdOf(own(baseGeometry(parts.reed.leaf)), bush, 700, 'reeds', true), reedsFar = crowdOf(own(baseGeometry(parts.reed_far.leaf)), bush, 900, 'reedsFar', true), hay = crowdOf(own(baseGeometry(hayPart(parts.swathe.leaf))), hayMat, 700, 'hay', true);
   const ivies = [];
   for (const v of [0, 1]) { const list = homely ? houses.filter((o) => o.v === v) : []; if (list.length) ivies.push([crowd(parts[`ivy${v}`].leaf, bush, 4, `ivy${v}`), list]); }
   /** Fine pieces that only the highest tier has; made when its files have arrived. */
@@ -341,6 +344,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       if (fine.quarry && d < R.fine * (c.small ? 1 : 0.8)) fine.quarry.push(i, 0); else quarry.push(i, d < R.rock ? 0 : 1);
     });
     quarry.end(); fine.quarry?.end();
+    for (const c of chunks) { const { shapes, at } = c.userData; if (shapes[1]) c.geometry = shapes[tier !== 'low' && Math.hypot(at.x - cx, at.z - cz) - at.r * 0.75 < R.far * 0.42 ? 1 : 0]; }
     for (const r of rocks) { const d = Math.hypot(r.x - cx, r.z - cz); if (d < (r.big ? R.mid * 2 : R.cover * 0.6) && seen(r.x, r.y, r.z, r.s * 1.3)) stones[r.k][d < (has('rockDetail') > 1 ? 9 : 5) + r.s * 7 ? 0 : 1].push(r, 1); }
     U.uGrassFar.value = R.grass;
     const blades2 = fine.ready ? R.blades * R.blades : 0, spread = 24, most = Math.max(R.grass, R.cover * 1.25, R.litter) + 6, span = Math.ceil(most / CELL), ci = Math.floor(cx / CELL), cj = Math.floor(cz / CELL);
@@ -372,7 +376,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
         }
       }
       if (dmin < R.litter * 2.4) for (const l of c.litter) { const d = Math.hypot(l.x - cx, l.z - cz), reach = l.k === 2 ? R.litter * 2.4 : R.litter; if (d < reach) litter.push(l, clampF((reach - d) / 3) || 0.01, leafOf[l.k]); }
-      if (dmin < R.cover * 1.2) for (const h of c.swathes) { const d = Math.hypot(h.x - cx, h.z - cz), reach = R.cover * 1.2; if (d < reach) hay.push(h, clampF((reach - d) / 5) || 0.01); }
+      if (dmin < R.cover * 1.2) for (const h of c.swathes) { const d = Math.hypot(h.x - cx, h.z - cz), reach = R.cover * 1.2; if (d < reach) hay.push(h, clampF((reach - d) / 5) || 0.01, h.tilt); }
       for (const p of c.plants) {
         const d = Math.hypot(p.x - cx, p.z - cz), rose = ROSE.indexOf(p.kind), reed = p.kind === 'reed0' ? 0 : p.kind === 'reed1' ? 1 : -1, reach = reed >= 0 ? most : rose < 0 ? R.cover * 1.25 : R.cover * 0.55;
         if (d < reach) { const f = clampF((reach - d) / 3) || 0.01; if (reed >= 0) (d < R.near * 1.5 ? reeds : reedsFar).push(p, f, reedOf[reed]); else if (rose < 0) plants[p.kind].push(p, f); else roses.push(p, f, roseOf[rose]); }
@@ -387,14 +391,14 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   const clampF = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
   const offBefore = beforeTier((name) => (has('fineTextures', name) ? world.loadFine() : null));
-  const offRestored = G.events?.on('graphics:restored', () => { for (const t of Object.values(tex)) t.refill?.(); moved = true; if (active) { envRT?.dispose(); envRT = pmrem.fromScene(envScene, 0.03, 0.1, 10); scene.environment = envRT.texture; } });
+  const offRestored = G.events?.on('graphics:restored', () => { for (const t of Object.values(tex)) t.refill?.(); moved = true; if (active) { reflect(true); scene.environment = envRT.texture; } });
 
   // ── the light along the way
   const lookOf = (mood) => ({ ...REAL_ENV, ...MOODS.dusk, ...mood });
   const beacon = chapter ? (def.props ?? []).find((p) => p.type === 'beacon')?.id : null;
   function hereNow(at) {
     if (!chapter) return REAL_ENV;
-    if (beacon && level.objects?.[beacon]?.lit) return lookOf(MOODS.final);
+    if (beacon && level.objects?.[beacon]?.state?.lit) return lookOf(MOODS.final);
     const p = at ? at : G.cam?.mode === 'cinematic' || !G.player?.pos ? G.camera?.position : G.player.pos, z = p?.z ?? 0;
     let i = 0; while (i < WAY.length - 1 && z > WAY[i + 1][0]) i++;
     const [za, a] = WAY[i], [zb, b] = WAY[Math.min(i + 1, WAY.length - 1)];
@@ -407,7 +411,15 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     for (const w of works) w.setAsh?.(now.ash);
   }
   let mistK = 1;
-  function reflect() { envRT?.dispose(); envRT = pmrem.fromScene(envScene, 0.03, 0.1, 10); if (active) scene.environment = envRT.texture; }
+  // Six views of the sky and their blur in one picture of the game: half the size is a quarter of that work and nobody sees it on cloth and skin; and a sky
+  // that looks (nearly) as before is not asked again.
+  let mirrored = null, hold = 0;                              // hold: pictures the reflections wait after a cut, which has enough to do with new shadows
+  function reflect(always = false) {
+    const look = [...LISTS, ...SINGLE].flatMap((k) => [now[k]].flat()).filter(Number.isFinite), change = mirrored ? Math.max(...look.map((x, i) => Math.abs(x - mirrored[i]) / (Math.abs(x) + Math.abs(mirrored[i]) + 0.05))) : 1;
+    if (!always && envRT && change < 0.05) return;
+    mirrored = look; world.stats.mirrors = (world.stats.mirrors ?? 0) + 1;
+    const old = envRT; envRT = pmrem.fromScene(envScene, 0.03, 0.1, 10, { size: 128 }); old?.dispose(); if (active) scene.environment = envRT.texture;
+  }
   /** Fade light, haze, grading, sky, stars and ash. @param mood name (MOODS, title, start) or values; what is missing comes from the place. */
   function setMood(mood, seconds = 0) {
     const v = typeof mood === 'string' ? lookOf(MOODS[mood] ?? MOODS[NAMES[mood]] ?? {}) : { ...(chapter ? hereNow() : lookOf({})), ...mood };
@@ -416,7 +428,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
     for (const k of SINGLE) { from[k] = now[k]; to[k] = v[k] ?? now[k]; }
     for (const k of LISTS) { from[k] = [...now[k]]; to[k] = [...(v[k] ?? now[k])]; }
     moodAt = seconds > 0 ? 0 : 1; moodFor = seconds; envAt = 0;
-    if (!(seconds > 0)) { Object.assign(now, structuredClone(to)); showMood(); }
+    if (!(seconds > 0)) { hold = 2; Object.assign(now, structuredClone(to)); showMood(); }
   }
   function fadeMood(dt) {
     if (moodAt < 1) {
@@ -426,6 +438,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       for (const k of LISTS) now[k] = from[k].map((x, i) => mix(x, to[k][i], t));
       showMood();
     }
+    if (hold > 0 && envRT) { hold--; return; }
     if (envAt < 1 && (moodAt >= 1 || (moodAt > 0.5 && envAt < 0.5))) { envAt = moodAt >= 1 ? 1 : 0.5; if (moodFor > 0 || envRT) reflect(); }       // reflections follow twice per change
   }
   /** The four flames that matter most here show in water and haze. */
@@ -450,7 +463,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       camera.updateMatrixWorld();
       U.uEye.value.copy(camera.position);
       const feet = U.uFeet.value; let nf = 0;
-      for (const a of G.actors ?? []) if (nf < 8 && a.group?.visible && a.pos.distanceToSquared(camera.position) < 900) feet[nf++].set(a.pos.x, a.pos.y, a.pos.z, a === G.player || a === G.halfling ? 0.9 : 1.5);
+      for (const a of G.actors ?? []) if (nf < 8 && a.group?.visible && a.pos.distanceToSquared(camera.position) < 900) feet[nf++].set(a.pos.x, a.pos.y, a.pos.z, a === G.player || a === G.halfling ? 1.1 : 1.6);
       while (nf < 8) feet[nf++].w = 0;
       const s = scene.getObjectByName('sun') , fog = scene.fog, litter = scene.getObjectByName('groundLitter');
       if (litter && litter.layers.mask === 1) hide(litter);
@@ -482,7 +495,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
         dome.uniforms.uSun.value.copy(d); U.uSunDir.value.copy(d); U.uSkyTurn.value = SUN_U - Math.atan2(d.x, d.z) / (2 * Math.PI);
         if (scene.fog) dome.uniforms.uFog.value.copy(scene.fog.color);
         dome.uniforms.uSunCol.value.set(REAL_ENV.sunColor).multiplyScalar(REAL_ENV.sunIntensity * 0.6);
-        reflect(); envAt = 1; scene.environmentIntensity = 0.55;
+        reflect(true); envAt = 1; scene.environmentIntensity = 0.55;
         moved = true;
       } else {
         for (const [o, mask] of hidden) o.layers.mask = mask;
@@ -496,7 +509,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
       if (!TIERS[name]) return;
       if (has('fineTextures', name)) world.loadFine().catch(noFine);
       U.uSoft.value = (QUALITY_TIERS[name]?.samples ?? 0) > 0 ? 1 : 0;
-      for (const m of [crown, bush, blade]) m.alphaToCoverage = U.uSoft.value > 0;
+      for (const m of [crown, bush, blade, hayMat]) m.alphaToCoverage = U.uSoft.value > 0;
       if (name === tier) return;
       tier = name; moved = true; water?.setFine(has('rockDetail') > 1); for (const w of works) w.setTier?.(name);
       for (const c of chunks) c.material = M().ground;

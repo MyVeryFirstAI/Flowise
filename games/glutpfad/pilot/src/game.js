@@ -10,11 +10,14 @@ import { isTouchFirst } from '../../src/core/stage.js';
 import { buildLevel } from '../../src/world/level.js';
 import { warmUp } from '../../src/render/warmup.js';
 import { getChapter } from '../../src/story/chapters/index.js';
+import * as THREE from '../../src/three.js';
+import { SCENES } from './shots.js';
 import { createEngine, mb, prepareFiles, skyEnvironment, sleep, watchDownload } from './engine.js';
-import { countFetches, loadedBytes, onLoadProgress, setFineTextures } from './glb.js';
-import { isUltra } from './tier.js';
+import { countFetches, loadAsset, loadedBytes, onLoadProgress, setFineTextures } from './glb.js';
+import { isUltra, prepareTier } from './tier.js';
 import { installPost } from './post.js';
-import { updateBodies } from './realCharacter.js';
+import { BODIES, updateBodies } from './realCharacter.js';
+import { richHeroes } from './realMaterials.js';
 import { createFinish } from './finish.js';
 import { createQuality } from './quality.js';
 import { createNotes } from './notes.js';
@@ -27,6 +30,7 @@ import { createPress } from './squeeze.js';
 import { createReach } from './reach.js';
 import { createEaves } from './eaves.js';
 import { installThings } from './things.js';
+import { installManners } from './manners.js';
 import { U as WORLD } from './worldMaterials.js';
 import { remember } from './rewind.js';
 
@@ -49,9 +53,10 @@ async function main() {
   if (params.get('hooks')) (await import('./hooks.js')).installHooks({ page, params, chapter: CHAPTER, begin, go, run });
   boot('Distelgrund wird vorbereitet …', 0.03);
   prepareFiles({ quality: params.get('quality'), assets: params.get('assets') });
-  countFetches('pilot/assets/world/');
+  countFetches('pilot/assets/world/'); countFetches('pilot/assets/ultra/');
   if (!QUALITY_MODES.includes('ultra')) QUALITY_MODES.push('ultra');       // the chapter's settings know the fourth tier, too
   const start = directStart();
+  playedBy(start?.hero);
   const early = fetchFirst(start);                                         // the big files travel while the place is being built
   const unwatch = watchDownload(early, (share, detail) => boot('Das Dorf und seine Leute werden geladen …', share * 0.9, detail));
   let first = false;
@@ -61,7 +66,8 @@ async function main() {
   } });
   if (params.get('hooks')) { G.renderer.three.debug.checkShaderErrors = true; G.settings.seenControls = true; }
   page.post = installPost(G.renderer);
-  page.notes = createNotes(document.getElementById('pilot'));
+  page.manners = installManners();
+  page.notes = createNotes(document.getElementById('pilot'), { calm: () => !page.busy && page.manners.calm() });
   page.cast = createCast({ failed: castFailed, lenient: lenient() });
   // whoever arrives while somebody plays is made ready long before he is seen
   page.cast.arrived = (id) => { if (G.game.loading || !G.player) return; const figure = page.cast.keep(id); if (figure) return page.post.warm(figure.group, page.press.now).then(() => rehearse([figure])).then(page.press.later).catch((err) => console.warn(`[kapitel1] ${id}: ${err?.message ?? err}`)); };
@@ -73,17 +79,18 @@ async function main() {
     owns: false, set: (tier) => setTier(tier), parts: () => page, active: () => !!page.world, note: page.notes.note, loading: page.notes.loading, curtain: page.notes.curtain, run, warm: warmShaders,
     show: (mode) => { if (page.level && !params.get('quality') && G.settings.quality !== mode) { G.settings.quality = mode; G.save.saveSettings(); } page.door?.paintQuality(); }, before: () => {},
     still: () => G.state === 'paused' || G.state === 'menu' || G.state === 'title' || G.game.loading || page.frozen,
-    offers: () => !page.busy && G.state === 'playing' && !G.combat.inCombat && page.post.canUltra && !params.get('quality') && !G.settings.askedUltra,
+    offers: () => !page.busy && !page.notes.waiting && page.manners.calm() && page.post.canUltra && !params.get('quality') && !G.settings.askedUltra,
     changed: () => page.press.later(), stepped: (tier) => { G.settings.autoTier = tier; G.save.saveSettings(); },
   });
   wrapEngine();
+  page.playedBy = playedBy;
   page.door = createFrontdoor(page, { run, first, start, chapter: CHAPTER });
   chooseFirstTier();
   shell();
   await early.catch(() => {});
   if (page.missing.length) await askAgain();
   unwatch();
-  if (page.quality.state.tier === 'ultra' && !(await page.quality.ready('ultra'))) { page.quality.state.tier = page.quality.state.mode = 'high'; await setFineTextures(false).catch(noop); setTimeout(() => page.quality.refuse(), 1500); }
+  if (page.quality.state.tier === 'ultra' && !(await page.quality.ready('ultra'))) await withoutUltra();
   boot('Distelgrund wird aufgebaut …', 0.92);
   await sleep(20);
   if (start) { G.game.showBackdrop = async () => {}; const flow = G.game.titleFlow; G.game.titleFlow = async () => {}; await G.game.boot(); G.game.titleFlow = flow; delete G.game.showBackdrop; shellBackdrop(); await begin(start); }
@@ -111,17 +118,23 @@ async function fetchFirst(start) {
   const { prepareCharacter } = await import('./realCharacter.js');
   const people = ['halfling', ...(start ? [start.hero] : [])];
   const jobs = people.map((id) => prepareCharacter(id).then((ok) => { if (!ok) page.missing.push(id); }));
+  // recorded movements, Veit's hat: small files, but without them the old look would come through
+  for (const f of ['motion.json', 'motion.bin', 'things.glb']) jobs.push(loadAsset(`pilot/assets/${f}`).catch((err) => { page.missing.push(f); console.warn(`[kapitel1] ${err?.message ?? err}`); }));
   page.things ??= installThings();
-  jobs.push(import('./world.js').then(async (m) => { worldModule = m; try { await m.preloadRealWorld(); } catch (err) { if (!lenient()) throw err; console.warn(`[kapitel1] houses or things are missing: ${err?.message ?? err}`); await m.preloadRealWorld(undefined, { whole: false }); } }).catch((err) => { page.missing.push('world'); console.warn(`[kapitel1] no world: ${err?.message ?? err}`); }));
+  jobs.push(import('./world.js').then(async (m) => { worldModule = m; try { await m.preloadRealWorld(undefined, { whole: true }); } catch (err) { if (!lenient()) throw err; console.warn(`[kapitel1] houses or things are missing: ${err?.message ?? err}`); await m.preloadRealWorld(undefined, { whole: false }); } }).catch((err) => { page.missing.push('world'); console.warn(`[kapitel1] no world: ${err?.message ?? err}`); }));
   await Promise.all(jobs);
 }
 /** Something did not arrive: without the land there is no chapter, so ask and try again until it is here. */
 async function askAgain() {
-  while (page.missing.includes('world') || page.missing.includes('halfling')) {
+  while (page.missing.length && !(lenient() && !page.missing.includes('world') && !page.missing.includes('halfling'))) {
     await window.__pilotAgain?.('Die Verbindung ist abgebrochen, ein Teil der Bilder fehlt noch.');
     await fetchFirst(directStart());
   }
 }
+/** Only this hero's finer figure is fetched for ultra. */
+function playedBy(id) { richHeroes(BODIES[id] ? [BODIES[id].file.split('/').pop().replace('.glb', '')] : []); }
+/** Files of ultra are missing: the calmer tier it is, with a word and another try as soon as there is a quiet moment. */
+async function withoutUltra() { const q = page.quality.state; q.tier = q.mode = 'high'; await setFineTextures(false).catch(noop); page.quality.refuse(); }
 function castFailed() { page.notes.note('Einige Figuren konnten noch nicht geladen werden. Prüfe bitte die Verbindung – es wird weiter versucht.'); }
 
 function chooseFirstTier() {
@@ -157,6 +170,7 @@ async function openPlace(chapter, say = noop) {
   page.post.flames = page.world.flames ?? null;
   (page.finish ??= createFinish({ post: page.post })).setActive(true);
   page.post.setActive(true);
+  if (isUltraWanted() && !(await page.quality.ready('ultra'))) await withoutUltra();       // now the land, too, can say what it needs
   page.quality.apply();
   page.mood.place(chapter, level);
   say('Licht und Schatten …', 0.7);
@@ -164,6 +178,7 @@ async function openPlace(chapter, say = noop) {
   return level;
 }
 
+const isUltraWanted = () => page.quality.state.tier === 'ultra';
 function closePlace() {
   if (!page.level) return;
   page.finish?.setActive(false);
@@ -267,7 +282,7 @@ function shell() {
   game.advance = (rdt) => {
     if (page.frozen) { G.input.update(rdt); G.input.endFrame(); return; }
     if (G.chapter && !game.loading) {
-      page.cast.update(); if (G.state === 'playing' && !G.combat.inCombat) page.press.one();
+      page.cast.update(); page.manners.update(); if (G.state === 'playing' && !G.combat.inCombat) page.press.one();
       hold(!!page.cast.waiting && (G.state === 'playing' || G.state === 'cutscene'));
       if (page.held) { G.input.update(rdt); G.input.endFrame(); G.ui.update(rdt); G.audio.update(rdt); return; }
     }
@@ -298,6 +313,7 @@ async function loadChapter(ref, { fromCheckpoint = false } = {}) {
   await sleep(30);
   if (fromCheckpoint && G.chapter === chapter) game.noteFound();
   game.unloadWorld();
+  page.cast.free(profile.classId, fromCheckpoint ? profile.checkpoint?.beat ?? 0 : 0); playedBy(profile.classId);
   game.chapterRef = ref; game.chapterIndex = CHAPTER; profile.chapterIndex = CHAPTER;
   const resume = fromCheckpoint && profile.checkpoint ? profile.checkpoint : null;
   if (resume) { game.setFlags(resume.flags); profile.potions = Math.max(profile.potions ?? 0, resume.potions ?? 0); }
@@ -328,6 +344,8 @@ async function loadChapter(ref, { fromCheckpoint = false } = {}) {
   G.save.saveProfile();
   game.saveT = 0;
   G.cam.update(0);
+  await page.press.all(true);                                 // each picture of theirs is packed before the next one is handed over
+  if (gone()) return;
   game.warming = true;
   try {
     const warm = await warmUp(chapter, { step: async (share) => { hideModels(); say('Gestalten erwachen …', 0.75 + share * 0.15); await sleep(0); return !gone(); } });
@@ -402,13 +420,25 @@ async function rehearse(figures) {
   for (const { group } of list) group.traverse((o) => { if (o.isMesh && o.layers.mask) { parts.push([o, o.layers.mask]); o.layers.mask = 0; } });
   try { for (const [o, mask] of parts) { o.layers.mask = mask; await sleep(50); } await sleep(400); } finally { for (const [o, mask] of parts) o.layers.mask = mask; done(); }
 }
+/** The first scenes look from far off over the valley: what stands there reaches the graphics card behind the curtain, not in the first picture of the scene. */
+function firstViews() {
+  const { camera } = G, from = camera.position.clone(), turn = camera.quaternion.clone(), at = ([x, y, z]) => new THREE.Vector3(x, G.level.heightAt(x, z) + y, z);
+  for (const shot of [5, 7].flatMap((n) => [SCENES[n].shots[0]].flat())) {
+    camera.position.copy(at(shot.from)); camera.lookAt(at(shot.look)); camera.updateMatrixWorld();
+    G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(0);
+  }
+  camera.position.copy(from); camera.quaternion.copy(turn); camera.updateMatrixWorld(); page.post.cut();
+}
 async function warmScene(kind) {
   const extras = kind === 'play' ? page.cast.absent(G.script?.beatIndex ?? 0).map((id) => page.cast.keep(id)).filter(Boolean) : [];
+  if (isUltra() && await Promise.race([prepareTier('ultra'), sleep(20000).then(() => 0)])) { await withoutUltra(); page.quality.apply(); }                                  // the finer hero and chief are here before the curtain rises, not a moment later
   const hat = kind === 'play' ? (await Promise.race([page.things, sleep(3000)]))?.sample?.() : null;          // Veit's hat comes in the middle of a scene
+  const held = kind === 'play' ? (await import('./speech.js')).handThings() : null;                               // so do the log and the flask in a hand
+  if (held) { held.position.copy((G.player ?? G.halfling).group.position).setY((G.player ?? G.halfling).group.position.y + 1.5); G.scene.add(held); }
   if (hat) { hat.position.copy((G.player ?? G.halfling).group.position).setY(hat.position.y + 2.2); G.scene.add(hat); }
   G.scene.updateMatrixWorld(true);
   const done = below(extras);
-  try { await page.press.all(true); await warmShaders(); G.renderer.render(0); } finally { done(); hat?.removeFromParent(); }
+  try { await page.press.all(true); await warmShaders(); if (kind === 'play' && (G.script?.beatIndex ?? 0) < 8) firstViews(); G.renderer.render(0); } finally { done(); hat?.removeFromParent(); held?.removeFromParent(); }
   if (page.finish) await Promise.race([page.finish.ready, sleep(8000)]);
   page.warmed.add(kind);
 }
@@ -452,4 +482,4 @@ function go(at, yaw) {
   page.post.cut(); page.mood.cut();
 }
 
-main().catch((err) => { console.error('[kapitel1] boot', err); window.__glutFail?.(err?.message ?? String(err)); });
+main().catch((err) => { console.error('[kapitel1] boot', err); window.__glutFail?.(/this is not the file|HTTP|Failed to fetch|damaged|decoded/i.test(err?.message ?? '') ? 'Ein Teil der Bilder ist nicht richtig angekommen. Bitte prüfe die Verbindung und lade die Seite neu.' : 'Beim Aufbau des Dorfes ist etwas schiefgegangen. Bitte lade die Seite neu.'); });

@@ -1,6 +1,6 @@
 // Cliffs, scree and boulders: walks along the rim of the valley and stands scanned pieces of rock in front of every steep wall.
 import * as THREE from '../../src/three.js';
-import { item, makeRandom, Merge, noise } from './worldScatter.js';
+import { item, makeRandom, Merge, noise, smooth } from './worldScatter.js';
 
 const RIM = 2.4, STEP = 0.5;                 // the line that is followed (metres beyond the walkable ground)
 /** Pieces: long walls and, in between, layered outcrops with an overhang. `grow` = usual scale. */
@@ -99,8 +99,8 @@ export function planRock(level, parts, clear, { rocky = () => true, blocked = ()
   }
   for (let i = 0; i < n; i++) {
     const p = rim[i];
-    if (p.rise < 4 || blocked(p.x, p.z)) continue;
-    for (let q = 0; q < (steep[i] ? 2 : 1); q++) {
+    if (p.rise < 4) continue;                                 // stones at the foot do not block a view: they lie everywhere
+    for (let q = 0; q < 2; q++) {
       const a = rnd(), b = rnd(), heap = noise(i / 14, 3, 8), at = -RIM + 0.45 + 2.6 * b * b, x = p.x + p.ox * at, z = p.z + p.oz * at;
       if (a > 0.10 + 0.55 * heap * heap || clear(x, z) < 0.3 || T.heightAt(x, z) - T.heightAt(p.x - p.ox * RIM, p.z - p.oz * RIM) > 1.5) continue;
       const big = rnd() ** 3, s = 0.16 + 0.75 * big + 0.3 * heap;
@@ -109,6 +109,76 @@ export function planRock(level, parts, clear, { rocky = () => true, blocked = ()
     if (rnd() < 0.10) ledges.push({ x: p.x - p.ox * (RIM - 0.7), z: p.z - p.oz * (RIM - 0.7), ox: p.ox, oz: p.oz });
   }
   return { cliffs, scree, ledges };
+}
+
+/**
+ * Steep ground outside the walkable country, broken up into beds of rock: every bed stands upright and ends in a ledge, blocks step in and
+ * out, hollows lie under the ledges. Works on the finished triangles of the level's chunks (their edges stay shared, so nothing gapes);
+ * the height field stays as it is. The length of a normal tells the shader how dark a place is.
+ * @param list [{ geometry, x, z, r }] @param held (x, z) → 0…1 how much of it is hidden behind scanned pieces anyway @returns new geometries (null = nothing steep in there)
+ */
+export function breakSlopes(list, level, held = () => 0, fine = 0.55) {
+  const T = level.terrain, E = (x, z) => T.edgeAt(x, z), cell = T.cell ?? 1, n = Math.max(1, Math.round(cell / fine)), sum = new Map();
+  const step = (a, b, x) => smooth(a, b, x), hash = (i, j, k) => { let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const much = (x, z, ny) => { if (ny > 0.80) return 0; const e = E(x, z); return e < 0.4 || e > 62 ? 0 : step(0.80, 0.62, ny) * step(0.4, 1.8, e) * step(62, 48, e); };
+  const out = [0, 0, 0, 0];
+  const move = (x, y, z, nx, ny, nz, k) => {
+    const h = Math.hypot(nx, nz) || 1, ox = nx / h, oz = nz / h, tan = h / Math.max(ny, 0.12), bow = y + (noise(x / 11, z / 11, 301) - 0.5) * 3.4 + (noise(x / 3.7, z / 3.7, 302) - 0.5) * 0.7;
+    const thick = 2.7, bed = Math.floor(bow / thick), half = 0.36 + 0.28 * hash(bed, 7, 1); let t = bow / thick - bed; const upper = t > half; t = upper ? (t - half) / (1 - half) : t / half;      // beds of unequal height
+    const id = bed * 2 + (upper ? 1 : 0), high = thick * (upper ? 1 - half : half), ledge = 0.80;
+    const run = high / tan, wall = (t - step(ledge, 1, t)) * run;
+    // the same once more in large: benches six metres high, so that the outline of a hill has steps, not only its face
+    const tall = 5.6, sway = y + (noise(x / 23, z / 23, 311) - 0.5) * 7, bench = Math.floor(sway / tall), T2 = sway / tall - bench, set = (T2 - step(0.78, 1, T2)) * tall / tan;
+    const w2 = 4.6, c0 = hash(bench, 5, 21) * 7, bu = (x * 0.80 - z * 0.60 + c0) / w2 + (noise(x / 5, z / 5, 312) - 0.5) * 0.5, bv = (z * 0.80 + x * 0.60 + c0) / w2 + (noise(x / 5, z / 5, 313) - 0.5) * 0.5, big = hash(Math.floor(bu), Math.floor(bv), bench + 90), rift = Math.min(Math.abs(bu - Math.round(bu)), Math.abs(bv - Math.round(bv))) * w2;
+    const wide = 1.7 + 1.6 * hash(id, 3, 2), u = x * 0.94 + z * 0.34 + hash(id, 1, 5) * 9, v = z * 0.94 - x * 0.34 + hash(id, 2, 5) * 9, block = hash(Math.floor(u / wide), Math.floor(v / wide), id);
+    const spur = Math.max(0, noise(x / 8.5, z / 8.5, 305) - 0.42) * 3.4, crack = Math.min(Math.abs(u / wide - Math.round(u / wide)), Math.abs(v / wide - Math.round(v / wide))) * wide;
+    let d = Math.min(1.1, wall * 0.8) + Math.min(2.6, set * 0.95) + (block - 0.25) * 0.62 + (big - 0.3) * 1.7 + spur - 0.30 * step(0.32, 0.05, crack) - 0.8 * step(0.9, 0.1, rift);
+    d *= k; d = Math.min(d, Math.max(0, E(x, z) - 0.25)); if (d < 0) d *= 0.6;
+    out[0] = x + ox * d; out[1] = y - 0.16 * k * step(0, 0.2, t) * hash(id, 9, 4); out[2] = z + oz * d;
+    out[3] = 1 - k * (0.46 * step(0.34, 0.0, t) + 0.30 * step(0.34, 0.06, crack) * step(0.95, 0.6, t) + 0.22 * step(0.8, 0.1, rift) + 0.18 * step(0.25, 0, T2));
+  };
+  const jobs = list.map(({ geometry }) => {
+    const P = geometry.attributes.position.array, N = geometry.attributes.normal.array, I = geometry.index.array, nv = P.length / 3, amp = new Float32Array(nv); let any = false;
+    for (let i = 0; i < nv; i++) { amp[i] = much(P[i * 3], P[i * 3 + 2], N[i * 3 + 1]); if (amp[i] > 0) { amp[i] *= 1 - 0.75 * held(P[i * 3], P[i * 3 + 2]); any = true; } }
+    if (!any) return null;
+    const pos = [], nor = [], k = [], dark = [], index = [], at = new Map(), plain = new Map();
+    const corner = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], amp[i]];
+    const keep = (i) => { let v = plain.get(i); if (v === undefined) { v = pos.length / 3; plain.set(i, v); pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); k.push(0); dark.push(1); } return v; };
+    const put = (c) => {
+      const key = `${Math.round(c[0] * 50)},${Math.round(c[2] * 50)}`; let v = at.get(key);
+      if (v === undefined) { v = pos.length / 3; at.set(key, v); if (c[6] > 0) move(c[0], c[1], c[2], c[3], c[4], c[5], c[6]); else { out[0] = c[0]; out[1] = c[1]; out[2] = c[2]; out[3] = 1; } pos.push(out[0], out[1], out[2]); nor.push(c[3], c[4], c[5]); k.push(c[6]); dark.push(out[3]); }
+      return v;
+    };
+    const mid = (a, b, t) => a.map((q, i) => q + (b[i] - q) * t), len = (a, b) => Math.round(Math.max(Math.abs(a[0] - b[0]), Math.abs(a[2] - b[2])) / cell);
+    const cut = (a, b, c) => {
+      const la = len(a, b), lb = len(b, c), lc = len(c, a);
+      if (!(la === lb && lb === lc)) {                          // a fan at the change from large to small cells: halve its long side
+        if (la > lb && la > lc) { const m = mid(a, b, 0.5); cut(a, m, c); cut(m, b, c); return; }
+        if (lb > la && lb > lc) { const m = mid(b, c, 0.5); cut(a, b, m); cut(a, m, c); return; }
+        if (lc > la && lc > lb) { const m = mid(c, a, 0.5); cut(a, b, m); cut(m, b, c); return; }
+      }
+      const q = Math.max(1, la) * n, row = [];
+      for (let i = 0; i <= q; i++) { const l = mid(a, b, i / q), r = mid(a, c, i / q); row.push(Array.from({ length: i + 1 }, (_, j) => put(i ? mid(l, r, j / i) : a))); }
+      for (let i = 0; i < q; i++) for (let j = 0; j <= i; j++) { index.push(row[i][j], row[i + 1][j], row[i + 1][j + 1]); if (j < i) index.push(row[i][j], row[i + 1][j + 1], row[i][j + 1]); }
+    };
+    for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i], I[i + 1], I[i + 2]]; if (amp[a] > 0 || amp[b] > 0 || amp[c] > 0) cut(corner(a), corner(b), corner(c)); else index.push(keep(a), keep(b), keep(c)); }
+    // normals of the broken faces, added up over all chunks: no seam where two of them meet
+    const A = new Float32Array(pos.length);
+    for (let i = 0; i < index.length; i += 3) {
+      const a = index[i] * 3, b = index[i + 1] * 3, c = index[i + 2] * 3, ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2], X = uy * vz - uz * vy, Y = uz * vx - ux * vz, Z = ux * vy - uy * vx;
+      for (const q of [a, b, c]) { A[q] += X; A[q + 1] += Y; A[q + 2] += Z; }
+    }
+    for (const [key, v] of at) { let s = sum.get(key); if (!s) sum.set(key, s = [0, 0, 0]); s[0] += A[v * 3]; s[1] += A[v * 3 + 1]; s[2] += A[v * 3 + 2]; }
+    return { pos, nor, k, dark, index, at };
+  });
+  return jobs.map((o, i) => {
+    if (!o) return null;
+    for (const [key, v] of o.at) { const s = sum.get(key), l = Math.hypot(...s) || 1, m = Math.min(1, o.k[v] * 3), q = v * 3; let l2 = 0; for (let c = 0; c < 3; c++) { o.nor[q + c] = o.nor[q + c] * (1 - m) + s[c] / l * m; l2 += o.nor[q + c] ** 2; } l2 = o.dark[v] / (Math.sqrt(l2) || 1); for (let c = 0; c < 3; c++) o.nor[q + c] *= l2; }
+    const g = new THREE.BufferGeometry(), nv = o.pos.length / 3;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(o.pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(o.nor), 3));
+    g.setIndex(new THREE.BufferAttribute(nv > 65535 ? new Uint32Array(o.index) : new Uint16Array(o.index), 1)); g.computeBoundingSphere(); g.computeBoundingBox();
+    return g;
+  });
 }
 
 /** Boulders of the level (two crossed boxes each): one large scan laid over them and a few pieces around. */

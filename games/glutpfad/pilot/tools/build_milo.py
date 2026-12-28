@@ -1210,36 +1210,11 @@ for name, fs, zone, right in ZONES:
         tips_ = rim_[p.src].astype(float)
         if zone == 'hand':                       # finger tips and knuckles
             tips_ = np.maximum(tips_, .55 * smoothstep(2.35, 2.75, arm_param(p.pos, name[-1])[0]))
-        lips_ = np.maximum(smoothstep(-.022 * HS, -.012 * HS, p.pos[:, 2] - p.pos[:, 2].max()), rim_[p.src]) if name == 'mouth' else tips_
-        p = decimate_open(p, RATIO[zone], lips_)
+        p = mouth_lining(p, body, mouth_f, head_f, HS, ULTRA) if name == 'mouth' else decimate_open(p, RATIO[zone], tips_)
     p.zone = name
     skin_parts.append(p)
 TCELL, GCELL = (.806, .952, .090, .044), (.902, .952, .090, .044)
-mrim_ = np.intersect1d(body.f[mouth_f], body.f[head_f])               # line of the lips
-MC, mw_ = body.v[mrim_].mean(0), np.abs(body.v[mrim_][:, 0]).max()
-low_ = body.v[np.unique(body.f[B.faces_of('helper-lower-teeth')])]
-JAWD = {k: d[np.unique(body.f[B.faces_of('helper-lower-teeth')])].mean(0) for k, d in DELTA.items()}
-for nm, sg_ in (('teethU', 1), ('teethL', -1)):  # two bows of teeth, well behind the closed lips
-    u_ = np.linspace(-1, 1, 15 if ULTRA else 9)
-    bow = [(u * mw_ * .92, -.017 * HS - .024 * HS * abs(u) ** 2.4 - (.002 * HS if sg_ < 0 else 0)) for u in u_]
-    G = np.array([[V(x_, MC[1] - (.0025 * HS if sg_ > 0 else 0) + sg_ * h_ * HS + .0012 * HS * sg_ * abs(u) ** 2, MC[2] + .005 * HS + z_ - b_ * HS) for u, (x_, z_) in zip(u_, bow)] for h_, b_ in ((.0105, .003), (.0055, .0002), (-.0003, .0010))])
-    vv_, uu_ = np.meshgrid([.02, .5, .98], (u_ + 1) / 2, indexing='ij')
-    p = grid_part(nm, 'skin', G, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu_ * TCELL[2] + TCELL[0], vv_ * TCELL[3] + TCELL[1]], -1))
-    if p.nrm[:, 2].mean() < 0:
-        p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
-    p.morphs = {k: np.tile(d * .92, (len(p.pos), 1)) for k, d in JAWD.items()} if sg_ < 0 else {}
-    p.zone = nm
-    skin_parts.append(p)
-n_ = (6, 9) if ULTRA else (4, 6)
-th_, al_ = np.meshgrid(np.linspace(.06, math.pi - .06, n_[0]), np.linspace(0, 2 * math.pi, n_[1], endpoint=False), indexing='ij')      # tongue: a flat ellipsoid on the floor of the mouth
-G = np.stack([np.sin(th_) * np.cos(al_) * .0155, np.sin(th_) * np.sin(al_) * .0050 - .0095, -.040 - .018 * np.cos(th_)], -1) * HS + MC
-uu_, vv_ = np.meshgrid(np.linspace(0, 1, n_[1] + 1), np.linspace(0, 1, n_[0]))
-p = grid_part('tongue', 'skin', G, wrap=True, w=rig.one(G.shape[0] * G.shape[1], 'head'), uv=np.stack([uu_ * GCELL[2] + GCELL[0], vv_ * GCELL[3] + GCELL[1]], -1))
-if np.einsum('ij,ij->', p.nrm, p.pos - p.pos.mean(0)) < 0:
-    p.tris, p.nrm = p.tris[:, ::-1], -p.nrm
-p.morphs = {k: np.tile(d * .75, (len(p.pos), 1)) for k, d in JAWD.items()}
-p.zone = 'tongue'
-skin_parts.append(p)
+skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TCELL, GCELL, scale=HS, fine=ULTRA, drops=(.0072, .0066), lift=.0045)
 EYES = {}
 for s in 'LR':
     G, c, r, th = eyeball(body, s.lower(), 9 if ULTRA else 8, 18 if ULTRA else 14)
@@ -1743,18 +1718,8 @@ def paint_skin(size, ao=None):
     mo = zone('mouth')
     rough[mo], occ[mo] = .55, .35
     col[mo] = (get('middleage_caucasian_male_bare.jpg') * np.array([.34, .22, .22]))[mo]
-    for cell, kind_ in ((TCELL, 't'), (GCELL, 'g')):
-        x0, y0, w, h_ = [int(round(q_ * size)) for q_ in cell]
-        a_, b_ = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h_) + .5) / h_)
-        if kind_ == 't':                         # b = 0 at the gum ... 1 at the biting edge
-            tooth = np.abs(np.mod(a_ * 14, 1) - .5) * 2
-            gum = smoothstep(.52, .40, b_ + .10 * (tooth ** 3))
-            c_ = lerp(np.array([.66, .575, .435]), np.array([.40, .32, .22]), (tooth ** 7)[..., None]) * (.72 + .35 * b_[..., None])
-            c_ = lerp(c_, np.array([.42, .17, .15]), gum[..., None]) * (1 - .55 * np.abs(a_ - .5)[..., None] * 2)
-        else:
-            c_ = np.array([.42, .185, .165]) * (.75 + .5 * fbm(np.stack([a_ * 14, b_ * 14, a_ * 0], -1).reshape(-1, 3), 3, 4).reshape(h_, w))[..., None]
-        sl = np.s_[y0:y0 + h_, x0:x0 + w]
-        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, .38, (.5, .5, 1), True, .50
+    for sl, c_ in paint_mouth(size, TCELL, GCELL, tooth=(.66, .575, .435)):
+        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, np.where(c_.max(-1) < .21, .95, .38), (.5, .5, 1), True, .50
     col = push_pull(np.clip(col, 0, 1), M)
     orm = push_pull(np.stack([occ, np.clip(rough, .04, .95), np.zeros_like(occ)], -1), M)
     return col, nor, orm
@@ -2444,7 +2409,7 @@ def bake_gear():
 
 
 def bake_skin():
-    left = [p for p in skin_parts if getattr(p, 'zone', '')[-1:] != 'R' and p.name not in ('eyeR', 'teethU', 'teethL', 'tongue')]
+    left = [p for p in skin_parts if getattr(p, 'zone', '')[-1:] != 'R' and p.name not in ('eyeR', 'teethU', 'teethL', 'tongue', 'hollow')]
     c_, h_ = tris_of([p for p in CP if p.kind not in ('cloak', 'lining', 'rim')]), HAIR_ALL      # the cloak cuts through the arms in the bind pose
     return {'ao': bake(left, None, SS // 2, normal=False, ao_samples=48, ao_dist=.09, occluders=[(c_.pos, c_.tris), (h_.pos, h_.tris)])['ao']}
 

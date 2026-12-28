@@ -92,7 +92,8 @@ const MOODS = {
   dry: { browUp: 0.12, browDown: 0.2, smile: 0.16, fear: 0, lid: 0.2, lids: 1.3, back: 0, head: 1, energy: 0.35, loud: 0.85, ease: 0.7, look: 0.8 },
   fear: { browUp: 0.7, browDown: 0.1, smile: -0.2, fear: 0.85, lid: -0.35, lids: 0.6, back: 5, head: -3, energy: 0.75, loud: 1.1, ease: 0, look: 0.45 },
   worry: { browUp: 0.55, browDown: 0.25, smile: -0.15, fear: 0.3, lid: 0, lids: 0.8, back: 4, head: 3, energy: 0.45, loud: 0.9, ease: 0, look: 0.7 },
-  grief: { browUp: 0.75, browDown: 0.2, smile: -0.35, fear: 0.12, lid: 0.32, lids: 0.7, back: 7, head: 9, energy: 0.12, loud: 0.62, ease: 0, look: 0.25 },
+  grief: { browUp: 1.0, browDown: 0.3, smile: -0.75, fear: 0.12, lid: 0.42, lids: 0.7, back: 7, head: 12, energy: 0.12, loud: 0.62, ease: 0, look: 0.12 },
+  tender: { browUp: 0.55, browDown: 0.06, smile: 0.10, fear: 0, lid: 0.22, lids: 1.1, back: 3, head: 3, energy: 0.25, loud: 0.85, ease: 0.6, look: 1 },
   stern: { browUp: 0, browDown: 0.55, smile: -0.12, fear: 0, lid: 0.08, lids: 1.4, back: -2, head: 2, energy: 0.6, loud: 1.05, ease: 0, look: 1 },
   urgent: { browUp: 0.35, browDown: 0.4, smile: -0.1, fear: 0.25, lid: -0.2, lids: 0.8, back: 5, head: -2, energy: 1, loud: 1.2, ease: 0, look: 0.9 },
   awe: { browUp: 0.8, browDown: 0, smile: 0.12, fear: 0.1, lid: -0.3, lids: 1.3, back: -1, head: -5, energy: 0.25, loud: 0.8, ease: 0.5, look: 0.5 },
@@ -108,7 +109,7 @@ const MOODS_CH01 = [
   ['Moment. Euer', 'humour'], ['Der Hebel', 'dry'], ['Milo Distelkamm', 'stern'], ['Eine mehr als', 'dry'], ['Aber geht zuerst', 'worry'], ['Das sagt er seit', 'dry'], ['Ja. Geh trotzdem', 'worry'], ['Da bist du ja', 'warm'], ['Schau in die Schale', 'tired'], ['Dann nimm du sie', 'worry'],
   ['Mir würde sie', 'warm'], ['Das war doch nur Harz', 'worry'], ['Eben.', 'warm'], ['Bring sie auf', 'stern'], ['Die Fahlen laufen', 'calm'], ['Und dann kommst', 'worry'], ['Holz liegt oben', 'warm'], ['Ja, Veit', 'grief'], ['Ich schließe nur', 'warm'], ['Er hat den Riegel', 'grief'],
   ['Ich habe einmal', 'warm'], ['Komm, Kleiner', 'warm'], ['Nicht umdrehen', 'warm'], ['Milo! Du lebst', 'humour'], ['Grete. Es sind', 'urgent'], ['Es ist ein guter', 'dry'], ['Nehmt den Holunder', 'humour'], ['Da unten, das', 'fear'], ['Ich habe es auch', 'grief'], ['Ich weiß, Kleiner', 'grief'],
-  ['Er hat uns den Weg', 'grief'], ['Er wollte doch nur', 'grief'], ['Setz dich', 'warm'], ['Heul ruhig', 'warm'], ['Ich könnte jetzt', 'warm'], ['Das grobe Holz', 'grief'], ['Voll nasser', 'dry'], ['Dann feg', 'humour'], ['Du räumst', 'calm'], ['Fertig!', 'fear'], ['Sie sind überall', 'fear'],
+  ['Er hat uns den Weg', 'grief'], ['Er wollte doch nur', 'grief'], ['Setz dich', 'tender'], ['Heul ruhig', 'tender'], ['Ich könnte jetzt', 'tender'], ['Das grobe Holz', 'grief'], ['Voll nasser', 'dry'], ['Dann feg', 'humour'], ['Du räumst', 'calm'], ['Fertig!', 'fear'], ['Sie sind überall', 'fear'],
   ['Mir wäre eine', 'fear'], ['Die Schale hängt', 'worry'], ['Dann steig', 'warm'], ['Du bittest eine', 'humour'], ['Auf meine Schultern', 'humour'], ['Das Grobe zuerst', 'awe'], ['Es brennt. Fünfzig', 'awe'], ['Sieben Wachfeuer', 'stern'], ['Das letzte heißt', 'stern'], ['Warum schauen', 'worry'],
   ['Oh. Nein.', 'fear'], ['Dann putzt du', 'warm'], ['Du trägst, ich', 'humour'], ['Mit so etwas', 'warm'], ['Ich war im Lampenhaus', 'grief'], ['Sein Hut', 'grief'], ['Sie war noch warm', 'grief'], ['Der Hut ist mir', 'grief'], ['Ihm auch', 'warm'],
 ];
@@ -154,7 +155,7 @@ class Voice {
   hear(mood, seconds) {
     if (this.line) return;
     this.listen = seconds;
-    const m = { grief: 'grief', fear: 'worry', urgent: 'worry', humour: 'warm', warm: 'warm', awe: 'awe', menace: 'fear' }[mood];
+    const m = { grief: 'grief', fear: 'worry', urgent: 'worry', humour: 'warm', warm: 'warm', tender: 'worry', awe: 'awe', menace: 'fear' }[mood];
     if (m && !(m === 'grief' && this.goalT > 0)) { this.goal = blend(MOODS.calm, MOODS[m], 0.5); this.goalT = seconds + 0.8; }
     this.yes = Math.random() < 0.55 ? seconds * (0.45 + Math.random() * 0.45) : -1;
   }
@@ -316,7 +317,7 @@ export function installActing() {
     const now = G.player?._potionLeft ?? 0;
     if (now > left + 0.5) drink(G.player);
     left = now;
-    if (piling && G.state === 'playing' && (pileT -= 1) < 0) stopPiling();
+    if (piling && G.state !== 'paused' && (G.state !== 'playing' || (pileT -= 1) < 0)) stopPiling();          // nobody talks bent over a log
   };
   everyFrame.add(frame);
   off.push(() => everyFrame.delete(frame));
@@ -346,14 +347,14 @@ function useObject(object, known = false) {
     if (!milo?.visual || Math.hypot(milo.pos.x - hero.pos.x, milo.pos.z - hero.pos.z) > 14) return;
     free(hero);
     raised?.end();
-    raised = null; coming = 1; walk = null;                                                         // Milo comes running first
+    raised = null; coming = 1; walk = null; great()?.wait?.(9);                                                         // Milo comes running first
     return;
   }
   if (type === 'lever' && !known) { soon = { object, n: 2 }; return; }                              // the story throws it a moment after the button: only then it is known which way it falls
   // whoever pressed the button two steps away comes nearer while his hands go up
   const dx = (object.pos?.x ?? object.x) - hero.pos.x, dz = (object.pos?.z ?? object.z) - hero.pos.z, d = Math.hypot(dx, dz) || 1;
   const side = type === 'lever' ? -(Math.sin(object.yaw ?? 0) * dx + Math.cos(object.yaw ?? 0) * dz) * (object.state?.on ? 1 : -1) / d : 0;     // > 0: the lever comes towards him
-  const way = type === 'lever' ? d - 0.95 - 0.2 * Math.max(0, side) : type === 'barricade' ? 1.1 : 0;
+  const way = type === 'lever' ? d - 0.8 - 0.35 * Math.max(0, side) : type === 'barricade' ? 1.1 : 0;
   if (way > 0.08) walk = { x: dx / d, z: dz / d, left: Math.min(way, 1.3), t: 0.5 };
   const deed = type === 'lever' ? 'lever' : type === 'barricade' ? 'beam' : null;
   if (deed) { free(hero); if (!body.act(deed, { near: true, grip: type === 'lever' ? handle(object) : null, onEnd: () => armed(hero), onStop: () => armed(hero) })) armed(hero); }
@@ -377,6 +378,9 @@ const SHOP = {
     return m;
   },
 };
+/** One of each, for building the shaders before anybody holds them; the same two at every start. */
+let both = null;
+export const handThings = () => { if (!both) { both = new THREE.Group(); for (const k in SHOP) { const m = SHOP[k](1); m.castShadow = m.receiveShadow = true; both.add(m); } } return both; };
 /** A thing that lies in somebody's hand; made once per body, shown when it is needed. */
 function inHand(body, kind, hand, on) {
   const all = (body.props ??= {}), key = kind + hand;
@@ -413,9 +417,22 @@ function handle(o) {
     return out.set(o.x + Math.sin(yaw) * z, (o.y ?? 0) + (0.62 + Math.cos(a) * 0.94) * s, o.z + Math.cos(yaw) * z);
   };
 }
+/** The bowl hangs high above them: the glow leaps from the raised lantern up to it, and only then the great fire catches. */
+const LEAP = 1.3, _s = new THREE.Vector3(), _top = new THREE.Vector3(); let flight = 0;
+const great = () => G.level?.objects?.dorffeuer?.blaze;
+function leap(dt) {
+  const was = flight; flight += dt;
+  const u = flight - LEAP, o = G.level?.objects?.dorffeuer, lamp = G.halfling?.light;
+  if (u < 0 || u > 0.85 || !o || !lamp) return;
+  if (was < LEAP) G.audio?.playSfx?.('ember_burst', { vol: 0.6 });
+  _s.setFromMatrixPosition(lamp.matrixWorld); _top.set(o.x, (o.y ?? 0) + 7.0 * (o.scale ?? 1), o.z);
+  const k = Math.min(1, u / 0.8) ** 1.4; _s.lerp(_top, k); _s.y += Math.sin(k * Math.PI) * 0.9;
+  G.fx?.burst?.('ember', _s, { count: 9, scale: 0.3 }); G.fx?.burst?.('fire', _s, { count: 8, scale: 0.3, plain: true }); G.fx?.light?.(_s, { color: 0xff8a30, intensity: 9, dist: 9, dur: 0.16 });
+}
 function strides(dt) {
   if (soon && --soon.n <= 0) { const { object } = soon; soon = null; useObject(object, true); }
   if (raised && G.player && G.halfling && Math.hypot(G.player.pos.x - G.halfling.pos.x, G.player.pos.z - G.halfling.pos.z) > 2.4) raisedT = 0;       // the story has moved on (skipped)
+  if (raised && G.state !== 'paused') leap(dt);
   if (raised && G.state !== 'paused' && (raisedT -= dt) <= 0) { raised.end(); raised = null; armed(G.player); }
   if (coming > 0 && G.state !== 'paused') {
     const hero = G.player, milo = G.halfling;
@@ -423,13 +440,14 @@ function strides(dt) {
     const x = hero.pos.x + Math.sin(hero.yaw) * 0.6 - milo.pos.x, z = hero.pos.z + Math.cos(hero.yaw) * 0.6 - milo.pos.z, d = Math.hypot(x, z);
     coming -= dt;
     if (d > 0.25 && coming > 0) { const step = Math.min(d, 6 * dt); milo.moveBy(x / d * step, z / d * step); milo.yaw = Math.atan2(x, z); return; }
-    coming = 0; raised = liftUp(hero.visual, milo.visual); raisedT = 5.1;
+    coming = 0; raised = liftUp(hero.visual, milo.visual); raisedT = 5.1; flight = 0;
+    great()?.wait?.(raised ? LEAP + 0.8 : 0);
     if (!raised) armed(hero);
   }
   if (!walk) return;
   const hero = G.player, a = hero?.act;
   if (!hero || G.state === 'paused' || (walk.t -= dt) < 0 || walk.left <= 0 || a && a.type !== 'interact') { walk = null; return; }
-  const step = Math.min(walk.left, 3 * dt);
+  const step = Math.min(walk.left, 4.2 * dt);
   walk.left -= step; hero.moveBy(walk.x * step, walk.z * step); hero.yaw = Math.atan2(walk.x, walk.z);
 }
 

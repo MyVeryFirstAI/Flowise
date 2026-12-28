@@ -22,6 +22,8 @@ export const U = {
   uRects: { value: [] }, uPics: { value: [] }, uGrassFar: { value: 30 }, uWarm: { value: new THREE.Color(1.0, 0.46, 0.15) }, uFlick: { value: 1 }, uSight,
   /** Where somebody stands: xyz and radius, grass lies flat there. */
   uFeet: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -99, 0, 0)) },
+  /** Ground that is about to be hit (effectsFoes.js): pairs of (x, z of one end; x, z of the other) and (radius, strength 0…1). Plants lie flat there, so that the warning shows. */
+  uPress: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 };
 export const pick = (...k) => Object.fromEntries(k.map((n) => [n, U[n]]));
 
@@ -91,7 +93,8 @@ const GROUND_MAP = /* glsl */`
   if (nearWater > 0.0 && under > 0.0) P += (texture2D(tMask, P * 0.55 + uTime * vec2(0.043, 0.017)).rg - 0.5) * 0.16 * min(under, 0.8);      // the bed swims under the ripples
   float steep = smoothstep(0.80, 0.62, gN.y + (mid - 0.5) * 0.22);
   float w[8];
-  vec4 fine = texture2D(tMask, P * 0.29 + 0.21);
+  vec4 fine = texture2D(tMask, P * 0.29 + 0.21), crumb = texture2D(tMask, P * 0.83 + 0.6);
+  mk.g = texture2D(tMap, mUv + (vec2(fine.r + crumb.g * 0.5, fine.g + crumb.r * 0.5) - 0.75) * 1.3 * uMask.xy).g;             // mud and water end in tongues, not in ovals
   float field = lt.a * 2.0 - 1.0, stub = smoothstep(0.10, 0.45, field + (fine.r - 0.5) * 0.5), heath = smoothstep(0.10, 0.6, -field);
   w[5] = smoothstep(0.30, 0.42, mk.a + (mid - 0.5) * 0.42 + (fine.r - 0.5) * 0.30);                       // paving: worn away in patches
   w[2] = smoothstep(0.36, 0.58, mk.r + (mid - 0.5) * 0.34 + (fine.r - 0.5) * 0.30) * (1.0 - w[5]);         // the mask holds distances, noise cuts the edge: sharp however large the level is
@@ -111,7 +114,8 @@ const GROUND_MAP = /* glsl */`
     if (x > wa) { wc = wb; wb = wa; b = a; wa = x; a = i; } else if (x > wb) { wc = wb; wb = x; b = i; } else if (x > wc) wc = x;
   }
   wa -= wc; wb -= wc;                                   // the third falls out: no jump where the second place changes hands
-  vec2 side = abs(gN.x) > abs(gN.z) ? vec2(vW.z, -vW.y) : vec2(vW.x, -vW.y);
+  P += 0.5 * vec2(sin(P.y * 0.31 + 1.3 * sin(P.x * 0.17)), sin(P.x * 0.27 + 1.1 * sin(P.y * 0.19)));       // rows of cobbles laid by hand: they bend, and nothing repeats along a straight line
+  vec2 side = abs(gN.x) + (fine.r - 0.5) * 0.24 > abs(gN.z) ? vec2(vW.z, -vW.y) : vec2(vW.x, -vW.y);
   vec2 uA = (a == 4 ? side : P) / layerSize(a), uB = (b == 4 ? side : P) / layerSize(b);
   vec3 wx = dFdx(vW), wy = dFdy(vW);
   vec2 dx = dFdx(P), dy = dFdy(P), sx = abs(gN.x) > abs(gN.z) ? vec2(wx.z, -wx.y) : vec2(wx.x, -wx.y), sy = abs(gN.x) > abs(gN.z) ? vec2(wy.z, -wy.y) : vec2(wy.x, -wy.y);
@@ -154,6 +158,7 @@ const GROUND_MAP = /* glsl */`
   }
   #endif
   ground *= a == 4 ? 1.0 : mix(0.52, 1.36, relief);                     // hollows are dark
+  float shelf = smoothstep(0.42, 0.97, length(vWN));                    // dark under the ledges of broken slopes (worldRock.js breakSlopes)
   if (a == 4) {                                                       // rock: a larger look hides the tiling, a finer one keeps it crisp nearby
     vec2 uR = mat2(0.80, 0.60, -0.60, 0.80) * uA;
     vec2 rx = mat2(0.80, 0.60, -0.60, 0.80) * px / 5.5, ry = mat2(0.80, 0.60, -0.60, 0.80) * py / 5.5;
@@ -169,17 +174,21 @@ const GROUND_MAP = /* glsl */`
   #endif
   ground *= mix(vec3(0.70, 0.74, 0.74), vec3(1.26, 1.20, 1.06), big) * (0.80 + 0.42 * mid);
   if (heath > 0.0) ground *= mix(vec3(1.0), vec3(1.10, 0.86, 0.86), heath * w[0]);
-  ground *= mix(1.0, 0.62 + 0.62 * texture2D(tMask, P.yx * 0.043 + vW.y * 0.031).a, steep);
+  if (steep > 0.01) {                                                   // beds of different stone, streaks of rain, patches
+    float layers = texture2D(tMask, vec2(vW.y * 0.115 + big * 0.35, 0.31 + (vW.x + vW.z) * 0.004)).r, rain = texture2D(tMask, vec2((vW.x - vW.z) * 0.075, vW.y * 0.010 + 0.4)).a;
+    ground *= mix(vec3(1.0), (0.62 + 0.62 * texture2D(tMask, P.yx * 0.043 + vW.y * 0.031).a) * mix(vec3(0.66, 0.68, 0.70), vec3(1.30, 1.22, 1.08), smoothstep(0.25, 0.75, layers)) * (1.0 - 0.5 * smoothstep(0.50, 0.80, rain)), steep);
+  }
+  ground *= mix(0.56, 1.0, shelf);
   float bare = smoothstep(uGrassFar * 0.40, uGrassFar * 0.85, dist) * (1.0 - max(max(w[2], w[5]), max(w[3], w[7])));          // where no blades are drawn any more the ground shows their clumps
   if (bare > 0.01) { float cl = texture2D(tMask, P * 0.37 + vW.y * 0.21).r * 0.6 + texture2D(tMask, P.yx * 1.15 + vW.y * 0.5).g * 0.4; ground *= mix(vec3(1.0), mix(vec3(0.42, 0.48, 0.40), vec3(1.34, 1.30, 1.16), smoothstep(0.22, 0.78, cl)), bare * 0.85); }
   float shore = nearWater * smoothstep(0.62, 0.02, vW.y - uWater.x + (mid - 0.5) * 0.35);
-  float wet = clamp(smoothstep(0.05, 0.75, w[3]) + w[2] * 0.30 + shore, 0.0, 1.0), level = w[3] * (0.60 + 0.5 * mid) + (0.5 - relief) * 0.22, pool = smoothstep(0.46, 0.80, level) * (1.0 - smoothstep(0.0, 0.15, shore) * 0.9);
+  float wet = clamp(smoothstep(0.05, 0.75, w[3]) + w[2] * 0.30 + shore, 0.0, 1.0), level = w[3] * (0.60 + 0.5 * mid) + (0.5 - relief) * 0.30 + (crumb.r - 0.5) * 0.16, pool = smoothstep(0.52, 0.74, level) * (1.0 - smoothstep(0.0, 0.15, shore) * 0.9);
   ground *= 1.0 - 0.22 * smoothstep(0.05, 0.50, mk.g);
   ground *= mix(1.0, mix(0.80, 0.86, smoothstep(8.0, 40.0, dist)), clamp(wet * 0.45 + smoothstep(0.42, 0.68, level) * 0.55, 0.0, 1.0));       // the earth around a puddle is soaked and dark, so the water has no outline
   // ash: blown into long drifts, thin and dirty between them, darker where it is trodden or mixed with soil; charred flakes in it
   vec2 aw = vec2(dot(P, vec2(0.86, -0.51)), dot(P, vec2(0.51, 0.86)));
   float drift = texture2D(tMask, aw * vec2(0.030, 0.105) + 0.13).a * 0.62 + fine.r * 0.24 + mid * 0.14;
-  float ash = ashOn(gN.y, lt.b, drift, relief) * mix(0.40, 1.0, smoothstep(0.34, 0.62, drift + (0.5 - relief) * 0.30)) * (1.0 - wet) * (1.0 - smoothstep(0.03, 0.40, mk.g)) * (1.0 - smoothstep(0.0, 0.2, under));
+  float ash = ashOn(gN.y, lt.b, drift, relief) * mix(0.40, 1.0, smoothstep(0.34, 0.62, drift + (0.5 - relief) * 0.30)) * (1.0 - 0.45 * w[0]) * (1.0 - wet) * (1.0 - smoothstep(0.03, 0.40, mk.g)) * (1.0 - smoothstep(0.0, 0.2, under));
   ground = mix(ground, uAshCol * (0.55 + 0.75 * relief) * (0.72 + 0.56 * fine.g) * mix(1.0, 0.30, smoothstep(0.80, 0.93, texture2D(tMask, P * 1.13).b) * smoothstep(24.0, 8.0, dist)), ash);
   float bed = smoothstep(0.0, 0.05, under);                            // under water: green-brown, darker with depth, a moving net of light in the shallows
   if (bed > 0.0) {
@@ -216,7 +225,7 @@ vec3 skyAt(vec3 d, float lod) {
 export const MIRROR = /* glsl */`
 vec3 mirrorAt(vec3 from, vec3 rd, vec3 dusk, vec3 haze) {
   float az = atan(rd.x, rd.z), tree = 0.13 + 0.17 * texture2D(tMask, vec2(az * 0.42 + from.x * 0.002, 0.37)).a + 0.05 * texture2D(tMask, vec2(az * 3.1, 0.71)).a;
-  vec3 far = mix(mix(skyAt(normalize(vec3(rd.x, max(rd.y, 0.02), rd.z)), 2.0) * 0.42, haze, exp(-max(rd.y, 0.0) * 5.0) * 0.8), dusk, smoothstep(tree + 0.13, tree - 0.05, rd.y));
+  vec3 far = mix(mix(skyAt(normalize(vec3(rd.x, max(rd.y, 0.02), rd.z)), 2.0) * 0.72, haze, exp(-max(rd.y, 0.0) * 5.0) * 0.8), dusk, smoothstep(tree + 0.10, tree - 0.05, rd.y));
 #ifdef REAL_RELIEF
   if (uLast.z > 0.5) {
     float t = 0.35, was = 0.0, hit = -1.0;
@@ -246,7 +255,7 @@ const GROUND_END = /* glsl */`
     vec2 rip = vec2(texture2D(tMask, P * 0.9 + uTime * 0.021).a, texture2D(tMask, P.yx * 0.83 - uTime * 0.017).a) - 0.5;
     vec3 rd = reflect(vDir, normalize(vec3(rip.x * 0.045 + wN.x * 0.05, 1.0, rip.y * 0.045 + wN.z * 0.05)));
     rd.y = max(rd.y, 0.01);
-    float fr = 0.03 + 0.90 * pow(1.0 - saturate(-vDir.y), 4.2);
+    float fr = 0.09 + 0.86 * pow(1.0 - saturate(-vDir.y), 3.1);
     vec3 dusk = vec3(0.012, 0.014, 0.012), haze = vec3(0.2);
     #ifdef USE_FOG
     haze = fogColor; dusk += fogColor * (0.24 + 0.36 * smoothstep(4.0, 40.0, dist));
@@ -274,7 +283,7 @@ uniform sampler2DArray tGround; uniform sampler2DArray tGroundN; uniform sampler
 uniform vec4 uMask; uniform float uGrassFar; uniform float uSkyTurn; uniform vec3 uEye; uniform vec3 uSunDir; uniform vec4 uFires[4]; uniform float uTime; uniform vec3 uWarm; uniform float uFlick;
 varying vec3 vW; varying vec3 vWN;
 vec3 layerTint(int i) { return i == 0 ? vec3(0.55, 0.67, 0.42) : i == 2 ? vec3(0.80, 0.90, 0.98) : i == 3 ? vec3(0.84, 0.92, 0.98) : i == 4 ? vec3(0.86, 0.90, 0.95) : i == 5 ? vec3(0.72, 0.74, 0.78) : i == 7 ? vec3(0.95, 0.93, 0.86) : vec3(1.0); }
-float layerSize(int i) { return i == 0 ? 2.6 : i == 1 ? 2.3 : i == 2 ? 2.9 : i == 3 ? 2.6 : i == 5 ? 2.9 : i == 6 ? 1.7 : i == 7 ? 2.2 : 5.5; }
+float layerSize(int i) { return i == 0 ? 2.6 : i == 1 ? 2.3 : i == 2 ? 2.9 : i == 3 ? 2.6 : i == 5 ? 2.15 : i == 6 ? 1.7 : i == 7 ? 2.2 : 5.5; }
 #ifdef REAL_RELIEF
 uniform sampler2D tLast; uniform highp sampler2D tLastZ; uniform highp mat4 uLastVP; uniform vec4 uLast;
 #endif
@@ -460,7 +469,8 @@ const LEAF_LIGHT = /* glsl */`
 uniform float uThrough;
 void RE_Direct_Leaf(const in IncidentLight l, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 c, const in LambertMaterial m, inout ReflectedLight r) {
   float nl = dot(n, l.direction), through = pow(saturate(dot(-v, l.direction)), 3.0) * uThrough;
-  r.directDiffuse += l.color * RECIPROCAL_PI * (m.diffuseColor * saturate(nl * 0.72 + 0.28) + m.diffuseColor * vec3(1.08, 1.13, 0.80) * through);
+  r.directDiffuse += l.color * RECIPROCAL_PI * (m.diffuseColor * (saturate(nl * 0.72 + 0.28) + 0.42 * saturate(dot(v, l.direction))) +          // blades and leaves stand upright: with the sun behind the eye they are lit full on
+     m.diffuseColor * vec3(1.08, 1.13, 0.80) * through);
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Leaf
@@ -470,39 +480,50 @@ const CUT = (cut, boost) => /* glsl */`
   vec4 lT = texture2D(tPlants, vU);
   vec2 lS = vec2(textureSize(tPlants, 0)), lx = dFdx(vU) * lS, ly = dFdy(vU) * lS;
   float lm = max(0.0, 0.5 * log2(max(dot(lx, lx), dot(ly, ly))));
-  float lA = lT.a * (1.0 + lm * ${boost});
+  float lA = lT.a * (1.0 + lm * ${boost});${boost === '0.15' ? `
+  if (vU.x > 0.75 && vU.y > 0.5 && vU.y < 0.625)                                    // hanging twigs of the willow: far away they would run together into broad brush strokes
+    lA *= mix(1.0, 0.12 + 1.25 * smoothstep(0.38, 0.60, texture2D(tMask, vec2(vU.x * 23.0, vU.y * 1.6)).r), min(0.25 + lm * 0.5, 1.0));` : ''}
   if (uSoft > 0.5) { lA = (lA - ${cut}) / max(fwidth(lA), 0.0001) + 0.5; if (lA < 0.04) discard; diffuseColor.a = min(lA, 1.0); }      // several samples per pixel: soft edges
   else if (lA < ${cut}) discard;
 `;
-const LEAF_VERT = (kind) => [
+const LEAF_VERT = (kind, tilt) => [
   ['#include <common>', `#include <common>\nattribute vec4 aCol; attribute vec2 aUv; ${kind === 'tree' ? '' : 'attribute vec2 iU;'} attribute float aWind;
-uniform vec4 uFeet[8]; uniform float uGrassFar; uniform sampler2D tLit; uniform vec4 uMask; varying float vAsh; uniform float uAshes;
+uniform vec4 uFeet[8]; uniform vec4 uPress[8]; uniform float uGrassFar; uniform sampler2D tLit; uniform vec4 uMask; varying float vAsh; uniform float uAshes;
 varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen;${kind === 'bush' ? ' varying float vTip;' : ''}\n${INSTANCE}${WIND}`],
   ['#include <beginnormal_vertex>', 'vec3 objectNormal = turn(normal);'],
   ['#include <begin_vertex>', `float iS = iA.w;
     ${kind === 'grass' ? `{ float d = distance(iA.xyz, uEye), reach = uGrassFar * (1.0 - 0.86 * pow(iB.w, 0.42)); iS *= smoothstep(reach, reach * 0.72, d);
 }` : ''}
     vec3 transformed = blow(turn(position${kind === 'grass' ? ' * vec3(1.15, 0.92 + 0.5 * iB.w, 1.15)' : ''}) * iS + iA.xyz, aWind * ${kind === 'tree' ? '1.0' : kind === 'grass' ? 'iS * 1.5' : 'iA.w'}, iB.w, ${kind === 'grass' ? '0.12' : '0.0'});
+    ${tilt ? 'transformed.y += dot(transformed.xz - iA.xz, iU);' : ''}
+    ${kind === 'grass' ? `float down = 0.0;                           // seen from above a tuft is a star of dark blades: there it lies over, away from the eye, and its roots take the tone of the ground
+    { vec3 toE = uEye - iA.xyz; float far = length(toE.xz); down = smoothstep(0.30, 0.75, toE.y / max(length(toE), 0.1)); float up = max(transformed.y - iA.y, 0.0); transformed.xz -= toE.xz / max(far, 0.2) * up * 0.95 * down; transformed.y -= up * 0.30 * down; }` : ''}
     vSheen = ${kind === 'grass' ? 'gustAt(iA.xz) * aWind' : '0.0'};
     vAsh = uAshes * ${kind === 'grass' ? '(0.34 + 0.52 * aWind)' : kind === 'bush' ? 'smoothstep(0.15, 1.0, objectNormal.y) * 0.42 * (1.0 - 0.65 * aWind); vTip = aWind' : 'smoothstep(0.15, 1.0, objectNormal.y) * 0.42'};
     ${kind === 'tree' ? '' : `for (int i = 0; i < 8; i++) {                              // under a foot everything gives way: outwards and down
       vec4 f = uFeet[i];
       if (f.w > 0.0) { vec2 fd = transformed.xz - f.xz; float fl = length(fd), fk = 1.0 - smoothstep(f.w * 0.30, f.w, fl), up = max(transformed.y - iA.y, 0.0);
-        if (up < 1.3) { transformed.xz += fd / max(fl, 0.05) * fk * min(up, 0.6) * 0.75; transformed.y -= up * fk * 0.72; } }
+        if (up < 1.3) { ${tilt ? 'transformed.y -= up * fk * 0.45;' : 'transformed.xz += fd / max(fl, 0.05) * fk * min(up, 0.6) * 0.75; transformed.y -= up * fk * 0.72;'} } }
+    }
+    for (int i = 0; i < 4; i++) {                              // where a blow will land everything lies flat
+      vec4 l = uPress[i * 2]; vec2 rs = uPress[i * 2 + 1].xy;
+      if (rs.y > 0.0) { vec2 ab = l.zw - l.xy, ap = iA.xz - l.xy; float at = clamp(dot(ap, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0), fk = rs.y * (1.0 - smoothstep(rs.x + 0.10, rs.x + 0.55, length(ap - ab * at))), up = max(transformed.y - iA.y, 0.0);
+        transformed.y -= up * fk * 0.90; transformed.xz += (transformed.xz - iA.xz) * fk * 0.35; }
     }`}
-    vU = aUv${kind === 'tree' ? '' : ' + iU'}; vC = aCol.rgb * 1.992 * iB.z; vFade = ${kind === 'grass' ? '1.0' : 'iB.w'}; vWarm = 0.0;
+    vU = aUv${kind === 'tree' || tilt ? '' : ' + iU'}; vC = aCol.rgb * 1.992 * iB.z; vFade = ${kind === 'grass' ? '1.0' : 'iB.w'}; vWarm = 0.0;
     ${kind === 'grass' ? `{ vec2 q = iA.xz; vec4 lq = texture2D(tLit, q * uMask.xy); float big = texture2D(tMask, q * 0.021 + 0.37).a, mid = texture2D(tMask, q * 0.13 + 0.11).a;
-      vC *= vec3(0.585, 0.755, 0.68) * mix(vec3(0.72, 0.76, 0.76), vec3(1.24, 1.18, 1.02), big) * (0.80 + 0.42 * mid) * mix(lq.g, 1.0, 0.25); vWarm = lq.r; vAsh *= lq.b; }` : ''}`],
+      vC *= vec3(0.585, 0.755, 0.68) * mix(vec3(0.72, 0.76, 0.76), vec3(1.24, 1.18, 1.02), big) * (0.80 + 0.42 * mid) * mix(lq.g, 1.0, 0.25) * (1.0 + 0.75 * down * (1.0 - aWind)); vWarm = lq.r; vAsh *= lq.b;
+      vC *= mix(vec3(1.0), vec3(0.84, 1.03, 0.98), smoothstep(0.10, 0.6, 1.0 - lq.a * 2.0)); }           // heath: less brick, more grey rose` : ''}`],
 ];
-const LEAF_UNI = ['uSoft', 'uFeet', 'uTime', 'uEye', 'uGrassFar', 'tMask', 'tLit', 'uMask', 'tPlants', 'uSight', 'uWarm', 'uFlick'];
+const LEAF_UNI = ['uSoft', 'uFeet', 'uPress', 'uTime', 'uEye', 'uGrassFar', 'tMask', 'tLit', 'uMask', 'tPlants', 'uSight', 'uWarm', 'uFlick'];
 
 /** kind: 'tree' (crowns), 'bush' (ferns, shrubs, weeds) or 'grass' (shrinks away with distance, coloured like the ground). */
-export function leafMaterial(kind, through = 0.6) {
+export function leafMaterial(kind, through = 0.6, tilt = false) {          // tilt: iU holds the slope of the ground instead of another picture
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
   const uni = { ...pick(...LEAF_UNI), uThrough: { value: through } };
-  return patch(m, `leaf-${kind}`, uni, LEAF_VERT(kind), [
+  return patch(m, `leaf-${kind}${tilt ? 'Tilt' : ''}`, uni, LEAF_VERT(kind, tilt), [
     ['#include <common>', `#include <common>\nuniform sampler2D tPlants; uniform vec3 uWarm; uniform float uFlick; uniform float uSoft; varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; varying float vSheen; varying float vAsh; uniform sampler2D tMask;${kind === 'bush' ? ' varying float vTip;' : ''}\n${SIGHT_PARS}${HASH}`],
-    ['#include <clipping_planes_fragment>', `${kind === 'grass' ? '' : FADE}${sightBody(kind === 'grass' ? '0.5, 2.2' : '0.6, 2.4', 0.1)}`],
+    ['#include <clipping_planes_fragment>', `${kind === 'grass' ? '' : FADE}${kind === 'tree' ? sightBody('1.0, 3.4', 0.04).replace('(uSight.w * sAt)', '(uSight.w * 2.2 * sAt)') : sightBody(kind === 'grass' ? '0.5, 2.2' : '0.6, 2.4', 0.1)}`],
     ['#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${LEAF_LIGHT}`],
     ['#include <map_fragment>', `${CUT(kind === 'bush' ? '(0.42 + 0.40 * vTip * min(lm * 0.33, 1.0))' : '0.42', kind === 'grass' ? '0.10' : kind === 'tree' ? '0.15' : '0.22')} vec3 leaf = lT.rgb;
       ${kind === 'grass' ? 'float lum = dot(leaf, vec3(0.30, 0.55, 0.15)); leaf = mix(leaf, vec3(lum) * vec3(1.0, 1.0, 0.90), 0.70 * smoothstep(0.08, 0.30, lum)) * (1.0 - 0.44 * smoothstep(0.12, 0.40, lum));          // seed heads are pale straw, not gold' : ''}
@@ -583,9 +604,9 @@ void main() {
   vec3 wind = vec3(0.86, 0.0, -0.51) * 0.16 * max(d.y, 0.0);
   vec3 c = mix(skyAt(normalize(d - wind * (f0 - 0.5)), 0.0), skyAt(normalize(d - wind * (f1 - 0.5)), 0.0), abs(f0 * 2.0 - 1.0));
   if (uSkyMix.w > 0.01 && d.y > 0.05) {                               // the first stars, only where the sky is open and dark
-    vec3 q = d * 86.0, cell = floor(q); float h = h1(dot(cell, vec3(1.0, 57.0, 113.0)));
-    vec3 at = cell + 0.5 + 0.32 * vec3(h1(h * 91.0), h1(h * 47.0), h1(h * 23.0)) - 0.16;
-    float star = smoothstep(0.17, 0.03, length(q - at)) * step(0.945, h) * (0.35 + 0.65 * h1(h * 311.0)) * (0.78 + 0.22 * sin(uTime * (2.0 + 4.0 * h1(h * 17.0)) + h * 60.0));
+    vec2 q = d.xz / (1.0 + d.y) * 62.0, cell = floor(q); float h = h1(dot(cell, vec2(1.0, 57.0))), big = h1(h * 311.0); big *= big;      // many faint ones, few bright ones
+    vec2 at = cell + 0.5 + 0.56 * (vec2(h1(h * 91.0), h1(h * 47.0)) - 0.5);
+    float star = smoothstep(max(0.055 + 0.075 * big, 1.15 * length(fwidth(q)) * 0.7071), 0.0, length(q - at)) * step(0.915, h) * (0.035 + 0.965 * big * big) * (0.80 + 0.20 * sin(uTime * (2.0 + 4.0 * h1(h * 17.0)) + h * 60.0));
     c += vec3(0.80, 0.90, 1.10) * star * uSkyMix.w * 3.4 * smoothstep(0.06, 0.36, d.y) * smoothstep(0.60, 0.12, dot(c, vec3(0.333)));
   }
   // low scud, dark against the sky and lit from below towards the sun

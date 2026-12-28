@@ -9,6 +9,7 @@ import { G } from '../../src/core/ctx.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
 import { createFoes } from './foes.js';
 import { loadAsset } from './glb.js';
+import { U as WORLD } from './worldMaterials.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -104,10 +105,15 @@ function createWarnings({ root, groundAt, spark, count }) {
       u.uShape.value = SHAPES[shape] ?? 0; u.uDim.value.set(line ? width * 0.5 : r, line ? len : half, 0, 0); u.uColor.value.set(color); if (line) u.uColor.value.multiplyScalar(0.42); u.uSeed.value = Math.random() * 7;
       p.rim = shape === 'line' ? (q) => [q < 0.5 ? -width / 2 : width / 2, (q * 2 % 1) * len] : shape === 'cone' && half < 1.5 ? (q) => (q < 0.34 ? [-Math.sin(half) * r * q * 3, Math.cos(half) * r * q * 3] : q < 0.68 ? [Math.sin(half) * r * (q - 0.34) * 3, Math.cos(half) * r * (q - 0.34) * 3] : [Math.sin((q * 6.25 - 5.25) * half) * r, Math.cos((q * 6.25 - 5.25) * half) * r]) : (q) => [Math.sin(q * TAU) * r, Math.cos(q * TAU) * r];
       p.size = line ? len * 2 : r * 6; p.x = x; p.z = z; p.si = si; p.co = co; p.tone = [u.uColor.value.r * 7 + 1.5, u.uColor.value.g * 7 + 0.8, u.uColor.value.b * 7 + 0.1];
+      // the ground that plants leave free: from one end to the other and how far around (the shader of the plants reads it)
+      if (line) { const h = width / 2; p.press = [x + si * Math.min(h, len / 2), z + co * Math.min(h, len / 2), x + si * Math.max(len / 2, len - h), z + co * Math.max(len / 2, len - h), h]; }
+      else if (round || half > 1.5) p.press = [x, z, x, z, r];
+      else { const h = Math.min(r * 0.52, Math.max(0.6, r * Math.sin(half) * 0.72)); p.press = [x + si * h * 0.8, z + co * h * 0.8, x + si * (r - h), z + co * (r - h), h]; }
       p.live = true; p.t = 0; p.dur = Math.max(0.05, dur); p.out = 0; const ticket = ++p.ticket;
       return { cancel() { if (p.live && p.ticket === ticket && !p.out) p.out = 1e-4; } };
     },
     update(dt) {
+      let lies = 0; const flat = WORLD.uPress.value;
       for (const p of list) {
         if (!p.live) { p.mesh.visible = false; continue; }
         p.t += dt; if (p.t > p.dur && !p.out) p.out = 1e-4;
@@ -115,13 +121,15 @@ function createWarnings({ root, groundAt, spark, count }) {
         const u = p.u; u.uGrow.value = clamp(p.t / p.dur, 0, 1); u.uTime.value += dt; u.uShow.value = smooth(0, Math.min(0.14, p.dur * 0.3), p.t) * (1 - smooth(0, 0.22, p.out));
         if (p.out > 0.22) p.live = false;
         p.mesh.visible = p.live;
+        if (p.live && !p.friend && lies < 4) { flat[lies * 2].fromArray(p.press); flat[lies * 2 + 1].set(p.press[4], smooth(0, 0.18, p.t) * (1 - smooth(0.05, 0.22, p.out)), 0, 0); lies++; }
         if (p.live && !p.out && dt > 0 && !p.friend) for (let i = count(dt * p.size * (2.2 + 4 * u.uGrow.value)); i > 0; i--) {                // embers rise from the rim: seen in tall grass as well
           const [a, b] = p.rim(Math.random()), wx = p.x + p.co * a + p.si * b, wz = p.z - p.si * a + p.co * b;
           spark(wx, groundAt(wx, wz, 0) + 0.05, wz, rnd(-0.15, 0.15), rnd(0.5, 1.5), rnd(-0.15, 0.15), rnd(0.45, 0.95), rnd(0.006, 0.013), p.tone, 1, false);
         }
       }
+      while (lies < 4) flat[lies++ * 2 + 1].y = 0;
     },
-    clear() { for (const p of list) { p.live = false; p.mesh.visible = false; } },
+    clear() { for (const p of list) { p.live = false; p.mesh.visible = false; } for (let i = 0; i < 4; i++) WORLD.uPress.value[i * 2 + 1].y = 0; },
   };
 }
 
@@ -198,12 +206,12 @@ async function spearShape() {
   return { geometry: g, material: m, reach: tip.distanceTo(at) };
 }
 function createSpears(root, kit) {
-  const list = []; let mesh = null, reach = 0.95, asked = false;
+  const list = []; let mesh = null, reach = 0.95, asked = false, rehearse = 0;      // rehearse: seconds one spear lies unseen under the ground, so that the first throw finds every shader ready (his shadow has one of its own)
   const ask = () => {
     if (asked) return; asked = true;
     spearShape().then((s) => {
       if (!s) return; reach = s.reach;
-      mesh = new THREE.InstancedMesh(s.geometry, s.material, SPEARS); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'real:fx:spears'; root.add(mesh); kit.warm?.(mesh);
+      mesh = new THREE.InstancedMesh(s.geometry, s.material, SPEARS); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'real:fx:spears'; root.add(mesh); Promise.resolve(kit.warm?.(mesh)).catch(() => {}).then(() => { rehearse = 1.2; });
     }).catch((err) => { console.warn(`[pilot] no spear: ${err?.message ?? err}`); });
   };
   return {
@@ -233,6 +241,7 @@ function createSpears(root, kit) {
         if (s.stuck) { const a = 0.07 * Math.exp(-s.stuck * 6) * Math.sin(s.stuck * 55); _q.multiply(_qa.setFromAxisAngle(_v.set(1, 0, 0), a)); } else _q.multiply(_qa.setFromAxisAngle(Z, s.t * 9));
         mesh.setMatrixAt(n++, _m.compose(s.pos, _q, _s.setScalar(s.size)));
       }
+      if (rehearse > 0 && !n && G.player) { rehearse -= dt; mesh.setMatrixAt(n++, _m.makeTranslation(G.player.pos.x, G.player.pos.y - 3, G.player.pos.z)); }
       mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true;
     },
     clear() { list.length = 0; if (mesh) mesh.visible = false; },
@@ -271,9 +280,10 @@ export function createFoeEffects(kit) {
     for (let i = count(5); i > 0; i--) puff(x + rnd(-0.4, 0.4), y + 0.1, z + rnd(-0.4, 0.4), rnd(-0.4, 0.4), rnd(0.5, 1.3), rnd(-0.4, 0.4), rnd(0.9, 1.6), 0.3, rnd(0.7, 1.1), PALE, 0.5, { drag: 1.8 });
   }
   function rising(a, s, dt) {
-    s.rise += dt; const k = clamp(s.rise / 0.85, 0, 1), u = s.uFade;
+    s.rise += dt; const k = clamp(s.rise / 0.70, 0, 1), u = s.uFade, arms = a.visual.real?.weapons ?? [], grown = a.alive && u ? smooth(0.40, 0.75, k) : 1;
+    for (const w of arms) w.from.scale.setScalar(Math.max(0.001, grown));                                                  // the weapon comes with the hand, not before it
     if (!a.alive || !u) { s.rise = 0; return; }
-    u.value = k < 1 ? smooth(0, 1, k) * 0.999 : 1;
+    u.value = k < 1 ? 0.06 + 0.939 * k : 1;
     if (k < 1) for (let i = count(dt * 55); i > 0; i--) { const q = rnd(0, TAU), r = 0.55 * (1 - k * 0.5); bit(kit.FLAKE, a.pos.x + Math.sin(q) * r, a.pos.y + k * a.height * rnd(0.6, 1.1), a.pos.z + Math.cos(q) * r, Math.cos(q) * 1.4 - Math.sin(q), rnd(0.3, 1.1), -Math.sin(q) * 1.4 - Math.cos(q), rnd(0.4, 0.8), rnd(0.012, 0.03), 1, { fall: 0, drag: 1.2, turb: 2 }); }
     else s.rise = 0;
   }

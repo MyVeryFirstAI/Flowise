@@ -1,5 +1,6 @@
 // Files of the realistic world: loads them once, unpacks world.glb and packs the picture layers into array textures.
 import * as THREE from '../../src/three.js';
+import { unpack } from './unpack.js';                    // untouched when glb.js has already done it
 
 const DIR = new URL('../assets/world/', import.meta.url).href;
 export const GROUND_LAYERS = 8, SOLID_LAYERS = 18, ROCK_LAYERS = 4;
@@ -106,7 +107,7 @@ export async function loadTextures(tier, touch) {
 
 /** world.glb → { parts: {name: {solid?, leaf?}}, forest } with plain arrays per part: pos, nor, uv, col, dat, index, tris. */
 export async function loadModels(name = 'world.glb') {
-  const buf = await (await grab(name)).arrayBuffer(), head = new DataView(buf), len = head.getUint32(12, true);
+  const buf = await unpack(await (await grab(name)).arrayBuffer()), head = new DataView(buf), len = head.getUint32(12, true);
   const g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, len))), bin = 28 + len;
   const parts = {};
   for (const node of g.nodes) {

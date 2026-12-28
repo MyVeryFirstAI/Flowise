@@ -879,6 +879,39 @@ for d_, r in ((-.086, .0115), (-.0905, .0135), (-.098, .0215), (-.110, .0240), (
     G.append([at(d_, r * math.cos(x), r * .82 * math.sin(x)) for x in np.linspace(0, 2 * math.pi, 12, endpoint=False)])
 sword_part('pommel', np.array(G), 'steel', flip=True)
 
+# ---- scabbard on his back: stays there when the sword is drawn, lies along the line on which the game hangs the sheathed sword -------------
+STOW_Q = np.array([.4841563, .1608723, .2711979, .8161890])              # turn of the sheathed sword against the chest (x y z w, weapons.js 'sword'.stow in the slot 'back')
+STOW_AT = np.array([-.160, .165])                                        # its grip beside and above the chest joint (m)
+_qv = lambda v: v + 2 * np.cross(STOW_Q[:3], np.cross(STOW_Q[:3], v) + STOW_Q[3] * v)
+SD, SE, SF = (_qv(x) for x in (D, EDGE, FLAT))
+_coat = Surface(rig.to_rest('chest', coat_v), tri_faces(trunk))
+_line = [np.r_[P['chest'][:2] + STOW_AT, 0] + SD * d_ for d_ in np.linspace(L0, L1, 30)]
+_gap = []
+for q_ in _line:                                                         # how far behind the joint the coat reaches along that line
+    if q_[1] > Y_BELT + .02 and abs(q_[0]) < .17:
+        _gap.append(_coat.out(V(q_[0], q_[1], P['chest'][2]), V(0, 0, -1), .5)[2] - q_[2])
+STOW_Z = min(_gap) - .013 - P['chest'][2]
+SO = P['chest'] + V(*STOW_AT, STOW_Z)
+log('sheathed sword: along', SD.round(2), 'behind the chest', round(float(STOW_Z), 3), 'coat', np.round(_gap, 3).tolist())
+sat = lambda d_, e=0.0, x=0.0: SO + SD * d_ + SE * e + SF * x
+
+
+def tube(rows, n=8, pow_=.8):
+    """Flat oval tube: rows of (place along the sword, half width, half thickness)."""
+    c_ = [2 * math.pi * k / n for k in range(n)]
+    return np.array([[sat(d_, w_ * math.copysign(abs(math.cos(x)) ** pow_, math.cos(x)), t_ * math.copysign(abs(math.sin(x)) ** pow_, math.sin(x))) for x in c_] for d_, w_, t_ in rows])
+
+
+def on_back(name, G, kind, flip=False):
+    add(name, 'leather_metal', rig.to_bind('chest', G), 'chest', wrap=True, flip=flip, kind=kind)
+
+
+on_back('sheath', tube([(L0 + .012, .0265, .0050), (L0 + .012, .0315, .0085), (.35, .0290, .0080), (.62, .0262, .0074), (.86, .0225, .0066), (L1 - .03, .0170, .0058), (L1 + .012, .0085, .0045), (L1 + .015, .001, .001)]), 'strap')
+on_back('sheath_mouth', tube([(L0 + .010, .0300, .0070), (L0 + .010, .0338, .0106), (L0 + .046, .0332, .0102), (L0 + .046, .0300, .0076)]), 'brass_dark')
+on_back('sheath_tip', tube([(L1 - .075, .0165, .0055), (L1 - .075, .0210, .0085), (L1 - .02, .0180, .0078), (L1 + .016, .0095, .0062), (L1 + .021, .001, .001)]), 'brass_dark')
+for k_, d_ in enumerate((.24, .40)):                                     # two loops of the shoulder strap hold it
+    on_back(f'sheath_loop{k_}', tube([(d_ - .014, .0300, .0080), (d_ - .013, .0345, .0125), (d_ + .013, .0342, .0122), (d_ + .014, .0300, .0080)]), 'belt')
+
 # ---- sockets -----------------------------------------------------------------------------------------------------------------------------
 rig.socket('weaponTip', 'w_sword', at(L1))
 rig.socket('handR', 'handR', P['w_sword'], rig.rig_socket_rot('handR'))
@@ -891,6 +924,8 @@ for n_, b_ in (('back', 'chest'), ('chest', 'chest'), ('lantern', 'lanternPivot'
         o_ = SC.out(P['chest'] + V(0, .02, 0), V(0, 0, 1)) - P['chest'] + V(0, 0, .01)
     if n_ == 'back':
         o_ = SC.out(P['chest'] + V(0, .05, 0), V(0, 0, -1)) - P['chest'] - V(0, 0, .02)
+        log('socket back', o_.round(4))
+        o_ = V(o_[0], o_[1], STOW_Z + .030)
     rig.socket(n_, b_, P[b_] + o_, sk_.get('rot'))
 top_y = body.v[B.verts_of('body'), 1].max()
 rig.socket('head', 'head', V(0, top_y + P['head'][1] - J['head'][1] + .02, J['head'][2] - .02))
@@ -908,7 +943,7 @@ mouth_f = bf[is_mouth]
 hand_f = bf[is_hand & (bc[:, 0] < 0)]
 UNIT = 'expression/units/caucasian'
 MORPH = {'blink': {'expression/units/caucasian/eye-left-closure': 1, 'expression/units/caucasian/eye-right-closure': 1},
-         'browUp': {'expression/units/caucasian/eyebrows-left-up': .9, 'expression/units/caucasian/eyebrows-right-up': 1},
+         'browUp': {f'{UNIT}/eyebrows-left-up': .50, f'{UNIT}/eyebrows-right-up': .60, f'{UNIT}/eyebrows-left-inner-up': .55, f'{UNIT}/eyebrows-right-inner-up': .60},
          'browDown': {'expression/units/caucasian/eyebrows-left-down': 1, 'expression/units/caucasian/eyebrows-right-down': .9},
          'smile': {'expression/units/caucasian/mouth-corner-puller': .8, 'expression/units/caucasian/mouth-elevation': .2},
          'mouthOpen': {'expression/units/caucasian/mouth-open': .8},
@@ -954,7 +989,7 @@ def skin_uv(uv, hand):
 
 
 log('faces: head', len(head_f), 'mouth', len(mouth_f), 'hand', len(hand_f))
-HAIRLINE = (np.radians([0, 14, 28, 42, 56, 68, 78, 88, 100, 112, 128, 150, 180]), np.array([.062, .064, .071, .066, .049, .034, .021, .004, -.014, -.030, -.066, -.080, -.084]))
+HAIRLINE = (np.radians([0, 14, 28, 42, 56, 68, 78, 88, 100, 112, 128, 150, 180]), np.array([.061, .062, .066, .061, .047, .033, .021, .004, -.014, -.030, -.066, -.080, -.084]))
 
 
 def hair_height(p):
@@ -982,13 +1017,12 @@ for name, fs, hand in (('head', head_f, False), ('mouth', mouth_f, 'mouth'), ('h
         front = np.maximum(front, .75 * (np.abs(p.pos[:, 0]) > .072) * (np.abs(p.pos[:, 1] - EY) < .06))          # ears
         neck_ = np.clip(1 - smoothstep(EY - .095, EY - .075, p.pos[:, 1]), 0, 1)
         front = np.maximum(front, neck_)                                   # the open edge of the neck must not be pulled out of the neckcloth
-        p = decimate_part(p, 1 - .86 * (1 - front[p.tris].mean()), front, 1.0) if not ULTRA else p
+        p = thin_open(p, 1 - .86 * (1 - front[p.tris].mean()), front, 1.0) if not ULTRA else p
     else:
-        lips_ = smoothstep(-.022, -.012, p.pos[:, 2] - p.pos[:, 2].max()) if name == 'mouth' else None
-        p = decimate_part(p, (.38 if name == 'handR' else .36) * (2 if ULTRA else 1), lips_)
+        p = mouth_lining(p, body, mouth_f, head_f, 1.0, ULTRA) if name == 'mouth' else decimate_part(p, .38 * (2 if ULTRA else 1))
     p.zone = name
     skin_parts.append(p)
-skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, SKIN_TEETH, SKIN_TONGUE, fine=ULTRA, drop=.0030, forward=.0060)
+skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, SKIN_TEETH, SKIN_TONGUE, fine=ULTRA, drops=(.0036, .0042), hide=.0034)
 EYES = {}
 for s in 'LR':
     G, c, r, th = eyeball(body, s.lower(), *((11, 24) if ULTRA else (8, 14)))
@@ -1085,8 +1119,8 @@ lock_grey = lambda R: np.exp(-((R[:, 0] - .027) / .0065) ** 4) * (R[:, 2] - HC[2
 
 def layer(keep, radius, length, lift, width, lanes, depth, start=.003, short=(.5, .36), **kw):
     """One layer of locks: which roots, how far apart, size, texture lanes. short = length at the sides / at the nape."""
-    i = np.nonzero(keep & (hh_ > start) & ~behind)[0]
-    i = i[poisson(cand[i], radius * (1 if ULTRA else 1.40))]
+    i = np.nonzero(keep & (hh_ > start - .004 + .016 * r_.random(len(hh_)) ** 1.5) & ~behind)[0]        # no straight edge: some roots stand before the others
+    i = i[poisson(cand[i], radius * (1 if ULTRA else 1.56))]
     n = len(i)
     L = length * ragged(n) * np.where(side_[i], short[0], 1) * np.where(nape_[i], short[1], 1) * np.where(burn_z[i], .42, 1)
     H = lift * r_.uniform(.45, 1.25, n) * lerp(.34, 1, up_[i]) * (1 + .8 * front_[i])
@@ -1108,9 +1142,9 @@ LAYERS = [         # combed back with the fingers: every lock lies on the ones b
 if ULTRA:
     LAYERS.append((layer(~burn_z, .0180, .104, .0148, .022, ('thin1', 'thin0'), 1.0, .004, segs=6, roll=.25, noise=.32, free=.9, taper=.5, stand=.6), 2))
 # thin short hairs along the hairline, three wisps that have slipped onto the brow
-i_ = np.nonzero((hh_ > -.003) & ((hh_ < .008) | burn_z) & ~nape_)[0]
-i_ = i_[poisson(cand[i_], sg(.0045, .0075))]
-c_ = [q for q in grow_locks(SCALP, cand[i_], comb, r_.uniform(.016, .036, len(i_)), r_.uniform(.001, .004, len(i_)), .012, layer=.8, segs=sg(4, 3), rng_=r_, roll=.2, stand=.25, noise=.30, grey=lock_grey(cand[i_])) if clear_of_ear(q)]
+i_ = np.nonzero((hh_ > -.004 + .004 * r_.random(len(hh_))) & ((hh_ < .013) | burn_z) & ~nape_)[0]
+i_ = i_[poisson(cand[i_], sg(.0040, .0062))]
+c_ = [q for q in grow_locks(SCALP, cand[i_], comb, r_.uniform(.018, .046, len(i_)), r_.uniform(.001, .004, len(i_)), .012, layer=.55, segs=sg(4, 3), rng_=r_, roll=.2, stand=.25, noise=.30, grey=lock_grey(cand[i_])) if clear_of_ear(q)]
 for q in c_:
     q['from'] = .35
 wisp = []
@@ -1302,6 +1336,7 @@ def paint_skin(size, ao=None):
     beard = np.clip(1 - smoothstep(-.066, -.036, fy - .20 * np.maximum(ax - .030, 0) - .35 * smoothstep(.045, .075, ax) * .06), 0, 1)
     beard *= 1 - .92 * np.exp(-((fx / .026) ** 4 + ((fy + .073) / .0088) ** 4))            # lips
     beard *= 1 - .55 * np.exp(-(((ax - .036) / .012) ** 2 + ((fy + .058) / .014) ** 2))    # thinner beside the mouth
+    beard *= 1 - .62 * smoothstep(.036, .066, ax + (n1 - .5) * .020) * smoothstep(-.105, -.050, fy)      # thins out over the cheek towards the ear: an even patch looked like soot
     beard *= smoothstep(EY - .175, EY - .125, p[..., 1]) * (1 - smoothstep(.0, .02, -fz - .005)) * head
     beard *= .62 + .38 * np.clip(g(0, -.105, .085, .045) + g(0, -.052, .10, .022), 0, 1) + (n1 - .5) * .5
     beard = np.clip(beard, 0, 1)
@@ -1315,15 +1350,15 @@ def paint_skin(size, ao=None):
         if rr.random() > beard[y_, x_] ** 1.2:
             continue
         L_, a_ = rr.uniform(3, 7.5) * fsize, math.pi / 2 + rr.normal(0, .45) + (x_ / size - .5) * 1.2
-        d.line([x_, y_, x_ + math.cos(a_) * L_, y_ + math.sin(a_) * L_], fill=int(rr.uniform(70, 235)), width=1)
+        d.line([x_, y_, x_ + math.cos(a_) * L_, y_ + math.sin(a_) * L_], fill=int(rr.uniform(60, 210)), width=1)
     hairs = np.asarray(im, np.float32) / 255
-    col = lerp(col, col * np.array([.80, .82, .87]), (beard * .55)[..., None])
+    col = lerp(col, col * np.array([.80, .82, .87]), (beard * .40)[..., None])
     grey = .35 * g(0, -.108, .09, .02) * (n2 > .5)
     col = lerp(col, lerp(np.array([.115, .085, .068]), np.array([.55, .52, .48]), grey[..., None]), (hairs * .72)[..., None])
     # shaved shadow at the hairline and under the hair
     hh2 = np.where(head, hair_height(p), -1)
     earm = (np.abs(fx) > .060) * (1 - smoothstep(.8, 1.1, np.hypot((p[..., 1] - EAR[1] + .003) / .038, (p[..., 2] - EAR[2] - .004) / .024)))
-    sc_ = (1 - earm) * np.clip(smoothstep(-.003, .022, hh2 + (n2 - .5) * .014), 0, 1)
+    sc_ = (1 - earm) * np.clip(smoothstep(-.005, .026, hh2 + (n2 - .5) * .022), 0, 1)
     st_, cover_ = comb_paint(p, smoothstep(.12, .75, sc_) * M, fsize)
     whl = np.exp(-((fx - .031) / .007) ** 4) * smoothstep(.03, .05, fz) * (fy > .04)
     strand = lerp(np.array([.045, .033, .027]), np.array([.19, .138, .105]), st_[..., None])
@@ -1399,7 +1434,7 @@ def paint_skin(size, ao=None):
         occ = occ.copy()
         occ[y_:y_ + es, x_:x_ + es] = np.maximum(occ[y_:y_ + es, x_:x_ + es], .75)
     for sl_, c_ in paint_mouth(size, SKIN_TEETH, SKIN_TONGUE):
-        col[sl_], rough[sl_], nor[sl_], M[sl_], occ[sl_] = c_, .38, (.5, .5, 1), True, .50
+        col[sl_], rough[sl_], nor[sl_], M[sl_], occ[sl_] = c_, np.where(c_.max(-1) < .21, .95, .38), (.5, .5, 1), True, .50
     mo = Zn == 2
     rough[mo], occ = .55, occ.copy()
     occ[mo] = .35

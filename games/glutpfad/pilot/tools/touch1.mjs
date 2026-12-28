@@ -4,9 +4,9 @@
 // and menus are readable (size of letters, nothing cut off, nothing outside); an unprotected hero is hurt, falls and gets up.
 import fs from 'node:fs';
 import path from 'node:path';
-import { openPilot, parseArgs, MOBILE, ROOT } from './lib.mjs';
+import { outDir, openPilot, parseArgs, MOBILE, ROOT } from './lib.mjs';
 
-const args = parseArgs(), hero = args.hero ?? 'elf', dir = args.out ? path.resolve(ROOT, args.out) : null;
+const args = parseArgs(), hero = args.hero ?? 'elf', dir = args.out ? outDir(args.out) : null;
 let [w, h] = args.size ? args.size.split('x').map(Number) : [MOBILE.width, MOBILE.height];
 if (args.upright) [w, h] = [Math.min(w, h), Math.max(w, h)];
 if (dir) fs.mkdirSync(dir, { recursive: true });

@@ -23,7 +23,9 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   return args;
 }
-export function outPath(file) { const abs = path.resolve(ROOT, file); fs.mkdirSync(path.dirname(abs), { recursive: true }); return abs; }
+/** A folder for pictures; settings of the page given in its place are a slip of the pen. */
+export function outDir(name) { if (/[?&=]/.test(name)) { console.error(`--out wants a folder, not settings of the page: ${name} (those go behind --url)`); process.exit(2); } return path.resolve(ROOT, name); }
+export function outPath(file) { const abs = outDir(file); fs.mkdirSync(path.dirname(abs), { recursive: true }); return abs; }
 
 /** Serve the game folder; `mounts` maps URL folders to other folders. Notes every file that is asked for. */
 export function serve(mounts = {}) {
@@ -50,6 +52,7 @@ export function serve(mounts = {}) {
 /** Both pages. @param {{file?:string, viewport?:object, mobile?:boolean, dpr?:number, query?:object, wait?:boolean}} o `file`: pilot.html or kapitel1.html; `query.assets` may be a folder on disk */
 export async function openPilot(o = {}) {
   const query = { hooks: 1, touch: o.mobile ? 1 : 0, ...o.query }, mounts = {};
+  if (!query.hooks) delete query.hooks;                     // the page as players have it
   if (query.assets && path.isAbsolute(query.assets)) { mounts.testassets = query.assets; query.assets = 'testassets'; }
   const server = await serve(mounts), browser = await chromium.launch();
   const context = await browser.newContext({ viewport: o.viewport ?? DESKTOP, deviceScaleFactor: o.dpr ?? 1, ...(o.mobile ? { hasTouch: true, isMobile: true } : {}) });
@@ -86,6 +89,11 @@ export const GPU_LEDGER = (context) => context.addInitScript(() => {
   wrap('texStorage3D', (gl, [t, l, f, w, h, d]) => set(at(t), w * h * d * (size[f] ?? 4) * (l > 1 ? 1.333 : 1), `${w}×${h}×${d} ${f.toString(16)}${l > 1 ? ' mips' : ''}`));
   wrap('texImage2D', (gl, a) => { const [t, l, f] = a; if (l || a.length < 9 || !a[3]) return; set(at(t), a[3] * a[4] * (size[f] ?? 4) * (t >= 0x8515 && t <= 0x851a ? 6 : 1), `${a[3]}×${a[4]} ${f.toString(16)} plain`); });
   wrap('deleteTexture', (gl, [x]) => set(x, 0));
+  // models: what lies in vertex and index buffers
+  let vb = new Map(); M.buffers = 0; const held = new WeakMap();
+  wrap('bindBuffer', (gl, [t, x]) => vb.set(t, x));
+  wrap('bufferData', (gl, [t, d]) => { const x = vb.get(t); if (!x || t === 0x88eb || t === 0x88ec) return; const n = typeof d === 'number' ? d : d?.byteLength ?? 0; M.buffers += n - (held.get(x) ?? 0); held.set(x, n); });
+  wrap('deleteBuffer', (gl, [x]) => { if (x) { M.buffers -= held.get(x) ?? 0; held.delete(x); } });
   let rb = null;
   wrap('bindRenderbuffer', (gl, [, x]) => { rb = x; });
   wrap('renderbufferStorage', (gl, [, f, w, h]) => set(rb, w * h * (size[f] ?? 4), `buffer ${w}×${h} ${f.toString(16)}`));

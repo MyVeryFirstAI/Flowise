@@ -55,6 +55,24 @@ export function createQuality(o) {
   }
 
   /** A tier by hand. Ultra (and the way back) changes files, shaders and shadows: behind the curtain, with progress before. */
+  /** Programs on the graphics card before "ultra" came; what was linked for it alone goes with it. three.js keeps every program a material ever had. */
+  let plain = null;
+  const RICH = /\|ultra/;                                 // light.js marks what it changes for "ultra"
+  const linked = () => [...(G.renderer?.three.info.programs ?? [])];
+  /** Lets three.js itself drop the programs of `late` that nothing on the screen uses. Materials that had one are disposed and set up anew by the next
+   *  picture; every other program is held meanwhile, so nothing is linked again. @returns {() => void} call it after that picture */
+  function forget(late) {
+    const { properties, info } = G.renderer.three, old = new Set(late), mats = new Set();
+    G.scene.traverse((m) => { for (const x of [m.material, m.customDepthMaterial, m.customDistanceMaterial].flat()) if (x) mats.add(x); });
+    const sets = [...mats].map((m) => [m, properties.get(m)]).filter(([, p]) => p.programs);
+    for (const [, p] of sets) if (p.currentProgram && !RICH.test(p.currentProgram.cacheKey)) old.delete(p.currentProgram);
+    const gone = sets.filter(([, p]) => [...p.programs.values()].some((x) => old.has(x)));
+    for (const [m, p] of gone) if (m.isShaderMaterial) for (const x of p.programs.values()) old.add(x);           // three.js numbers their text anew: the old program would never be found again
+    const held = info.programs.filter((p) => !old.has(p));
+    for (const p of held) p.usedTimes++;
+    for (const [m] of gone) m.dispose();
+    return () => { for (const p of held) if (p.usedTimes > 1) p.usedTimes--; };
+  }
   async function choose(mode) {
     const was = state.tier, to = mode !== 'auto' ? mode : was === 'ultra' ? 'high' : was;
     if (!o.active()) { state.mode = mode; state.step = 0; state.tier = to; o.show(mode, to); reset(); return true; }
@@ -63,7 +81,7 @@ export function createQuality(o) {
     if (deep) {
       if (to === 'ultra') {
         const before = loadedBytes();
-        const off = onLoadProgress(({ loaded, total }) => { const n = loaded - before.loaded, all = total - before.total; if (all > 0) o.loading(`${mb(n)} von ${mb(all)} MB`, n / all); });
+        const off = onLoadProgress(({ loaded, total }) => { const n = loaded - before.loaded, all = total - before.loaded; if (all > 0) o.loading(`${mb(n)} von ${mb(all)} MB`, n / all); });
         o.loading('feinere Bilder …', 0);
         let there = false;
         try { there = await ready(to); } finally { off(); o.loading(null); }
@@ -72,9 +90,11 @@ export function createQuality(o) {
       await o.curtain(true);
     }
     state.mode = mode; state.step = 0; state.tier = to;
+    if (to === 'ultra') plain = new Set(linked()); const late = was === 'ultra' && to !== was ? linked().filter((p) => RICH.test(p.cacheKey) || (plain && !plain.has(p))) : [];
     apply();
     if (deep) {
       await o.warm();
+      if (late.length) { const free = forget(late); plain = null; await o.warm(); free(); }
       if (to !== 'ultra') coarse();
     }
     reset();

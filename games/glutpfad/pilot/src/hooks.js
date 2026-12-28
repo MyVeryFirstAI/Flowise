@@ -13,32 +13,58 @@ export function installHooks({ page, chapter, begin, go, run }) {
   /** Simulate n steps without drawing; run() hands the loop back. */
   const step = async (dt = 1 / 30, n = 1) => { G.game.manual = true; page.stepDt = dt; for (let i = 0; i < n; i++) { G.game.frame(dt, false); if (i % 8 === 7) await sleep(0); } };
   /** Draw n pictures, on top of the ones a tier needs until its picture is finished. */
-  const draw = (n = 1, settle = page.post.settle) => { page.drawFrozen = true; for (let i = 0; i < n + settle; i++) { G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(1 / 30); } page.drawFrozen = false; return { ...G.renderer.stats }; };
+  const draw = (n = 1, settle = page.post.settle) => { watch(); page.drawFrozen = true; for (let i = 0; i < n + settle; i++) { G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(1 / 30); } page.drawFrozen = false; return { ...G.renderer.stats }; };
   /** Bodies follow their figures without a picture (feet and cloth need it between steps). */
   const follow = () => { G.scene.updateMatrixWorld(); updateBodies(); };
 
-  /** Everything of the old look that would be drawn now, and everybody without a realistic body. */
+  // What the renderer was really asked to draw with the eye of the game, picture by picture: no list of rules can overlook anything there.
+  const seen = new Set(); let watched = null;
+  function watch() {
+    const three = G.renderer?.three; if (!three || watched === three) return;
+    watched = three;
+    const direct = three.renderBufferDirect, render = three.render;
+    three.renderBufferDirect = function (camera, scene, geometry, material, object, group) { if (scene === G.scene && camera === G.camera) seen.add(object); return direct.call(this, camera, scene, geometry, material, object, group); };
+    three.render = function (scene, camera) { if (scene === G.scene && camera === G.camera) seen.clear(); return render.call(this, scene, camera); };
+  }
+  /** Drawn, and it is one of ours: everything below a node called real:… or pilot:…, the halo of the lantern with our shader, and the short light over the whole picture. */
+  function ours(o) {
+    for (let p = o; p; p = p.parent) if (/^(real|pilot):/.test(p.name)) return true;
+    return o.name === 'lanternHalo' && /pow\(soft, 9\.0\)/.test(o.material.fragmentShader) || o.renderOrder === 999 && o.parent === G.fx.root;
+  }
+
+  /** Everything of the old look that is drawn or would be drawn from here, everybody without a realistic body, and bodies that are not to be seen or do not stand on the ground. */
   function audit() {
-    const old = new Map(), naked = [];
+    const old = new Map(), naked = [], wrong = [];
     const add = (o) => { let p = o, name = ''; for (let i = 0; p && i < 4; i++, p = p.parent) name = `${p.name || p.type}/${name}`; old.set(name, (old.get(name) ?? 0) + 1); };
-    const FINE = /^(props:fire|sprites|water|clouds)$/;
+    if (!seen.size) draw(1, 0);
+    for (const o of seen) if (!ours(o)) add(o);
+    const FINE = /^(sprites|water|clouds)$/;
     const walk = (o, fine) => {
       if (!o.visible || o.name === 'warmup') return;
       const ok = fine || FINE.test(o.name) || o.name.startsWith('real:');
-      if (!ok && (o.isMesh || o.isPoints || o.isSprite) && o.layers.mask & 1 && !(o.isInstancedMesh && !o.count) && o.geometry?.instanceCount !== 0) add(o);
+      if (!ok && !seen.has(o) && (o.isMesh || o.isPoints || o.isSprite) && o.layers.mask & 1 && !(o.isInstancedMesh && !o.count) && o.geometry?.instanceCount !== 0) add(o);
       for (const c of o.children) walk(c, ok);
     };
     if (G.level) walk(G.level.root, false);
     if (G.sky?.root) walk(G.sky.root, false);
+    if (G.weather?.root?.visible) for (const c of G.weather.root.children) if (c.visible && /^(ash|embers)$/.test(G.weather.kind) && !seen.has(c)) add(c);
     // hidden and out of sight, his body still on the way: nothing to see, nothing wrong
     const far = (a) => page.cast.bare.has(a) && Math.hypot(a.pos.x - G.camera.position.x, a.pos.z - G.camera.position.z) > 60;
+    page.cast.update();                                     // whoever appeared in this very frame is dressed at the start of the next one
+    // 'tuer' is only a voice behind a door (things.js hides the figure)
     for (const a of G.actors) {
-      const body = a.visual?.real;
-      if (!body?.active) { if (a.visual?.rig && !far(a)) naked.push(a.npcId ?? a.typeId ?? a.classId ?? a.visual.id); continue; }
+      const body = a.visual?.real, name = a.npcId ?? a.typeId ?? a.classId ?? a.visual?.id;
+      if (!body?.active) { if (a.visual?.rig && !far(a) && a.npcId !== 'tuer') naked.push(name); continue; }
       a.group.traverse((o) => { if (o.isMesh && o.visible && o.layers.mask & 1 && !isBody(o, body) && o === a.rig?.mesh) add(o); });
+      if (a.npcId === 'tuer' || a.removed || a.dead || a.alive === false || body.asleep || body.held || a.airborne || G.state === 'loading' || a === G.player && !a.group.visible) continue;          // the camera at his neck hides the hero (camera.js)
+      let skins = 0; body.group.traverse((o) => { if (o.isSkinnedMesh && o.layers.mask & 1) { for (let p = o; p; p = p.parent) if (!p.visible) return; skins++; } });
+      if (!skins) { wrong.push(`${name}: no part of the body is visible`); continue; }
+      const feet = ['footL', 'footR'].map((n) => body.bones[n]?.getWorldPosition(_foot).y ?? a.pos.y), over = Math.min(...feet) - a.pos.y;
+      if (!a.act && !body.motion?.deed && (over > 0.32 || over < -0.25)) wrong.push(`${name}: feet ${over.toFixed(2)} m off the ground`);
     }
-    return { old: Object.fromEntries(old), naked, waiting: page.cast.waiting, concealed: [...page.cast.bare].map((a) => a.visual.id) };
+    return { old: Object.fromEntries(old), naked, wrong, drawn: seen.size, waiting: page.cast.waiting, concealed: [...page.cast.bare].map((a) => a.visual.id) };
   }
+  const _foot = new THREE.Vector3();
   const isBody = (o, body) => { for (let p = o; p; p = p.parent) if (p === body.root || p === body.group) return true; return false; };
 
   /** Where to begin so that everybody stands for the scene at step n as in a real run: the steps right before it that place people. */
@@ -50,7 +76,7 @@ export function installHooks({ page, chapter, begin, go, run }) {
   }
 
   window.__pilot = {
-    G, THREE, pilot: page, bodies, bodyStats, loadedBytes, feature, step, draw, follow, begin, go, audit,
+    G, THREE, pilot: page, bodies, bodyStats, loadedBytes, feature, step, draw, follow, begin, go, audit, seen,
     run() { G.game.manual = false; page.stepDt = null; },
     setQuality: (mode) => run(() => page.quality.choose(mode)),
     /** Put the chapter at step n of the script (the place itself is kept and put back in order). */

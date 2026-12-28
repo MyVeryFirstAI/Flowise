@@ -20,7 +20,7 @@ export const PARTS = [
 const HEROES = ['elf', 'dwarf', 'human'].map((id) => ({ id, to: -1 }));
 const AHEAD = 18;                   // steps of the script before somebody appears at which his file is fetched (some minutes of play)
 const NEAR = 60;                    // metres: closer than this nobody may appear undressed
-const REST = 6;                     // seconds nobody of a body has been around before its pictures leave the graphics card
+const REST = 10;                    // seconds nobody of a body has been around before its pictures leave the graphics card
 const PAUSE = 900;                  // ms between two bodies, so that reading one never meets reading the next
 
 export function createCast({ failed, spare = true, lenient = false }) {
@@ -120,6 +120,15 @@ export function createCast({ failed, spare = true, lenient = false }) {
       queue = queue.filter((id) => !ids.includes(id));
       await Promise.all([...new Set(ids)].map(async (id) => { if (await fetchBody(id)) return; if (lenient) giveUp(id); else missing.push(id); }));
       return missing;
+    },
+    /** Behind the curtain, nobody on the field: whoever played before makes room on the graphics card before the next hero comes. */
+    free(hero, beat = 0) {
+      for (const p of [...HEROES.filter((h) => h.id !== hero), ...PARTS.filter((p) => p.from > beat + AHEAD)]) {
+        if (!ready(p.id)) continue;
+        const f = spares.get(p.id);
+        if (f) { f.group.removeFromParent(); f.dispose?.(); spares.delete(p.id); }
+        setAsleep(fileOf(p.id), true);
+      }
     },
     /** Ids that must be there when the chapter is entered at `beat`. */
     at(beat) { return PARTS.filter((p) => p.from <= beat && p.to >= beat).map((p) => p.id); },

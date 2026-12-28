@@ -1286,15 +1286,27 @@ def surround(M, w, h, arch=True, t=.26, dep=.22, tint=(.92, .92, .9)):
         m = 9
         ax, ay = w / 2 + t * .55, (w / 2 + t * .55) * .56
         at = lambda a: np.array([np.cos(a) * ax, np.sin(a) * ay])
-        e = np.linspace(0, np.pi, 400)
+        e = np.linspace(-.03, np.pi + .03, 400)
         s_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(at(e), axis=1), axis=0))]
         cuts = np.interp(np.linspace(0, s_[-1], m + 1), s_, e)
+        out_ = lambda a: unit(np.array([np.cos(a) / ax, np.sin(a) / ay]))     # the joints stand square on the curve, neighbours share them
         for k in range(m):
-            p, q = at(cuts[k]), at(cuts[k + 1])
-            c, d, key = (p + q) / 2, q - p, k == m // 2
-            M.push(c[0], h + c[1] - .02, rng.uniform(-.012, .012), roll=np.arctan2(d[1], d[0]) + np.pi)
-            M.box(np.linalg.norm(d) * (1.02 if not key else 1.0), t * (1.12 if not key else 1.38), dep * (1 if not key else 1.25), 0, -t * .5, 0, CUT, wob=.012, cham=.09, seg=.5, tint=np.array(tint) * rng.uniform(.78, 1.1), tex=1.5, back=False)
-            M.pop()
+            key, z0, z1 = k == m // 2, -dep / 2, dep / 2 * (1 + rng.uniform(-.03, .03)) + (.045 if k == m // 2 else 0)
+            gap, lo, hi = .010, -t * .52, t * (.80 if k == m // 2 else .62 + rng.uniform(-.03, .03))
+            a0, a1 = cuts[k], cuts[k + 1]
+            run = unit(at(a1) - at(a0)) * gap
+            C = np.array([at(a0) + out_(a0) * lo + run, at(a0) + out_(a0) * hi + run, at(a1) + out_(a1) * hi - run, at(a1) + out_(a1) * lo - run]) + [0, h - .02]
+            mid_, cc = C.mean(0), .030
+            I = mid_ + (C - mid_) * (1 - cc / np.linalg.norm(C - mid_, axis=1))[:, None]
+            f3 = lambda q, z: np.c_[q, np.full(4, z)]
+            back_, edge_, front_ = f3(C, z0), f3(C, z1 - cc * .8), f3(I, z1 + rng.uniform(-.004, .004, 4))
+            shade_, off_ = np.array(tint) * rng.uniform(.78, 1.1), rng.random(2) * 3
+            M.quad(*front_, CUT, uv=I / 1.5 + off_, tint=shade_)
+            for i in range(4):
+                j = (i + 1) % 4
+                w_ = np.linalg.norm(C[j] - C[i]) / 1.5
+                M.quad(front_[i], edge_[i], edge_[j], front_[j], CUT, uv=np.array([I[i], C[i], C[j], I[j]]) / 1.5 + off_, tint=shade_ * .95)
+                M.quad(edge_[i], back_[i], back_[j], edge_[j], CUT, uv=np.array([[0, 0], [0, dep / 1.5], [w_, dep / 1.5], [w_, 0]]) + off_, tint=shade_ * .85)
     else:
         M.box(w + t * 2.3, .30, dep * 1.15, 0, h, 0, CUT, wob=.022, cham=.11, seg=.5, tint=tint, tex=1.5, back=False)
 
@@ -1654,7 +1666,7 @@ def tower(lod):
                 M.box(TAU * 2.9 / n * .97, .26 + rng.uniform(-.03, .03), .30, 0, .42, r * 1.075, STONE, wob=.015, cham=.2, seg=.6, tint=np.ones(3) * rng.uniform(.75, 1.0), tex=1.6, back=False)
                 M.pop()
             M.push(yaw=a)
-            M.box(TAU * 2.6 / n * .97, .15, .16, 0, 4.55, r * .965, STONE, wob=.01, cham=.2, seg=.6, tint=np.ones(3) * rng.uniform(.75, .95), tex=1.6, back=False)
+            M.box(TAU * 2.6 / n * 1.0, .19, .30, 0, 4.53, r * .952, STONE, wob=.008, cham=.12, seg=.6, tint=np.array([.80, .74, .64]) * rng.uniform(.62, .80), tex=1.6, back=False)
             M.pop()
     M.push(0, .12, r + .10)
     surround(M, 1.16, 2.12, t=.27, dep=.36)
@@ -2371,7 +2383,7 @@ def wall_kit(k, lod):
         T = [x for i in range(nz - 1) for j in range(ny - 1) for a in [i * ny + j] for x in ([a, a + 1, a + ny + 1], [a, a + ny + 1, a + ny])]
         sh = .70 + .30 * np.clip(Y / .9, 0, 1) - .18 * np.clip((Y - h + .3) / .3, 0, 1)
         mo = np.clip(noise(q * [5, 1, .7], .9, k + 3) * 1.5, 0, 1) * np.clip(1.3 - Y / 1.8, .2, 1)
-        M.add(P, np.array(T)[:, ::1 if s > 0 else -1] if False else np.array(T)[:, ::-1 if s > 0 else 1], np.c_[Z / L, -Y / 2.1 + .3 * (s < 0)], STONE if k < 2 else TOWER, col=sh[:, None] * (1 - mo[:, None] * np.array([.28, .04, .42])))
+        M.add(P, np.array(T)[:, ::1 if s > 0 else -1] if False else np.array(T)[:, ::-1 if s > 0 else 1], np.c_[Z / L, -Y / 2.1 + .3 * (s < 0)], STONE, col=sh[:, None] * (1 - mo[:, None] * np.array([.28, .04, .42])))
     z = 0
     m = (5, 3, 1)[lod]
     for i in range(m):

@@ -32,6 +32,8 @@ Alle Scans stammen von Poly Haven (https://polyhaven.com) und stehen unter CC0 1
 | `sky_grey.webp` | `overcast_soil_puresky` (HDRI) | grauer Himmel am Anfang des Kapitels |
 | `sky_clear.webp` | `rosendal_park_sunset_puresky` (HDRI) | klarer Himmel am Ende des Kapitels |
 
+`yard.glb` (nur für die kleine Probeseite `pilot.html`: zwei Häuser, Brunnen, Feuerstelle, Mauerstücke, Efeu) enthält eigene Modelle mit den Bildern dieser Tabelle.
+
 Birke, Weide, Apfelbaum und Kiefer (Wuchs, Blätter, Nadeln, Birkenrinde `s16`) sind eigene Berechnung (`pilot/tools/world_grow.py`), ebenso Weidenzweige, Schilf, Rohrkolben, Seerosen, Heidekraut, Stoppeln, Heu und Wiesenblumen (`pilot/tools/world_extra.py`); an den Stämmen von Weide und Apfelbaum und an den Zweigen liegt die Rinde von `island_tree_02`.
 
 Häuser, Brunnen, Zäune, Wegweiser, Kisten, Feuerstelle, Laternen, Wagenrad, Rechen, Grashalme (ganz nah), Vögel, Rauch, Mauerform und die Hügel am Horizont sind eigene Modelle beziehungsweise eigene Berechnung (`pilot/tools/world_models.py`, `pilot/src/worldMaterials.js`).

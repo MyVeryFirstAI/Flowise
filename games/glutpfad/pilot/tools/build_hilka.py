@@ -28,8 +28,8 @@ FACE = {
     **both('cheek/@-cheek-bones-incr', .60, .65), **both('cheek/@-cheek-volume-incr', .38, .34), **both('cheek/@-cheek-trans-up', .25),
     **both('eyes/@-eye-bag-incr', .45, .5), **both('eyes/@-eye-eyefold-down', .10, .05), **both('eyes/@-eye-corner2-down', .10, .06), **both('eyes/@-eye-height2-incr', .45, .50), **both('eyes/@-eye-height1-incr', .15), **both('eyes/@-eye-scale-incr', .34),
     **both('eyes/@-eye-trans-out', .10), 'eyebrows/eyebrows-angle-up': .20, 'eyebrows/eyebrows-trans-up': .45, 'eyebrows/eyebrows-trans-backward': .20, 'forehead/forehead-scale-vert-decr': .10,
-    'mouth/mouth-scale-horiz-incr': .30, 'mouth/mouth-laugh-lines-in': .75, 'mouth/mouth-dimples-in': .30, 'mouth/mouth-angles-up': .50, 'mouth/mouth-lowerlip-volume-incr': .45, 'mouth/mouth-upperlip-volume-incr': .40,
-    'mouth/mouth-lowerlip-height-incr': .15, 'mouth/mouth-upperlip-height-incr': .15, 'mouth/mouth-cupidsbow-incr': .3, EX + 'mouth-corner-puller': .20, EX + 'eyebrows-left-up': .15,
+    'mouth/mouth-scale-horiz-incr': .30, 'mouth/mouth-laugh-lines-in': .75, 'mouth/mouth-dimples-in': .30, 'mouth/mouth-angles-up': .20, 'mouth/mouth-lowerlip-volume-incr': .45, 'mouth/mouth-upperlip-volume-incr': .40,
+    'mouth/mouth-lowerlip-height-incr': .15, 'mouth/mouth-upperlip-height-incr': .15, 'mouth/mouth-cupidsbow-incr': .3, EX + 'mouth-corner-puller': .06, EX + 'eyebrows-left-up': .15,
     **both('ears/@-ear-scale-decr', .10), **both('ears/@-ear-wing-decr', .35), 'neck/neck-scale-horiz-incr': .25, 'neck/neck-scale-depth-incr': .25, 'neck/neck-double-incr': .30,
     'asym/asym-nose-1-l': .35, 'asym/asym-nose-3-r': .30, 'asym/asym-brown-1-r': .30, 'asym/asym-brown-2-l': .20, 'asym/asym-eye-2-r': .20,
     'asym/asym-cheek-1-r': .25, 'asym/asym-jaw-2-l': .30, 'asym/asym-mouth-1-l': .30, 'asym/asym-ear-1-l': .3, 'asym/asym-temple-1-l': .25}
@@ -849,7 +849,7 @@ head_f, mouth_f = bf[is_face], bf[is_mouth]
 hand_f = {s: bf[is_hand & (np.sign(bc[:, 0]) == sd)] for s, sd in SIDES}
 NECK_F = bf[is_trunk & (np.abs(bc[:, 0]) < .13) & (bc[:, 1] > Y_NECK + lerp(.022, -.045, smoothstep(.0, .06, bc[:, 2])))]
 hv_all = vertex_normals(body.v, body.f[bf])
-MORPH = {'blink': {EX + 'eye-left-closure': 1, EX + 'eye-right-closure': 1}, 'browUp': {EX + 'eyebrows-left-up': .9, EX + 'eyebrows-right-up': 1},
+MORPH = {'blink': {EX + 'eye-left-closure': 1, EX + 'eye-right-closure': 1}, 'browUp': {EX + 'eyebrows-left-up': .40, EX + 'eyebrows-right-up': .45, EX + 'eyebrows-left-inner-up': .70, EX + 'eyebrows-right-inner-up': .75},      # the inner ends rise most: lifting the outer ones alone looks angry
          'browDown': {EX + 'eyebrows-left-down': 1, EX + 'eyebrows-right-down': .9}, 'smile': {EX + 'mouth-corner-puller': .9, EX + 'mouth-elevation': .25},
          'mouthOpen': {EX + 'mouth-open': .66, EX + 'mouth-part-later': .15}, 'mouthWide': {EX + 'mouth-retraction': .75, EX + 'mouth-part-later': .55, EX + 'mouth-open': .10},
          'mouthRound': {EX + 'mouth-pursing': .75, EX + 'mouth-protusion': .45, EX + 'mouth-open': .34},
@@ -924,17 +924,17 @@ for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f
         front = np.maximum(front, np.clip(1 - smoothstep(-.105, -.09, fy), 0, 1) * (fz > 0) * .6)
         front = np.maximum(front, rim_[p.src])
         p = decimate_open(p, 1 - sg(.55, .90) * (1 - front[p.tris].mean()), front, 1.0)
-        if len(p.tris) > sg(3700, 2780):
-            p = decimate_open(p, sg(3700, 2780) / len(p.tris), rim_[p.src].astype(float))
+        if len(p.tris) > sg(3700, 2700):
+            p = decimate_open(p, sg(3700, 2700) / len(p.tris), rim_[p.src].astype(float))
     elif zone == 'mouth':
-        p = decimate_open(p, sg(.5, .24), np.maximum(smoothstep(-.022 * HS, -.012 * HS, p.pos[:, 2] - p.pos[:, 2].max()), rim_[p.src]))
+        p = mouth_lining(p, body, mouth_f, head_f, HS, ULTRA)
     elif zone == 'hand':
         p = decimate_open(p, sg(.40, .235), np.maximum(rim_[p.src], .5 * smoothstep(2.25, 2.7, arm_param(p.pos, name[-1])[0])))
     else:
         p = decimate_open(p, sg(.9, .45), rim_[p.src].astype(float))
     p.zone = name
     skin_parts.append(p)
-skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TCELL, GCELL, scale=HS, fine=ULTRA, drop=.003 * HS, forward=.006 * HS)
+skin_parts += mouth_parts(body, rig, mouth_f, head_f, DELTA, TCELL, GCELL, scale=HS, fine=ULTRA, drops=(.0056, .0056), lift=.0055)
 EYES = {}
 for s in 'LR':
     G, c, r, th = eyeball(body, s.lower(), sg(11, 8), sg(22, 14))
@@ -1557,7 +1557,7 @@ def paint_skin(size, ao=None):
     rough[mo], occ[mo] = .55, .35
     col[mo] = (mid * np.array([.34, .22, .22]))[mo]
     for sl, c_ in paint_mouth(size, TCELL, GCELL):
-        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, .38, (.5, .5, 1), True, .50
+        col[sl], rough[sl], nor[sl], M[sl], occ[sl] = c_, np.where(c_.max(-1) < .21, .95, .38), (.5, .5, 1), True, .50
     col = push_pull(np.clip(col, 0, 1), M)
     orm = push_pull(np.stack([occ, np.clip(rough, .04, .95), np.zeros_like(occ)], -1), M)
     return col, nor, orm

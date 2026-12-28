@@ -7,21 +7,22 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { loadAsset } from './glb.js';
+import { HAT_GRIP } from './motion.js';
 import { everyFrame } from './realCharacter.js';
 
 const FILE = 'pilot/assets/things.glb';
 /** Place in the socket: metres and turn (rad). The origin of the hat is the middle of its opening, front +Z; of the scissors their grip, blades +Y. */
+const SOCKET = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);          // the socket of a hand lies turned by a quarter in it (blades along +Z)
 const FIT = {
   'hat:head': { pos: [0, -0.075, -0.012], rot: [-0.16, 0.10, 0.05] },
   'hat:head:villager_elder': { pos: [0, -0.066, -0.020], rot: [-0.34, 0.06, 0.05] },         // pushed back: his eyes stay free
-  'hat:head:halfling': { pos: [0, -0.058, -0.010], rot: [-0.30, 0.20, 0.08] },                 // too big: down to the eyebrows
-  'hat:handR': { pos: [0.012, -0.045, 0.165], rot: [-0.25, 0.2, 0.1] },
-  'hat:handR:halfling': { pos: [0.010, -0.030, 0.120], rot: [-0.25, 0.2, 0.1] },
+  'hat:head:halfling': { pos: [0, -0.092, -0.004], rot: [-0.20, 0.16, 0.07] },                 // too big: down to the eyebrows and the ears
+  'hat:handR': { pos: HAT_GRIP.pos.clone().applyQuaternion(SOCKET).toArray(), turn: SOCKET.clone().multiply(HAT_GRIP.back) },                         // by the brim; the left hand takes the other side (motion.js, brim)
   'scissors:band': { pos: [-0.116, 0.040, 0.000], rot: [0, -Math.PI / 2 + 0.05, 1.38] },          // on the hat itself, pushed behind the band
 };
 const fit = (mesh, kind, socket, id) => {
   const f = FIT[`${kind}:${socket}:${id}`] ?? FIT[`${kind}:${socket}`];
-  if (f) { mesh.position.set(...f.pos); mesh.rotation.set(...f.rot); }
+  if (f) { mesh.position.set(...f.pos); if (f.turn) mesh.quaternion.copy(f.turn); else mesh.rotation.set(...f.rot); }
 };
 
 export async function installThings() {
@@ -32,7 +33,7 @@ export async function installThings() {
       scene.traverse((o) => { if (o.isMesh) found[o.name] = o; });
       if (!found.hat || !found.scissors) throw new Error('hat or scissors are not in it');
       shapes = found;
-    } catch (err) { console.warn(`[pilot] no hat yet: ${err?.message ?? err}`); if (n > 8) return { dispose() {} }; await new Promise((done) => { setTimeout(done, 4000 * n); }); }
+    } catch (err) { console.warn(`[pilot] no hat yet: ${err?.message ?? err}`); await new Promise((done) => { setTimeout(done, Math.min(30000, 4000 * n)); }); }
   }
   const make = (name) => { const m = new THREE.Mesh(shapes[name].geometry, shapes[name].material); m.name = `pilot:${name}`; m.castShadow = m.receiveShadow = true; return m; };
   /** The scissors behind the band of a hat. */
