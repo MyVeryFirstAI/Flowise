@@ -312,7 +312,7 @@ export function createForestEffects(kit) {
   function owner(p) { let best = null, d = 0.75; for (const a of G.actors ?? []) { const q = Math.hypot(a.pos.x - p.x, a.pos.z - p.z); if (q < d) { d = q; best = a; } } return best; }
 
   return {
-    quads,
+    quads, /** it is night: flashes are damped */ dark: true,
     burst(type, p, k, n) {
       if (type !== 'shadow' && type !== 'light' && type !== 'heal') return false;
       const who = owner(p), id = who?.visual?.id, foe = who && !who.isPlayer && !who.isHalfling && who.def?.fahl;

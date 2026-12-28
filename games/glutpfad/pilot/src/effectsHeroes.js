@@ -90,7 +90,7 @@ function createWall({ foes, root, groundAt, spark, puff, bit, count, light, CHIP
         drop += dt * 9; while (drop > 1) { drop--; const a = rnd(0, TAU), wx = x + Math.sin(a) * r, wz = z + Math.cos(a) * r; spark(wx, groundAt(wx, wz, 0) + rnd(0.05, 0.3), wz, rnd(-0.1, 0.1), rnd(0.2, 0.7), rnd(-0.1, 0.1), rnd(0.7, 1.4), rnd(0.005, 0.008), RUNE, 0.7, false); }
         if ((glow -= dt) <= 0 && dt > 0) { glow = 0.55; const p = G.player?.pos; if (p) { const a = Math.atan2(p.x - x, p.z - z); light(_w.set(x + Math.sin(a) * r * 0.7, theirs.position.y + 0.7, z + Math.cos(a) * r * 0.7), { color: 0x6fb8ff, intensity: 3.2, dist: 6, dur: 1.1 }); } }
       } else { on = false; glow = 0; u.uShow.value = Math.max(0, u.uShow.value - dt * 4); }
-      u.uTime.value += dt; u.uCalm.value = foes?.onShot ? 1 : 0; mesh.visible = u.uShow.value > 0.01;
+      u.uTime.value += dt; u.uCalm.value = foes?.dark ? 1 : 0; mesh.visible = u.uShow.value > 0.01;
       const fog = G.scene?.fog; if (fog) { u.uFogDensity.value = fog.density ?? 0; u.uFogColor.value.copy(fog.color); }
     },
     off() { if (theirs) theirs.traverse((o) => { o.layers.mask = 1; }); theirs = null; on = false; u.uShow.value = 0; mesh.visible = false; },
@@ -288,8 +288,8 @@ export function createHeroEffects(kit) {
         if (id === 'feuerring' && type === 'fire') return true;
         if (id === 'dornenranken' && type === 'magic_nature') { briars.burst(at.x, at.z, c.yaw, c.n++); return true; }
         if (id === 'runenwall' && type === 'magic_rune') { for (let i = count(14); i > 0; i--) spark(at.x + rnd(-0.4, 0.4), at.y + rnd(-0.4, 0.3), at.z + rnd(-0.4, 0.4), rnd(-0.8, 0.8), rnd(0.3, 1.8), rnd(-0.8, 0.8), rnd(0.5, 1.2), rnd(0.005, 0.009), RUNE, 0.9, false); return true; }
-        if (id === 'heilender_tau' && type === 'heal') { dew(at, 56, 0.6, 1.3); light(_w.set(at.x, at.y + 0.5, at.z), { color: 0xd8ecd0, intensity: foes.onShot ? 6.5 : 3, dist: foes.onShot ? 6.5 : 5, dur: 0.9 });
-          if (foes.onShot) for (let i = count(26); i > 0; i--) { const a = rnd(0, TAU), r = rnd(0.2, 1.1); mote(at.x + Math.sin(a) * r, at.y + rnd(-0.7, 0.9), at.z + Math.cos(a) * r, Math.cos(a) * 0.35, rnd(0.15, 0.7), -Math.sin(a) * 0.35, rnd(1.0, 2.2), rnd(0.007, 0.012), DAWN, rnd(0.7, 1.2)); }          // at night the drops carry their own light
+        if (id === 'heilender_tau' && type === 'heal') { dew(at, 56, 0.6, 1.3); light(_w.set(at.x, at.y + 0.5, at.z), { color: 0xd8ecd0, intensity: foes.dark ? 6.5 : 3, dist: foes.dark ? 6.5 : 5, dur: 0.9 });
+          if (foes.dark) for (let i = count(26); i > 0; i--) { const a = rnd(0, TAU), r = rnd(0.2, 1.1); mote(at.x + Math.sin(a) * r, at.y + rnd(-0.7, 0.9), at.z + Math.cos(a) * r, Math.cos(a) * 0.35, rnd(0.15, 0.7), -Math.sin(a) * 0.35, rnd(1.0, 2.2), rnd(0.007, 0.012), DAWN, rnd(0.7, 1.2)); }          // at night the drops carry their own light
           return true; }
       }
       if (type === 'heal' && o.scale === 0.6 && G.player?.classDef?.id === 'elf') { dew(at, 6, 0.4, 0.8); return true; }

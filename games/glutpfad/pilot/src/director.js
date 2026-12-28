@@ -9,11 +9,14 @@ import { KEY } from './realMaterials.js';
 import { everyFrame } from './realCharacter.js';
 import * as CH01 from './shots.js';
 import * as CH02 from './shots2.js';
+import * as CH03 from './shots3.js';
+import * as CH04 from './shots4.js';
+import * as CH05 from './shots5.js';
 import { chapterInfo } from './chapters.js';
 import { airOfShot } from './mood.js';
 import { setMood } from './speech.js';
 
-const PICTURES = { ch01: CH01, ch02: CH02 };
+const PICTURES = { ch01: CH01, ch02: CH02, ch03: CH03, ch04: CH04, ch05: CH05 };
 const DEG = Math.PI / 180, UP = new THREE.Vector3(0, 1, 0);
 const _h = new THREE.Vector3(), _f = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _k = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();

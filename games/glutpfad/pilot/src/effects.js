@@ -9,7 +9,7 @@ import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { stage } from '../../src/core/stage.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
-import { chapterInfo } from './chapters.js';
+import { chapterInfo, modulesOf } from './chapters.js';
 import { feature } from './tier.js';
 import { createFoeEffects } from './effectsFoes.js';
 import { createHeroEffects } from './effectsHeroes.js';
@@ -683,7 +683,7 @@ export function createEffects() {
     let b = bolts[0]; for (const c of bolts) if (c.t / (c.dur || 1) > b.t / (b.dur || 1)) b = c;
     place(from, b.a); place(to, b.b); b.t = 0; b.dur = dur * 1.3; b.width = width; b.jag = jag * Math.min(0.45, b.a.distanceTo(b.b) * 0.08); b.next = 0;
     _c.set(color); b.r = _c.r * 3; b.g = _c.g * 3; b.bl = _c.b * 3.4;
-    if (foes.onShot) { b.r *= 0.32; b.g *= 0.42; b.bl *= 0.72; }                              // at night it would burn a white hole: bluer, and the eye does the rest
+    if (foes.dark) { b.r *= 0.32; b.g *= 0.42; b.bl *= 0.72; }                              // at night it would burn a white hole: bluer, and the eye does the rest
   }
 
   // ── air: everything small that drifts around the camera, moved by the graphics chip alone
@@ -1113,12 +1113,30 @@ export function createEffects() {
 
   const kit = { root, puff, bit, spark, gleam, blaze, lick, mote, mark, count, groundAt, dirt, wind, light: (p, o) => own?.light.call(fx, p, o), warm: (o) => effects.post?.warm?.(o), CHIP, FLAKE, BLADE, LEAF: LEAF_A, CRACKS, SCORCH, DUSTED, WAVE };
   const foes = kit.foes = createFoeEffects(kit), heroes = createHeroEffects(kit);
-  /** Chapter 2 has effects of its own: their file is fetched only there. */
-  let forest = null, asked = false;
+  /** From chapter 2 on every chapter may have effects of its own (create…Effects(kit)): their file is fetched only there. */
+  let forest = null; const chapterFx = new Map();                 // id of a chapter → its effects, or null while they are on their way
+  /** Several files of effects as one: the first that knows what is happening draws it. */
+  const joined = (list) => ({
+    quads: null, dark: list.some((f) => f.dark),
+    burst: (...a) => list.some((f) => f.burst?.(...a)), ring: (...a) => list.some((f) => f.ring?.(...a)), beast: (...a) => list.some((f) => f.beast?.(...a)),
+    ash: (...a) => { for (const f of list) { const c = f.ash?.(...a); if (c) return c; } return null; },
+    shot: (...a) => { for (const f of list) if (f.shot?.(...a)) return; },
+    setActive: (on) => list.forEach((f) => f.setActive?.(on)), update: (...a) => list.forEach((f) => f.update?.(...a)), clear: () => list.forEach((f) => f.clear?.()),
+  });
   function wood() {
-    if (chapterInfo().id !== 'ch02') { if (forest) { forest.setActive(false); foes.onShot = null; } return null; }
-    if (!forest && !asked) { asked = true; import('./effectsForest.js').then((m) => { forest = m.createForestEffects(kit); effects.forest = forest; wood(); return effects.post?.warm?.(forest.quads); }).catch((err) => { console.warn(`[pilot] effects of the forest: ${err?.message ?? err}`); setTimeout(() => { asked = false; }, 5000); }); }
-    if (forest && !foes.onShot) { forest.setActive(true); foes.onShot = forest.shot; }
+    const { id } = chapterInfo(), files = [modulesOf(id).fx ?? []].flat(), mine = chapterFx.get(id) ?? null;
+    if (forest && forest !== mine) { forest.setActive(false); foes.onShot = null; foes.dark = false; forest = null; }
+    if (!files.length) return null;
+    forest = effects.forest = mine;
+    if (!chapterFx.has(id)) {
+      chapterFx.set(id, null);
+      Promise.all(files.map((file) => import(file))).then((mods) => {
+        const list = mods.map((m) => m[Object.keys(m).find((k) => /^create\w+Effects$/.test(k))](kit));
+        chapterFx.set(id, joined(list)); wood();
+        return Promise.all(list.map((f) => f.quads && effects.post?.warm?.(f.quads)));
+      }).catch((err) => { console.warn(`[pilot] effects of the chapter: ${err?.message ?? err}`); setTimeout(() => chapterFx.delete(id), 5000); });
+    }
+    if (forest && !foes.onShot) { forest.setActive(true); foes.onShot = forest.shot; foes.dark = forest.dark; }
     return forest;
   }
 

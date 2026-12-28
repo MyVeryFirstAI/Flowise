@@ -19,17 +19,23 @@
 //   node pilot/tools/check1.mjs --list   names of all parts
 import fs from 'node:fs';
 import { openPilot, parseArgs, MOBILE, GPU_LEDGER } from './lib.mjs';
+import { CHAPTERS } from '../src/chapters.js';
 
 const args = parseArgs(), hero = args.hero ?? 'human', quality = args.quality ?? 'high';
 const SMALL = { width: 422, height: 195 };                  // the shape of a phone, a quarter of its pixels
 /** What differs between the chapters: places, steps to begin at, parts to play. */
-const C = Number(args.chapter) === 2 ? {
-  places: ['start', 'gespaltene', 'krumme', 'senke', 'teich', 'koehlerplatz', 'wegstein', 'schlucht', 'schluchtmitte', 'schluchtende', 'mondlichtung', 'exit'],
-  play: [[0, 20], [20, 50], [50, 71], [71, 999]], end: 80, defeat: 11, again: 81, early: 5, shots: 2, look: 48, memory: [0, 11, 23, 40, 54, 66, 75, 84], change: 23, squeeze: [20, 'krumme'], away: 11,
-} : {
-  places: ['start', 'heuacker', 'weggabel', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'hillNord', 'nordtor', 'exit'],
-  play: [[0, 34], [34, 60], [60, 76], [76, 999]], end: 118, defeat: 26, again: 104, early: 8, shots: 5, look: 67, memory: [0, 26, 34, 67, 76, 104], change: 26, squeeze: [12, 'dorfplatz'], away: 26,
-};
+const C = {
+  1: { places: ['start', 'heuacker', 'weggabel', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'hillNord', 'nordtor', 'exit'],
+    play: [[0, 34], [34, 60], [60, 76], [76, 999]], end: 118, defeat: 26, again: 104, early: 8, shots: 5, look: 67, memory: [0, 26, 34, 67, 76, 104], change: 26, squeeze: [12, 'dorfplatz'], away: 26 },
+  2: { places: ['start', 'gespaltene', 'krumme', 'senke', 'teich', 'koehlerplatz', 'wegstein', 'schlucht', 'schluchtmitte', 'schluchtende', 'mondlichtung', 'exit'],
+    play: [[0, 20], [20, 50], [50, 71], [71, 999]], end: 80, defeat: 11, again: 81, early: 5, shots: 2, look: 48, memory: [0, 11, 23, 40, 54, 66, 75, 84], change: 23, squeeze: [20, 'krumme'], away: 11 },
+  3: { places: ['start', 'torfstich', 'faehrhaus', 'dachspitze', 'damm', 'weidenhuegel', 'schleuse', 'turmufer', 'kahlinsel', 'notfeuerinsel'],
+    play: [[0, 19], [19, 42], [42, 66], [66, 999]], end: 82, defeat: 4, again: 82, early: 5, shots: 10, look: 16, memory: [0, 4, 16, 28, 41, 59, 70, 82], change: 16, squeeze: [13, 'faehrhaus'], away: 4 },
+  4: { places: ['start', 'karren', 'zollhaus', 'terrasse', 'steinkreis', 'aussicht', 'lager', 'hof', 'zolltor', 'schrein', 'zollstein', 'kinderhuette'],
+    play: [[0, 29], [29, 56], [56, 71], [71, 999]], end: 120, defeat: 27, again: 120, early: 6, shots: 21, look: 52, memory: [0, 12, 27, 41, 63, 70, 91, 105, 121], change: 27, squeeze: [12, 'zollhaus'], away: 12 },
+  5: { places: ['start', 'weiche', 'gleisende', 'schmelze', 'tor', 'kaue', 'kaueNord', 'kammer', 'schacht', 'sperre', 'halle', 'grotte', 'nische'],
+    play: [[0, 27], [27, 66], [66, 91], [91, 999]], end: 114, defeat: 26, again: 114, early: 7, shots: 48, look: 68, memory: [0, 8, 26, 48, 64, 79, 91, 96, 114], change: 26, squeeze: [11, 'weiche'], away: 8 },
+}[Number(args.chapter) || 1];
 const PLACES = C.places;
 const LIMIT = quality === 'ultra' ? { calls: 300, triangles: 1.6e6, bytes: 560e6 } : { calls: 190, triangles: 750e3, bytes: 400e6 };
 const file = 'kapitel1.html';
@@ -151,7 +157,7 @@ const PARTS = {
       const trail = [], end = async () => { const r = await s.page.evaluate(play, { to: 999, limit: 240 }); say(!!r.end, `closing screen after ${r.seconds} s${r.late ? ` (${r.late})` : ''}`); return s.page.evaluate(mem); };
       trail.push(await end());
       const note = await s.page.evaluate(() => document.querySelector('.k1-end__note')?.textContent ?? '');
-      say(Number(args.chapter) === 2 ? /noch nicht umgestellt/.test(note) : /gespeichert/.test(note), `the closing screen says how it goes on: „${note}“`);
+      say(Number(args.chapter) === CHAPTERS.length ? /noch nicht umgestellt/.test(note) : /gespeichert/.test(note), `the closing screen says how it goes on: „${note}“`);
       for (const label of ['Noch einmal', 'Noch einmal']) {
         say(await press(s, label) && await until(s, `!document.querySelector('.k1-end') && !G.game.loading && G.script.running && G.script.beatIndex < ${C.early}`, 120000), `"${label}": the chapter begins anew`);
         await s.page.evaluate((n) => window.__pilot.jump(n), C.again); trail.push(await end());

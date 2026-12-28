@@ -13,6 +13,9 @@ import { getChapter } from '../../src/story/chapters/index.js';
 import * as THREE from '../../src/three.js';
 import { SCENES as CH01 } from './shots.js';
 import { SCENES as CH02 } from './shots2.js';
+import { SCENES as CH03 } from './shots3.js';
+import { SCENES as CH04 } from './shots4.js';
+import { SCENES as CH05 } from './shots5.js';
 import { CHAPTERS, chapterInfo, setCurrent } from './chapters.js';
 import { createEngine, mb, prepareFiles, skyEnvironment, sleep, watchDownload } from './engine.js';
 import { countFetches, loadAsset, loadedBytes, onLoadProgress, setFineTextures } from './glb.js';
@@ -431,7 +434,7 @@ async function rehearse(figures) {
 /** The first scenes look from far off over the valley: what stands there reaches the graphics card behind the curtain, not in the first picture of the scene. */
 function firstViews() {
   const { camera } = G, from = camera.position.clone(), turn = camera.quaternion.clone(), at = ([x, y, z]) => new THREE.Vector3(x, G.level.heightAt(x, z) + y, z);
-  const scenes = [CH01, CH02][CHAPTER];
+  const scenes = [CH01, CH02, CH03, CH04, CH05][CHAPTER] ?? {};
   for (const shot of chapterInfo().films.flatMap((n) => [scenes[n]?.shots?.[0] ?? []].flat()).filter((s) => s.from)) {
     camera.position.copy(at(shot.from)); camera.lookAt(at(shot.look)); camera.updateMatrixWorld();
     G.renderer.three.shadowMap.needsUpdate = true; G.renderer.render(0);

@@ -8,14 +8,14 @@
 // Without --shots, --places and --title: everything. Prints draw calls and triangles per picture.
 import fs from 'node:fs';
 import path from 'node:path';
+import { chapterInfo } from '../src/chapters.js';
 import { outDir, openPilot, parseArgs, ROOT, MOBILE } from './lib.mjs';
 
 const args = parseArgs(), all = !args.shots && !args.places && !args.title, dir = outDir(args.out ?? 'pilot/out');
 fs.mkdirSync(dir, { recursive: true });
 let [w, h] = args.size ? args.size.split('x').map(Number) : [MOBILE.width, MOBILE.height];
 if (args.upright) [w, h] = [Math.min(w, h), Math.max(w, h)];
-const PLACES = Number(args.chapter) === 2 ? ['start', 'gespaltene', 'krumme', 'senke', 'teich', 'koehlerplatz', 'wegstein', 'schlucht', 'schluchtende', 'mondlichtung', 'exit']
-  : ['start', 'heuacker', 'bachbruecke', 'suedtor', 'dorfplatz', 'lampenhaus', 'kuemmelhof', 'obstgarten', 'hangweg', 'feuerhuegel', 'nordtor', 'exit'];
+const PLACES = Object.keys(chapterInfo((Number(args.chapter) || 1) - 1).places);
 const s = await openPilot({ file: 'kapitel1.html', viewport: { width: w, height: h }, mobile: !args.desktop, dpr: Number(args.dpr ?? 1), timeout: 240000,
   query: { quality: args.quality ?? 'high', ...(args.title ? {} : { hero: args.hero ?? 'human', beat: args.beat ?? (args.chapter ? 0 : 5) }), ...(args.chapter ? { chapter: args.chapter } : {}), ...(args.assets ? { assets: args.assets } : {}) } });
 let bad = 0;
