@@ -257,7 +257,8 @@ const PARTS = {
       say(await wait("document.querySelector('#ui .k1-ultra')", 20000) && await tap('Bei „Hoch“'), 'the question about ultra comes, "Hoch" stays');
       say(await wait("document.querySelector('#ui')?.dataset.state === 'cutscene'"), 'the first scene begins');
       const before = [...w.server.asked];
-      say(before.some(([f, n]) => f.endsWith('layers.pack') && n > 0) && !before.some(([f]) => /world\/[gs]\d+_d\.webp$/.test(f)), 'the small pictures come in one file');
+const { PACK } = await import('../src/pack.js'), small = before.filter(([f]) => /world\/[gsr]\d+_[dn]\.(webp|jpg)$/.test(f)), one = before.some(([f, n]) => f.endsWith('layers.pack') && n > 0);
+      if (PACK) say(one && !small.length, 'the small pictures come in one file'); else say(!one && small.length >= 50 && small.every(([, n]) => n > 0), `the small pictures come one by one, ${small.length} of them`);
       for (let i = 0; i < 12 && await p.evaluate(() => document.querySelector('#ui')?.dataset.state !== 'playing'); i++) { await p.keyboard.press('Escape'); await tap('Überspringen'); await p.waitForTimeout(1500); }
       say(await wait("document.querySelector('#ui')?.dataset.state === 'playing'", 60000), 'then somebody plays');
       await p.waitForTimeout(3000);
