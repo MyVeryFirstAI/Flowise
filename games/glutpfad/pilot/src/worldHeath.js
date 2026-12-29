@@ -3,10 +3,11 @@
 // pass. What such a module may export: first lines of worldForest.js, `wood` in world.js. Ground, plants of fen.webp and air: worldOpen.js.
 import { item, KINDS, makeRandom, noise, smooth } from './worldScatter.js';
 import { dress, FINE, FULL, growDead, HALF, things as scattered, wayOf as wayThrough } from './worldForest.js';
-import { createAir, fenMaterial, Field, loadFen, openGround, plantCrowd, tuft } from './worldOpen.js';
+import { createAir, fenMaterial, Field, joinGround, loadFen, openGround, plantCrowd, tuft } from './worldOpen.js';
 
 const TAU = Math.PI * 2, mix = (a, b, t) => a + (b - a) * t, WIND_YAW = Math.atan2(0.51, 0.86);          // the wind of the shaders blows along (0.86, -0.51)
 export const STYLE = 'heath', BIRDS = true, DAWN = 0;
+export { joinGround };
 export const load = loadFen, wayOf = wayThrough, MIST = [14, 120];
 
 // ───────────────────────────────────────────── the country ─────────────────────────────────────────────
@@ -80,10 +81,11 @@ export function growKinds(parts, forest) {
 export const growFine = (more) => { more.dead_u = bentOf(dress(dead(), FINE, { tone: 1.3 }), 12, 0.20, 0.12); more.pineB_u = bentOf(more.pine_u, tall.pine, 0.24, 0.22); more.birchB_u = bentOf(more.birch_u, tall.birch, 0.30, 0.25); };
 export const things = scattered;
 const reaches = new Map();
+const camp = (z) => z > 392 && z < 466;
 /** Around the camp eleven people, four tents and the gate are in the picture at once: there the country turns coarse sooner. */
 export const reach = (R, { x, z } = { x: 0, z: 0 }) => {
-  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.6, mid: R.mid * 0.62, shade: R.shade * 0.55, grass: R.grass * 0.72, cover: R.cover * 0.76, rock: R.rock * 0.35, litter: R.litter * 0.7 }]);
-  return reaches.get(R)[z > 392 && z < 466 ? 1 : 0];
+  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.6, mid: R.mid * 0.62, shade: R.shade * 0.55, grass: R.grass * 0.72, cover: R.cover * 0.76, rock: R.rock * 0.35, litter: 0 }]);
+  return reaches.get(R)[camp(z) ? 1 : 0];
 };
 
 /** Trees that block the way stand where the level has them; of its thickets beyond the rim only a few remain, the heath is open. */
@@ -135,7 +137,7 @@ export function createForest(c) {
     arrange(camera, R, seen, fine, patience) {
       const cx = camera.position.x, cz = camera.position.z;
       for (const [list, o] of heap) for (const p of list) { const d = Math.hypot(p.x - cx, p.z - cz); if (d < R.mid && seen(p.x, p.y, p.z, 3)) o.push(p, 1); }
-      return plants.arrange(camera, R.cover, seen, patience);
+      return plants.arrange(camera, R.cover, seen, patience, camp(cz) && !fine);
     },
     update(dt, camera, fog, mist) { air.update(dt, camera, fog, mist); },
   };

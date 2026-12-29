@@ -150,7 +150,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
 
   // ── ground: the level's own chunks under a new material
   const chunks = [];
-  for (const c of T.group.children) {
+  for (const c of wood?.joinGround?.(T.group.children, own) ?? T.group.children) {
     if (c.name !== 'terrainChunk' || wood?.CAVE) continue;
     let shape = c.geometry; const P0 = shape.attributes.position;
     if (land.spans.length) {                                         // the brook runs through under the bridge

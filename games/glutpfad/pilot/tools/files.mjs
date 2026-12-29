@@ -92,17 +92,17 @@ async function visit(chapter) {
     // whoever comes later is only asked for when the curtain is up (cast.js), but this page is looked at a moment after that
     const later = /pilot\/assets\/(?!(kael|sylwen|hilka|milo|things)\.glb)\w+\.glb$/, sum = () => [...s.server.asked].filter(([f, n]) => n > 0 && !tests.test(f) && !later.test(f)).reduce((n, [f, b]) => n + size(f, b), 0), first = sum();
     const finer = fs.readdirSync(path.join(ROOT, 'pilot/assets/ultra')).filter((f) => f.endsWith('.glb') && f !== 'world.glb');
-    await s.page.evaluate(async ([chapter, parts, finer]) => {
+    await s.page.evaluate(async ([chapter, parts, finer, faces]) => {
       const P = window.__pilot, { prepareCharacter, BODIES } = await import('./pilot/src/realCharacter.js'), { heroPicture, faceOf } = await import('./pilot/src/faces.js');
       await P.everybody(200000);
       for (const id of ['human', 'elf', 'dwarf']) { await prepareCharacter(id); await heroPicture(id); await faceOf(id); }
-      for (const id of ['halfling', ...parts]) await faceOf(id);
+      for (const id of ['halfling', ...parts]) if (faces.includes(id)) await faceOf(id);          // creatures without a line have none
       for (const id of parts) await prepareCharacter(id);                // whoever comes in later steps
       await P.setQuality('ultra'); await P.step(1 / 30, 5);
       const { loadAsset } = await import('./pilot/src/glb.js');          // the finer figures of whoever does not stand there now
       for (const n of finer) if (['elf', 'dwarf', ...parts].some((id) => BODIES[id]?.file?.endsWith(`/${n}`))) await loadAsset(`pilot/assets/ultra/${n}`);
       await new Promise((r) => setTimeout(r, 1500));
-    }, [chapter, chapterInfo(chapter - 1).parts.map((p) => p.id), finer]);
+    }, [chapter, chapterInfo(chapter - 1).parts.map((p) => p.id), finer, fs.readdirSync(path.join(ROOT, 'pilot/assets/faces')).map((f) => f.replace('.webp', ''))]);
     return { all: new Map([...s.server.asked].filter(([f]) => !tests.test(f))), first };
   } finally { await s.close(); }
 }

@@ -12,6 +12,22 @@ const mix = (a, b, t) => a + (b - a) * t;
 
 // ───────────────────────────────────────────── ground ─────────────────────────────────────────────
 
+/** Neighbouring pieces of the ground (one north of the other) as one: half the draw calls where the view is wide. → [{ name, geometry }] */
+export function joinGround(children, own) {
+  const rows = new Map(), out = [];
+  for (const c of children) if (c.name === 'terrainChunk') { const b = c.geometry.boundingBox ?? (c.geometry.computeBoundingBox(), c.geometry.boundingBox), k = Math.round(b.min.x); if (!rows.has(k)) rows.set(k, []); rows.get(k).push([b.min.z, c]); }
+  for (const list of rows.values()) {
+    list.sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < list.length; i += 2) {
+      const pair = list.slice(i, i + 2).map(([, c]) => c.geometry); if (pair.length < 2) { out.push(list[i][1]); continue; }
+      const g = own(new THREE.BufferGeometry()), n = pair[0].attributes.position.count, index = [...pair[0].index.array, ...Array.from(pair[1].index.array, (v) => v + n)];
+      for (const k in pair[0].attributes) { const [a, b] = pair.map((p) => p.attributes[k]), all = new a.array.constructor(a.array.length + b.array.length); all.set(a.array); all.set(b.array, a.array.length); g.setAttribute(k, new THREE.BufferAttribute(all, a.itemSize, a.normalized)); }
+      g.setIndex(index); g.computeBoundingSphere(); g.computeBoundingBox(); out.push({ name: 'terrainChunk', geometry: g });
+    }
+  }
+  return out;
+}
+
 /** For every corner of the ground the height of the nearest walkable one, smoothed: what the country would be like without its walls. */
 function footOf({ nx, nz, heights: H, edge: E }) {
   const n = nx * nz, near = new Float32Array(n).fill(1e9), from = new Int32Array(n), D = Math.SQRT2, out = new Float32Array(n), tmp = new Float32Array(n);
@@ -118,14 +134,14 @@ export class Field {
     this.sow(i * this.size, j * this.size, this.size, rnd, (name, it) => { (list[name] ??= []).push(it); y += it.y; n++; });
     c = { list, n, y: n ? y / n : 0 }; this.cells.set(id, c); return c;
   }
-  arrange(camera, cover, seen, patience = 4) {
+  arrange(camera, cover, seen, patience = 4, coarse = false) {          // coarse: one shape only, half the draw calls
     const { size, kinds } = this, cx = camera.position.x, cz = camera.position.z, far = cover * Math.max(...Object.values(kinds).map((k) => k.reach)), span = Math.ceil(far / size), ci = Math.floor(cx / size), cj = Math.floor(cz / size), T = this.level.terrain, [sx, sz] = this.level.size, todo = [], until = performance.now() + patience;
     for (let j = -span; j <= span; j++) for (let i = -span; i <= span; i++) { const x = (ci + i + 0.5) * size, z = (cj + j + 0.5) * size, d = Math.hypot(x - cx, z - cz); if (d - size * 0.71 < far && x > 0 && z > 0 && x < sx && z < sz && T.edgeAt(x, z) < 26 && seen(x, T.heightAt(x, z) + 0.6, z, size * 0.75 + 1)) todo.push([d, ci + i, cj + j]); }
     todo.sort((a, b) => a[0] - b[0]); let late = false;
     for (const [, i, j] of todo) {
       if (!this.cells.has(i + j * 1000) && performance.now() > until) { late = true; continue; }
       const { list } = this.cell(i, j);
-      for (const name in list) { const k = kinds[name], lim = cover * k.reach; for (const p of list[name]) { const d = Math.hypot(p.x - cx, p.z - cz) , r = lim * (0.55 + 0.45 * p.far); if (d < r) (d < k.turn ? k.near : k.far).push(p, clamp01((r - d) / 4) || 0.01); } }
+      for (const name in list) { const k = kinds[name], lim = cover * k.reach; for (const p of list[name]) { const d = Math.hypot(p.x - cx, p.z - cz) , r = lim * (0.55 + 0.45 * p.far); if (d < r) (d < k.turn && !coarse ? k.near : k.far).push(p, clamp01((r - d) / 4) || 0.01); } }
     }
     return late;
   }
