@@ -211,7 +211,7 @@ export function createMarshEffects(kit) {
   }
 
   return {
-    quads, roots: wood, splash, erupt, bubbles, rootsAt,
+    quads, parts: [quads, wood, scum.mesh, waves.mesh], roots: wood, splash, erupt, bubbles, rootsAt,
     setActive(on) { if (on === active) return; active = on; kit.foes?.tone(on ? [0.52, 0.70, 0.42] : null, on ? 1 : 0); if (on) root.add(quads, wood, scum.mesh, waves.mesh); else { quads.removeFromParent(); wood.removeFromParent(); scum.mesh.removeFromParent(); waves.mesh.removeFromParent(); } },
     clear() { things.length = roots.length = later.length = 0; g.instanceCount = 0; wood.count = 0; quads.visible = wood.visible = false; scum.clear(); waves.clear(); },
     burst(type, p, k, n) {

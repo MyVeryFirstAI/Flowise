@@ -587,10 +587,10 @@ def bench():
 def spoon():
     """A wooden spoon, long as a hand and a half, made for a halfling; hangs by its handle from y 0 downwards."""
     M = Mesh(405)
-    T = (1.35, 1.02, .70)
-    tube(M, [[0, .005, 0], [0, -.05, .003], [.002, -.13, .002], [0, -.20, -.002]], [.007, .0065, .006, .009], 7, WOOD, T, tex=.3)
-    M.grid(lambda u, v: np.stack([np.sin(u * TAU) * .030 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.235 + np.cos(u * TAU) * .040 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.012 * np.cos(v * np.pi / 2)], 1), 14, 5, WOOD, lambda u, v: (.2 + u * .1, v * .2), tint=np.array(T) * .85)
-    M.grid(lambda u, v: np.stack([np.sin(u * TAU) * .030 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.235 + np.cos(u * TAU) * .040 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.018 * np.cos(v * np.pi / 2)], 1), 14, 5, WOOD, lambda u, v: (.2 + u * .1, v * .2), tint=T, flip=True)
+    T = (.98, .66, .38)                                                     # pale wood that a hundred soups have scrubbed
+    tube(M, [[0, .005, 0], [0, -.05, .003], [.002, -.13, .002], [0, -.20, -.002]], [.010, .0095, .009, .012], 7, PLASTER, T, tex=.3)
+    M.grid(lambda u, v: np.stack([np.sin(u * TAU) * .030 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.235 + np.cos(u * TAU) * .040 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.012 * np.cos(v * np.pi / 2)], 1), 14, 5, PLASTER, lambda u, v: (.2 + u * .1, v * .2), tint=np.array(T) * .85)
+    M.grid(lambda u, v: np.stack([np.sin(u * TAU) * .030 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.235 + np.cos(u * TAU) * .040 * np.sin(np.clip(v, .02, 1) * np.pi / 2), -.018 * np.cos(v * np.pi / 2)], 1), 14, 5, PLASTER, lambda u, v: (.2 + u * .1, v * .2), tint=T, flip=True)
     tube(M, [[0, .0, 0], [.012, .05, 0], [.0, .10, 0], [-.012, .05, 0]], .0025, 4, THATCH, (1.4, 1.2, .9), closed=True)
     return M
 
@@ -679,12 +679,360 @@ def bellows():
     return M
 
 
+# ── the halls: what dwarves build. One bay of the arcade is 5.2 m wide and 8.4 m high up to its cornice; worldHalls.js sets bay to bay.
+
+ASH = np.array((.70, .72, .76))                                              # dressed stone, a little cooler than the rock
+
+
+def face(M, x0, x1, y0, y1, z, tint, bev=.035, out=.05, tex=1.9, layer=CUT, n=None):
+    """Front of a squared stone: a flat field and four broken edges."""
+    r = M.fine.uniform(-.012, .012, 4)
+    a = [[x0, y0, z - out], [x1, y0, z - out], [x1, y1, z - out], [x0, y1, z - out]]
+    b = [[x0 + bev, y0 + bev, z + r[0]], [x1 - bev, y0 + bev, z + r[1]], [x1 - bev, y1 - bev, z + r[2]], [x0 + bev, y1 - bev, z + r[3]]]
+    o = M.fine.random(2) * 3
+    uv = lambda p: [(q[0] / tex + o[0], -q[1] / tex + o[1]) for q in p]
+    M.quad(*b, layer, uv=uv(b), tint=tint)
+    for i in range(4):
+        j = (i + 1) % 4
+        M.quad(a[i], a[j], b[j], b[i], layer, uv=uv([a[i], a[j], b[j], b[i]]), tint=np.asarray(tint) * (.72 if i == 0 else 1.0))
+
+
+def lozenge(M, x, y, z, w, h, up=.05, tint=ASH):
+    P = [[x - w, y, z], [x, y - h, z], [x + w, y, z], [x, y + h, z], [x, y, z + up]]
+    M.add(P, [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]], np.array(P)[:, :2] / 1.4, CUT, tint=np.asarray(tint) * 1.12)
+
+
+def frieze(M, x0, x1, y, h, z):
+    """Carved band: two fillets and between them the interlocked angles that every dwarf can draw blind."""
+    face(M, x0, x1, y, y + h * .16, z + .10, ASH * 1.02, .02, .10)
+    face(M, x0, x1, y + h * .84, y + h, z + .10, ASH * 1.02, .02, .10)
+    face(M, x0, x1, y + h * .16, y + h * .84, z, ASH * .62, .01, .02)
+    n = max(1, int(round((x1 - x0) / .62)))
+    w, m = (x1 - x0) / n, y + h / 2
+    for i in range(n):
+        x = x0 + (i + .5) * w
+        lozenge(M, x, m, z, w * .20, h * .15, .06)
+        for s in (-1, 1):                                                  # an angle above and one below the lozenge
+            for e in (-1, 1):
+                a, b = [x - s * w * .48, m + e * h * .03], [x, m + e * h * .31]
+                d = np.array(b) - a
+                q = np.array([-d[1], d[0]]) / np.linalg.norm(d) * .032
+                P = [[a[0] - q[0], a[1] - q[1], z], [a[0] + q[0], a[1] + q[1], z], [b[0] + q[0], b[1] + q[1], z], [b[0] - q[0], b[1] - q[1], z], [a[0], a[1], z + .05], [b[0], b[1], z + .05]]
+                T = [[0, 4, 5], [0, 5, 3], [1, 2, 5], [1, 5, 4]]
+                if s < 0:
+                    T = [t[::-1] for t in T]
+                M.add(P, [t[::-1] for t in T], np.array(P)[:, :2] / 1.4, CUT, tint=ASH * 1.05)
+
+
+def bay():
+    """The wall in the depth of one bay: big squared stones, a plinth, a carved band at the height of the eyes of giants. x −2.7 … 2.7, looks to +z."""
+    M = Mesh(500)
+    r = np.random.default_rng(50)
+    face(M, -2.7, 2.7, -.8, .42, .16, ASH * .74, .05, .16)
+    y, k = .42, 0
+    while y < 8.3:
+        h = .84 if y < 3 else .92
+        if 3.5 < y < 4.3 and k < 90:
+            frieze(M, -2.7, 2.7, y, .86, .03)
+            y, k = y + .86, k + 91
+            continue
+        e = [-2.7] + sorted([x + r.uniform(-.12, .12) for x in ((-1.35, 0, 1.35) if k % 2 else (-2.0, -.68, .68, 2.0))]) + [2.7]
+        for i in range(len(e) - 1):
+            face(M, e[i] + .008, e[i + 1] - .008, y + .008, y + h - .008, r.uniform(-.03, .03), ASH * r.uniform(.72, 1.0) * (1 if r.random() > .12 else .7))
+        y, k = y + h, k + 1
+    return M
+
+
+def arch():
+    """The front of one bay between two piers: a round arch of wedge stones, the wall above it, a cornice. x −2.6 … 2.6, z −.5 … .1; springs at 4.9."""
+    M = Mesh(501)
+    r = np.random.default_rng(51)
+    R, W, Y, n = 1.86, .62, 4.9, 13
+    for i in range(n):
+        a, b = np.pi * (i + .02) / n, np.pi * (i + .98) / n
+        p = lambda t, q, z: [-np.cos(t) * q, Y + np.sin(t) * q, z]
+        key = i == n // 2
+        o, z, t = R + W * (1.25 if key else 1), .10 + .07 * key, ASH * r.uniform(.78, 1.04) * (1.12 if key else 1)
+        u = r.random() * 3
+        M.quad(p(b, R, z), p(b, o, z), p(a, o, z), p(a, R, z), CUT, uv=((u, 0), (u, W / 1.6), (u + .3, W / 1.6), (u + .3, 0)), tint=t)
+        M.quad(p(a, R, z), p(a, R, -.55), p(b, R, -.55), p(b, R, z), CUT, uv=((u, 0), (u, .4), (u + .3, .4), (u + .3, 0)), tint=t * .8)
+        for c, flip in ((a, 0), (b, 1)):
+            q = [p(c, R, z), p(c, o, z), p(c, o, z - .14), p(c, R, z - .14)]
+            M.quad(*(q if flip else q[::-1]), CUT, tint=t * .55)
+    lozenge(M, 0, Y + R + W * .62, .18, .16, .22, .07)
+    def over(u, v):
+        x = -2.6 + 5.2 * u
+        q = np.clip((R + W * .9) ** 2 - x ** 2, 0, None) ** .5
+        y0 = np.where(np.abs(x) < R + W * .9, Y + q, 4.3)
+        return np.stack([x, y0 + (8.4 - y0) * v, np.full_like(x, .02)], 1)
+    M.grid(over, 20, 1, CUT, lambda u, v: (u * 2.8, over(u, v)[:, 1] / 1.9), tint=ASH * .80)
+    for e in (-1, 1):                                                       # a ring of iron in each spandrel: here hung the banners of the shift
+        lozenge(M, e * 2.02, 7.55, .02, .26, .26, .06)
+    face(M, -2.6, 2.6, 8.02, 8.40, .16, ASH * .92, .03, .15)
+    for i in range(9):
+        x = -2.6 + (i + .5) * 5.2 / 9
+        block(M, .30, .24, .24, x, 7.80, .12, ASH * r.uniform(.8, 1), CUT, seg=9, cham=.05, wob=.004)
+    block(M, 5.2, .34, .70, 0, 8.40, .14, ASH * .98, CUT, tex=1.9, seg=2.7, cham=.12, wob=.008)
+    return M
+
+
+def octagon(M, R0, R1, y0, y1, tint, bev=.03, turn=np.pi / 8):
+    """Drum of an eight-sided pier with broken edges."""
+    a = np.arange(9) / 8 * TAU + turn
+    r = lambda R, y: np.stack([np.sin(a) * R, np.full(9, y), np.cos(a) * R], 1)
+    rings = [r(R0 - bev, y0), r(R0, y0 + bev), r(R1, y1 - bev), r(R1 - bev, y1)]
+    o = M.fine.random(2) * 3
+    for i in range(8):
+        for k in range(3):
+            p = [rings[k][i], rings[k][i + 1], rings[k + 1][i + 1], rings[k + 1][i]]
+            w = 2 * R0 * np.sin(np.pi / 8)
+            M.quad(*p, CUT, uv=[(o[0] + (i + e) * w / 1.7, o[1] - q[1] / 1.7) for e, q in zip((0, 1, 1, 0), p)], tint=np.asarray(tint) * (1 if k == 1 else .72))
+
+
+def column():
+    """Heavy pier of the halls: a stepped foot two metres wide, eight-sided drums, two carved rings, a capital like an anvil. 8.4 m."""
+    M = Mesh(502)
+    r = np.random.default_rng(52)
+    for w, h, y in ((2.10, 1.10, -.75), (1.86, .26, .35), (1.66, .20, .61)):
+        block(M, w, h, w, 0, y, 0, ASH * r.uniform(.72, .9), CUT, cham=.06, seg=9, wob=.006, tex=1.9)
+    for k in range(4):                                                      # foot: a carved panel on each side
+        M.push(yaw=k * np.pi / 2)
+        for i in range(3):
+            lozenge(M, (i - 1) * .52, .16, 1.055, .20, .13, .05)
+        M.pop()
+    y = .81
+    for i, h in enumerate((1.0, .34, 1.06, 1.06, .34, 1.02)):
+        ring = h < .5
+        octagon(M, .86 if ring else .76 - .010 * i, .86 if ring else .755 - .010 * i, y, y + h, ASH * r.uniform(.78, 1.0) * (1.08 if ring else 1))
+        if ring:
+            for k in range(8):
+                M.push(yaw=k * TAU / 8)
+                lozenge(M, 0, y + h / 2, .86 * np.cos(np.pi / 8) + .004, .17, .11, .05)
+                M.pop()
+        y += h
+    octagon(M, .74, 1.02, y, y + .55, ASH * .95)
+    y += .55
+    for w, h in ((1.66, .30), (1.90, .34), (2.14, .46)):
+        block(M, w, h, w, 0, y, 0, ASH * r.uniform(.86, 1.02), CUT, cham=.07, seg=9, wob=.006, tex=1.9)
+        y += h
+    for k in range(4):
+        M.push(yaw=k * np.pi / 2)
+        for i in (-1, 0, 1):
+            lozenge(M, i * .62, y - .24, 1.075, .22, .15, .06)
+        M.pop()
+    octagon(M, .92, .86, y, 8.45, ASH * .84)
+    return M
+
+
+def drum():
+    """What goes on above the capital into the dark: two metres of pier."""
+    M = Mesh(503)
+    r = np.random.default_rng(53)
+    for i in range(2):
+        octagon(M, .84, .84, i * 1.0, i * 1.0 + 1.0, ASH * r.uniform(.76, .98))
+    return M
+
+
+def rib():
+    """One stone of a rib, 1.02 m along z, its back up; hangs below y 0."""
+    M = Mesh(504)
+    x, y, c = .44, .86, .16
+    ring = [[-x, .1], [-x, -y + c], [-x + c, -y], [x - c, -y], [x, -y + c], [x, .1]]
+    for i in range(5):
+        a, b = ring[i], ring[i + 1]
+        M.quad([a[0], a[1], .50], [a[0], a[1], -.50], [b[0], b[1], -.50], [b[0], b[1], .50], CUT, uv=((0, i * .3), (.6, i * .3), (.6, i * .3 + .3), (0, i * .3 + .3)), tint=ASH * (.9 if i == 2 else 1.0 if i in (1, 3) else .8))
+    for z, s in ((.50, 1), (-.50, -1)):
+        P = [[p[0] * .97, p[1] * .97, z] for p in ring]
+        T = [[0, i, i + 1] for i in range(1, 5)]
+        M.add(P, [t if s > 0 else t[::-1] for t in T], np.array(P)[:, :2] / 1.7, CUT, tint=ASH * .4)
+    return M
+
+
+def trough():
+    """Fire trough at the foot of a wall: 3.4 m of stone kerb and iron grate, a bed of living embers. Looks to +z."""
+    M = Mesh(505)
+    r = np.random.default_rng(55)
+    for i in range(3):
+        block(M, 1.12, .52, .30, -1.13 + i * 1.13, -.1, .46, ASH * r.uniform(.45, .62), CUT, seg=9, cham=.08, wob=.01)
+    for e in (-1, 1):
+        block(M, .30, .62, 1.10, e * 1.78, -.1, 0, ASH * .5, CUT, seg=9, cham=.08, wob=.01)
+    for i in range(12):
+        x = -1.6 + i * .29
+        M.beam([x, .45, .62], [x, .98, .50], .035, .035, METAL, tint=BLACK, seg=9, wob=0, caps=False)
+    M.beam([-1.8, .95, .51], [1.8, .95, .51], .06, .05, METAL, tint=BLACK, seg=9, wob=.004)
+    bed = lambda u, v: np.stack([-1.66 + 3.32 * u, .36 + .30 * (1 - v) + .10 * np.sin(u * 17 + v * 3) * np.sin(u * 7 + 2) * (1 - v * .4), -.52 + .88 * v], 1)
+    M.grid(bed, 14, 4, PLASTER, lambda u, v: (u * 3.3 * 1.5, v * 1.4), flip=True, tint=(.13, .12, .115), glow=.27)
+    for k in range(34):
+        u, v = r.random(), r.random()
+        p = bed(np.array([u]), np.array([v]))[0]
+        lump(M, p + [0, .03, 0], r.uniform(.06, .14), PLASTER, np.array([.10, .095, .09]) * r.uniform(.6, 1.6), glow=.27 * r.uniform(.2, 1), n=3, seed=k)
+    return M
+
+
+def emberheap():
+    """A heap of stolen embers, 1.5 m across."""
+    M = Mesh(506)
+    coals(M, 1.45, -.06, 46, 61, glow=.28, size=.17, rise=.62)
+    return M
+
+
+def lampwall():
+    """Where the shift hung its lamps: 4.4 m long, four iron rails of twelve hooks (y 1.30, 1.95, 2.60, 3.25; every .36 m), a brass number under each."""
+    M = Mesh(507)
+    for s in (-1, 0, 1):
+        M.beam([s * 2.15, -.4, 0], [s * 2.15, 3.62, 0], .17, .15, WOOD, tint=np.array(OAK) * .8, wob=.012, seg=1.4)
+    M.beam([-2.4, 3.62, .02], [2.4, 3.62, .02], .22, .16, WOOD, tint=np.array(OAK) * .85, wob=.012, seg=1.6)
+    for y in (1.30, 1.95, 2.60, 3.25):
+        M.beam([-2.28, y, .08], [2.28, y, .08], .05, .09, METAL, tint=np.array(STEEL) * .55, wob=.004, seg=9)
+        for i in range(12):
+            x = -1.98 + i * .36
+            M.beam([x, y, .10], [x, y - .015, .205], .014, .014, METAL, tint=IRON, seg=9, wob=0, caps=False)
+            M.beam([x, y - .015, .20], [x, y + .045, .215], .014, .014, METAL, tint=IRON, seg=9, wob=0, caps=False)
+            P = [[x - .045, y + .055, .130], [x + .045, y + .055, .130], [x + .045, y + .125, .130], [x - .045, y + .125, .130]]
+            M.quad(*P, METAL, tint=np.array(BRASS) * .9)
+    return M
+
+
+def lamprail():
+    """An iron rail on two chains with ten hooks, 3.6 m; the rail is y 0."""
+    M = Mesh(508)
+    M.beam([-1.85, 0, 0], [1.85, 0, 0], .07, .11, METAL, tint=np.array(STEEL) * .5, wob=.004, seg=9)
+    for i in range(10):
+        x = -1.62 + i * .36
+        M.beam([x, -.05, 0], [x, -.12, .02], .014, .014, METAL, tint=IRON, seg=9, wob=0, caps=False)
+        P = [[x - .045, -.04, .042], [x + .045, -.04, .042], [x + .045, .035, .042], [x - .045, .035, .042]]
+        M.quad(*P, METAL, tint=np.array(BRASS) * .9)
+        M.quad(*[[p[0], p[1], -.042] for p in P[::-1]], METAL, tint=np.array(BRASS) * .9)
+    return M
+
+
+def hookpost():
+    """Hook forty-one: a post with a cross bar, five hooks at y 1.98 (x −.6 … .6, z .1); the one in the middle is free."""
+    M = Mesh(513)
+    M.beam([0, -.4, -.02], [0, 2.08, -.02], .13, .11, WOOD, tint=np.array(OAK) * .8, wob=.01, seg=.8)
+    M.beam([-.80, 2.03, .02], [.80, 2.03, .02], .10, .11, WOOD, tint=np.array(OAK) * .9, wob=.008, seg=.8)
+    for s in (-1, 1):
+        M.beam([0, 1.66, 0], [s * .40, 1.99, .01], .06, .06, WOOD, tint=np.array(OAK) * .7, seg=9)
+    for i in range(5):
+        x = (i - 2) * .30
+        tube(M, [[x, 2.04, .06], [x, 1.99, .10], [x, 1.965, .115], [x, 1.985, .13]], .007, 5, tint=IRON)
+        P = [[x - .045, 2.035, .078], [x + .045, 2.035, .078], [x + .045, 2.105, .078], [x - .045, 2.105, .078]]
+        M.quad(*P, METAL, tint=np.array(BRASS) * (1.3 if i == 2 else .9))
+    return M
+
+
+def longchain():
+    """Six metres of heavy chain, y 0 … 6, made to be seen from afar."""
+    M = Mesh(509)
+    for k in range(24):
+        y = k * .25
+        for s in (-1, 1):
+            o = [s * .07, 0] if k % 2 else [0, s * .07]
+            a, b = [o[0], y - .03, o[1]], [o[0], y + .28, o[1]]
+            w = .022
+            q = [[-w, -w], [w, -w], [w, w], [-w, w]]
+            for i in range(4):
+                e, g = q[i], q[(i + 1) % 4]
+                M.quad([a[0] + g[0], a[1], a[2] + g[1]], [a[0] + e[0], a[1], a[2] + e[1]], [b[0] + e[0], b[1], b[2] + e[1]], [b[0] + g[0], b[1], b[2] + g[1]], METAL, uv=((0, 0), (.1, 0), (.1, .5), (0, .5)), tint=np.array(BLACK) * 1.1)
+    return M
+
+
+def crane():
+    """Jib of a hoist: the post stands at a pier (x 0), the arm reaches 5 m along +x at y 7; from its end hang block and hook at y 4.6."""
+    M = Mesh(510)
+    M.beam([0, 4.2, 0], [0, 8.2, 0], .34, .34, WOOD, tint=np.array(OAK) * .75, seg=2, wob=.02)
+    M.beam([-.7, 7.1, 0], [5.3, 7.4, 0], .32, .40, WOOD, tint=np.array(OAK) * .8, seg=2, wob=.03)
+    M.beam([0, 4.7, 0], [3.6, 7.15, 0], .24, .26, WOOD, tint=np.array(OAK) * .7, seg=2, wob=.02)
+    for x in (0, 2.4, 5.0):
+        block(M, .14, .52, .42, x, 7.02 + x * .05, 0, IRON, METAL, seg=9)
+    for z in (-.10, .10):
+        tube(M, [[-.4, 5.6, z], [-.4, 7.55, z], [4.9, 7.72, z], [5.02, 7.5, z], [5.02, 5.4, z]], .028, 5, tint=BLACK)
+    M.push(5.02, 5.2, 0, pitch=0)
+    M.push(roll=np.pi / 2)
+    lathe_xyz(M, 0, -.09, 0, [[0, 0], [.24, 0], [.26, .05], [.20, .09], [.26, .13], [.24, .18], [0, .18]], 14, METAL, np.array(IRON) * 1.1)
+    M.pop()
+    tube(M, [[0, -.2, 0], [0, -.42, 0], [.13, -.56, 0], [.10, -.74, 0], [-.05, -.80, 0], [-.17, -.70, 0]], [.035, .035, .05, .05, .04, .02], 7, tint=IRON)
+    M.pop()
+    M.push(-.4, 5.5, 0)
+    M.push(pitch=np.pi / 2)
+    lathe_xyz(M, 0, -.35, 0, [[0, 0], [.34, 0], [.34, .06], [.20, .08], [.20, .62], [.34, .64], [.34, .70], [0, .70]], 14, WOOD, np.array(OAK) * .6)
+    M.pop()
+    M.pop()
+    return M
+
+
+def ladle():
+    """Casting ladle of two tons, its bail and trunnions; the ring is y 0, the bucket hangs below."""
+    M = Mesh(511)
+    T = np.array(RUSTY) * .62
+    lathe_xyz(M, 0, -3.5, 0, [[0, 0], [.82, .02], [.94, .10], [1.12, 1.55], [1.22, 1.58], [1.22, 1.72], [1.10, 1.74], [1.0, 1.6], [.80, .25], [0, .22]], 26, METAL, T, tex=1.5)
+    for y in (-3.0, -2.35):
+        lathe_ring_y(M, 0, y, 0, 1.06 + (y + 3) * .10, .05, 26, 5, tint=np.array(IRON) * .8)
+    tube(M, [[1.32, -2.3, 0], [1.38, -1.2, 0], [1.1, -.45, 0], [.3, -.05, 0], [-.3, -.05, 0], [-1.1, -.45, 0], [-1.38, -1.2, 0], [-1.32, -2.3, 0]], .075, 7, tint=BLACK)
+    for s in (-1, 1):
+        block(M, .34, .34, .34, s * 1.24, -2.42, 0, IRON, METAL, seg=9)
+    block(M, .70, .20, .55, 0, -1.94, 1.30, T, METAL, seg=9)
+    return M
+
+
+def hood():
+    """Hood and chimney of the Große Esse (same frame as great_forge): eight stone horns on corbels, a mantle of masonry with a carved ring, the shaft up to y 24."""
+    M = Mesh(512)
+    r = np.random.default_rng(56)
+    for k in range(8):
+        a = (k + .5) / 8 * TAU
+        M.push(yaw=a)
+        for i in range(7):                                                  # buttresses that swell from above a head's height
+            block(M, .78 + .05 * i, .64, .9 + .10 * i, 0, 2.15 + i * .63, 2.72 + .125 * i, ASH * r.uniform(.62, .8), CUT, seg=9, cham=.10, wob=.01)
+        for i in range(4):
+            block(M, .86 - .03 * i, .98, .86, 0, 6.56 + i * .98, 3.62 - .02 * i, ASH * r.uniform(.6, .85), CUT, seg=9, cham=.14, wob=.012)
+        block(M, 1.16, .40, 1.2, 0, 10.4, 3.5, ASH * .8, CUT, seg=9, cham=.1)
+        lozenge(M, 0, 8.5, 4.05, .22, .34, .07, ASH * .9)
+        M.pop()
+    for k in range(8):                                                      # round arches between the horns
+        M.push(yaw=k * TAU / 8)
+        for i in range(5):
+            a, b = np.pi * i / 5, np.pi * (i + 1) / 5
+            p = lambda t, q, z: [-np.cos(t) * q, 9.35 + np.sin(t) * q * 1.05, z]
+            c = ASH * r.uniform(.55, .78)
+            M.quad(p(b, .98, 3.92), p(b, 1.42, 3.92), p(a, 1.42, 3.92), p(a, .98, 3.92), CUT, tint=c)
+            M.quad(p(a, .98, 3.92), p(a, .98, 3.2), p(b, .98, 3.2), p(b, .98, 3.92), CUT, tint=c * .7)
+        M.pop()
+    prof = [(10.75, 4.15), (11.3, 4.15), (11.9, 3.85), (12.8, 3.35), (13.7, 2.85), (14.6, 2.42), (15.4, 2.12)]
+    for (y0, R0), (y1, R1) in zip(prof, prof[1:]):
+        octagon(M, R0, R1, y0, y1, ASH * r.uniform(.5, .72), .05)
+    octagon(M, 4.42, 4.42, 10.66, 11.02, ASH * .86, .06)
+    for k in range(8):                                                      # carved ring round the mantle
+        M.push(yaw=k * TAU / 8)
+        for i in range(4):
+            lozenge(M, (i - 1.5) * .82, 11.22, 4.15 * np.cos(np.pi / 8) + .02, .30, .16, .08, ASH * .8)
+        M.pop()
+    a = np.arange(9) / 8 * TAU + np.pi / 8                                   # the inside of the mantle, black with soot and red from below
+    for R0, y0, R1, y1 in ((3.9, 10.72, 1.9, 14.8), (4.35, 10.70, 3.9, 10.72)):
+        for i in range(8):
+            q = [[np.sin(a[i + e]) * R, y, np.cos(a[i + e]) * R] for e, R, y in ((1, R0, y0), (0, R0, y0), (0, R1, y1), (1, R1, y1))]
+            M.quad(*q, CUT, uv=((0, 0), (1, 0), (1, 2), (0, 2)), tint=ASH * .34)
+    y = 15.4
+    for i in range(6):
+        octagon(M, 2.05 - .05 * i, 2.0 - .05 * i, y, y + 1.4, ASH * r.uniform(.42, .6), .05)
+        if i % 2 == 0:
+            octagon(M, 2.26 - .05 * i, 2.26 - .05 * i, y - .16, y + .18, ASH * .62, .04)
+        y += 1.4
+    for k in range(4):                                                      # four chains hold the mantle
+        a = (k + .5) / 4 * TAU
+        tube(M, [[np.sin(a) * 4.1, 11.2, np.cos(a) * 4.1], [np.sin(a) * 6.6, 17.5, np.cos(a) * 6.6], [np.sin(a) * 9.5, 24, np.cos(a) * 9.5]], .055, 5, tint=BLACK)
+    return M
+
+
 def things():
     """name → (what builds it, reach of the occlusion, ground takes part)"""
     t = dict(lamp=(lambda: lamp(0), .15, 0), lamp_off=(lambda: lamp(0, False), .15, 0), hang=(lambda: lamp(4.5), .15, 0), hang_off=(lambda: lamp(4.5, False), .15, 0), hang_far=(lambda: lamp(4.5, True, True), .15, 0), hang_far_off=(lambda: lamp(4.5, False, True), .15, 0),
              support0=(lambda: support(3.6), .9, 1), support1=(lambda: support(5.0), .9, 1), wagon=(wagon, .6, 1), sleeper0=(lambda: sleeper(0), .2, 1), sleeper1=(lambda: sleeper(1), .2, 1), rail=(rail, .12, 1), forge=(forge, .9, 1),
              gate_frame=(gate_frame, 1.2, 1), gate_leaf=(gate_leaf, .4, 1), runeshrine=(runeshrine, .5, 1), crucible=(crucible, 1.0, 1), furnace=(furnace, 1.0, 1), headframe=(headframe, 1.2, 1), banner=(banner, .5, 1), torch=(torch, .3, 1),
              lamppost=(lamppost, .5, 1), chain=(chain, .08, 0), lampbar=(lampbar, .4, 1), bench=(bench, .6, 1), spoon=(spoon, .04, 0), runestone=(runestone, .1, 0), great_forge=(great_forge, 1.6, 1), bellows=(bellows, .8, 1))
+    for n, dist, fn in (('bay', .5, bay), ('arch', .9, arch), ('column', .9, column), ('drum', .3, drum), ('rib', .3, rib), ('trough', .6, trough), ('emberheap', .3, emberheap), ('lampwall', .25, lampwall), ('lamprail', .1, lamprail),
+                        ('longchain', .1, longchain), ('hookpost', .15, hookpost), ('lamp_far', .1, lambda: lamp(0, True, True)), ('lamp_far_off', .1, lambda: lamp(0, False, True)), ('crane', .6, crane), ('ladle', .8, ladle), ('hood', 2.0, hood)):
+        t[n] = (fn, dist, 1 if n in ('column', 'trough', 'lampwall') else 0)
     for v in (0, 1, 2):
         t[f'minecart{v}'] = (lambda v=v: bucket_cart(v), .6, 1)
     for v in (0, 1):

@@ -141,7 +141,7 @@ export class Field {
     for (const [, i, j] of todo) {
       if (!this.cells.has(i + j * 1000) && performance.now() > until) { late = true; continue; }
       const { list } = this.cell(i, j);
-      for (const name in list) { const k = kinds[name], lim = cover * k.reach; for (const p of list[name]) { const d = Math.hypot(p.x - cx, p.z - cz) , r = lim * (0.55 + 0.45 * p.far); if (d < r) (d < k.turn && !coarse ? k.near : k.far).push(p, clamp01((r - d) / 4) || 0.01); } }
+      for (const name in list) { const k = kinds[name]; if (coarse && k.rare) continue; const lim = cover * k.reach; for (const p of list[name]) { const d = Math.hypot(p.x - cx, p.z - cz) , r = lim * (0.55 + 0.45 * p.far); if (d < r) (d < k.turn && !coarse ? k.near : k.far).push(p, clamp01((r - d) / 4) || 0.01); } }
     }
     return late;
   }

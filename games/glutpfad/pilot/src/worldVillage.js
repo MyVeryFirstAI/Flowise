@@ -315,7 +315,7 @@ export function createVillage(ctx) {
     const dx = v === 2 ? -1.6 : 0.4, dz = [5.0, 5.4, 5.2][v] / 2 + 1.4;
     dirt.push({ x: x + dx * Math.cos(yaw) + dz * Math.sin(yaw), z: z - dx * Math.sin(yaw) + dz * Math.cos(yaw), r: 3.6, k: 0.95 });
   });
-  for (const p of of('hut')) { const [x, z] = at(p); stand('hut', x, z, p.rot ?? 0, { y: floorAt('hut', 0, x, z), r: 4, h: 2.5 }); dirt.push({ x: x + 3.6 * Math.sin(p.rot ?? 0), z: z + 3.6 * Math.cos(p.rot ?? 0), r: 3, k: 0.9 }); }
+  for (const p of of('hut')) { const [x, z] = at(p); stand('hut', x, z, p.rot ?? 0, { y: def.id === 'ch04' ? lowest(x, z, 2.6) + 0.05 : floorAt('hut', 0, x, z), r: 4, h: 2.5 }); dirt.push({ x: x + 3.6 * Math.sin(p.rot ?? 0), z: z + 3.6 * Math.cos(p.rot ?? 0), r: 3, k: 0.9 }); }
 
   /** Something that turns or swings on its own: near and middle model, its own matrix. */
   function mover(name, M, casts = true) {

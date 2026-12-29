@@ -125,7 +125,7 @@ export function createHeathEffects(kit) {
   }
 
   return {
-    quads: null, bolts, impact, cloud, beaten,
+    quads: null, parts: [bolts], bolts, impact, cloud, beaten,
     setActive(on) { if (on === active) return; active = on; kit.foes?.tone(on ? [0.86, 0.66, 0.42] : null, on ? 2 : 0); if (on) root.add(bolts); else { bolts.removeFromParent(); beaten.length = flying.length = stuck.length = later.length = 0; } },
     clear() { flying.length = stuck.length = later.length = beaten.length = 0; bolts.count = 0; bolts.visible = false; },
     shot,

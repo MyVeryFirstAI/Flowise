@@ -12,7 +12,8 @@ import { createGreatFire, loadBlaze } from './worldBlaze.js';
 import { bonePile, mushroomMaterial, mushroomPart } from './worldForest.js';
 import { hearths } from './effects.js';
 import { patch, pick, SHINE, solidMaterial, U } from './worldMaterials.js';
-import { mine, rockWork } from './worldMine.js';
+import { arcades, HIGH, piersOf, ribOf } from './worldHalls.js';
+import { CHANNELS, EMBER, EMBER_LIGHT, mine, rockWork } from './worldMine.js';
 import { Carving, frontOf, Mover, thingMaterial, withFx } from './worldObjects.js';
 import { baseGeometry, clamp01, Crowd, item, makeRandom, Merge, noise, smooth } from './worldScatter.js';
 import { FEATURES, pilotTier } from './tier.js';
@@ -104,6 +105,13 @@ function gather(list, warp) {
 /** In here nothing outshines the mushrooms: half their light is plenty. */
 function dim(m) { const was = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { was(s, r); s.fragmentShader = s.fragmentShader.replace('outgoingLight += tint * tint * vGlow', 'outgoingLight += 0.42 * tint * tint * vGlow'); }; m.customProgramCacheKey = () => `${key}Dim`; return m; }
 
+/** What stands in the hall of the forge takes the red light of the troughs from below (emberLight, worldMine.js). */
+function redden(m) {
+  const was = m.onBeforeCompile, key = m.customProgramCacheKey();
+  m.onBeforeCompile = (s, r) => { was.call(m, s, r); s.uniforms.uEmber = EMBER; s.fragmentShader = s.fragmentShader.replace('void main() {', `${EMBER_LIGHT}void main() {`).replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * emberLight(vW) * (1.0 - 0.45 * normalize(vWN).y) * 3.4;\n#include <opaque_fragment>`); };
+  m.customProgramCacheKey = () => `${key}Red`; return m;
+}
+
 /** Runes: cut deep, dark; cold light wakes in them. */
 const RUNE_FRAG = /* glsl */`
 layout(location = 1) out highp vec4 fxExtra;
@@ -121,9 +129,9 @@ export async function createThings5(ctx) {
   const { level, def, place, dirt, group } = ctx, parts = pack, cave = mine(level), H = cave.floorAt, kit = ctx.kit;
   const own = ctx.own ?? ((o) => o), objects = level.objects ?? {}, pois = def.pois ?? {};
   let tier = ctx.tier?.() ?? pilotTier();
-  const mats = [own(thingMaterial(false)), own(thingMaterial(true))], mat = () => mats[(FEATURES[tier]?.rockDetail ?? 1) > 0 ? 0 : 1];
+  const mats = [own(redden(thingMaterial(false))), own(redden(thingMaterial(true)))], mat = () => mats[(FEATURES[tier]?.rockDetail ?? 1) > 0 ? 0 : 1];
   const of = (type) => (def.props ?? []).filter((p) => p.type === type).map((p) => { const at = typeof p.at === 'string' ? pois[p.at] : p.at; return { ...p, x: at?.[0], z: at?.[at?.length === 3 ? 2 : 1], yaw: p.rot ?? 0, s: p.scale ?? 1 }; }), byId = (type) => Object.values(objects).filter((o) => o.type === type);
-  const meshes = [], add = (mesh, dispose = true) => { group.add(mesh); meshes.push(mesh); if (dispose) own(mesh.geometry); return mesh; }, steps = [], movers = [], flames = [], glows = [];
+  const meshes = [], add = (mesh, dispose = true) => { group.add(mesh); meshes.push(mesh); if (dispose) own(mesh.geometry); return mesh; }, steps = [], movers = [], flames = [], glows = [], haze = [];
   const camAt = V(1e9, 0, 0), far = (o) => Math.hypot(o.x - camAt.x, o.z - camAt.z);
   const atOnce = (o, value) => { const c = o._channels?.[0]; return !c || Math.abs(c.v - (value ? 1 : 0)) < 0.02 || far(o) > SNAP; };
   const soil = (x, z, r, k) => dirt?.push({ x, z, r, k }), esse = objects.esse, burning = () => !!esse?.state?.lit;
@@ -147,6 +155,7 @@ export async function createThings5(ctx) {
   for (const p of of('mine_support')) {
     const v = p.variant ?? 0, m = stand(v === 1 ? 'support1' : 'support0', p.x, p.z, p.yaw, p.s, { ...drape(p.x, p.z), tint: 0.80 + 0.16 * hash(p.x + p.z) }); soil(p.x, p.z, 2, 0.4);
     if (v === 2) { const q = out(m, 1.15, 2.35, 0.12); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: p.yaw, on: 1, chain: true }); LAMP(q.x, q.y + 0.1, q.z, 1.2); }
+    if (p.z > 225 && p.z < 310) for (let i = 0; i < 9; i++) { const q = out(m, (i - 4) * 0.42, 3.52 + 0.06 * hash(i + p.x), 0.2); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: p.yaw + hash(i) * 3, s: 1.05, on: 2, wait: hash(i * 7 + p.x) }); }
   }
   for (const p of of('rail')) {
     const [x1, z1] = p.from, [x2, z2] = p.to, len = Math.hypot(x2 - x1, z2 - z1), ux = (x2 - x1) / len, uz = (z2 - z1) / len, yaw = Math.atan2(ux, uz), n = Math.round(len / 0.75), k = Math.round(len / 1.5);
@@ -182,13 +191,45 @@ export async function createThings5(ctx) {
   // ── forges, anvils, benches; pillars and walls
   for (const p of of('forge')) { const m = stand('forge', p.x, p.z, p.yaw, p.s), o = { x: p.x, z: p.z }, q = out(m, 0, 1.25, 0.5); hot('forge_hot', o, m, () => (burning() ? 1 : 0.42), 70, 0.5); glows.push({ x: q.x, y: q.y, z: q.z, r: 11, k: 2.4, c: GLUT, on: () => (burning() ? 1 : 0.42) }); soil(p.x, p.z, 3.4, 0.9); }
   for (const p of of('anvil')) { stand(`anvil${p.variant ? 1 : 0}`, p.x, p.z, p.yaw, p.s); soil(p.x, p.z, 1.8, 0.7); }
-  for (const p of of('pillar')) stand(p.variant === 1 ? 'pillar1' : p.variant === 2 || p.x > 150 === p.z > 480 ? 'pillar2' : 'pillar1', p.x, p.z, p.yaw, p.s);
+  // piers that carry the vault: foot, shaft and capital, and above it as many drums as it takes
+  const shade = (over) => 1 - 0.74 * smooth(7, 21, over), tower = (x, z, yaw, s, sy) => { stand('column', x, z, yaw, [s, sy, s], drape(x, z, 0.5)); const y0 = H(x, z), top = cave.roofAt(x, z) - y0 + 0.6; for (let y = 8.4 * sy; y < top; y += 2) cell(x, z).add(parts.drum.solid, place(x, y0 + y, z, yaw, [s, 1, s]), { tint: shade(y) }); };
+  for (const p of of('pillar')) tower(p.x, p.z, p.yaw, Math.min(1.12, 0.72 * p.s + 0.12), p.s > 1.2 ? 1.12 : 1);
   for (const p of of('ruin_pillar')) stand('broken', p.x, p.z, p.yaw + (p.variant ?? 0), p.s);
   for (const p of of('wall')) {
     const e = lineEnds(level, p); if (!e) continue;
-    const dx = e.b.x - e.a.x, dz = e.b.z - e.a.z, L0 = Math.hypot(dx, dz), ux = dx / L0, uz = dz / L0, lead = (p.height ?? 3) > 6 ? 0.55 : 0, more = 2.6 + lead, len = L0 + more, n = Math.max(1, Math.round(len / 4)), k = len / n / 4, yaw = Math.atan2(-uz, ux), ax = e.a.x - ux * lead, az = e.a.z - uz * lead;      // on into the rock at the far end
-    for (let i = 0; i < n; i++) for (let j = 0; j * 3.3 < (p.height ?? 3); j++) { const x = ax + ux * len * i / n, z = az + uz * len * i / n; cell(x, z).add(parts[`dressed${(i + j + Math.round(ax)) % 2}`].solid, place(x, j * 3.3 - 0.15, z, yaw, [k, 1, 1]), { warp: (q) => { q.y += H(q.x, q.z); } }); }
+    const dx = e.b.x - e.a.x, dz = e.b.z - e.a.z, L0 = Math.hypot(dx, dz), ux = dx / L0, uz = dz / L0, lead = (p.height ?? 3) > 6 ? 0.55 : 0, more = 4.7 + lead, len = L0 + more, n = Math.max(1, Math.round(len / 5.4)), k = len / n / 5.4, high = (p.height ?? 3) > 6 ? 1.20 : 1.08, yaw = Math.atan2(-uz, ux), ax = e.a.x - ux * lead, az = e.a.z - uz * lead;      // on into the rock at the far end
+    for (let i = 0; i < n; i++) for (const f of [1, -1]) { const x = ax + ux * len * (i + 0.5) / n, z = az + uz * len * (i + 0.5) / n; cell(x, z).add(parts.bay.solid, place(x + Math.sin(yaw) * 0.30 * f, -0.15, z + Math.cos(yaw) * 0.30 * f, f > 0 ? yaw : yaw + Math.PI, [k, high, 1]), { ...{ warp: (q) => { q.y += H(q.x, q.z); } }, tint: 0.9 }); }
+    if (!lead) { const x = ax + ux * 0.95, z = az + uz * 0.95; stand('column', x, z, yaw, [0.8, 1.05, 0.8], drape(x, z, 0.5)); }
   }
+
+  {                                                        // what closes the cross walls above their gates
+    const gates = of('wall').map((p) => ({ p, e: lineEnds(level, p) })).filter((q) => q.e), pair = (test) => gates.filter((q) => test(q.p.height ?? 3));
+    const [a, b] = pair((h) => h > 6).map((q) => q.e.a); if (a && b) { const yaw = Math.atan2(-(b.z - a.z), b.x - a.x), n = 3, w = Math.hypot(b.x - a.x, b.z - a.z) + 1.6; for (let i = 0; i < n; i++) { const t = (i / n) * w - 0.8, l = w - 1.6, x = a.x + (b.x - a.x) * t / l, z = a.z + (b.z - a.z) * t / l; cell(x, z).add(parts.dressed0.solid, place(x, H((a.x + b.x) / 2, a.z) + 6.6, z, yaw, [w / n / 4, 1.02, 1.05]), { tint: 0.86 }); } }
+    const [c, d] = pair((h) => h <= 6).map((q) => q.e.a); if (c && d) { const yaw = Math.atan2(-(d.z - c.z), d.x - c.x), w = Math.hypot(d.x - c.x, d.z - c.z), x = (c.x + d.x) / 2, z = (c.z + d.z) / 2; for (const f of [0, Math.PI]) cell(x, z).add(parts.arch.solid, place(x + Math.sin(yaw + f) * 0.25, H(x, z) - 0.1, z + Math.cos(yaw + f) * 0.25, yaw + f, [(w + 0.4) / 3.72, 1.03, 1]), { tint: 0.92 }); }
+  }
+
+  // ── the halls: arcades along every wall, ribs that go up into the dark, fire troughs, lamp racks, gear under the roof
+  const cross = of('wall').map((p) => [p.from, p.to]), offLine = (x, z) => cross.every(([a, b]) => { const ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez), t = ((x - a[0]) * ex + (z - a[1]) * ez) / l, d = Math.abs((x - a[0]) * ez - (z - a[1]) * ex) / l; return d > 1.5 || t < -2 || t > l + 7; });
+  const bays = arcades(cave, level.terrain.size, (x, z) => z > 25.5 && offLine(x, z)), forges = of('forge'), racks = [];
+  const inBay = (b, name, lx, y, lz, s = 1, opt = {}) => { const m = place(b.mid[0], H(...b.mid) + y, b.mid[1], b.yaw, s).multiply(new THREE.Matrix4().makeTranslation(lx, 0, lz)); cell(...b.mid).add(parts[name].solid, m, opt); return m; };
+  bays.forEach((b, i) => {
+    const sy = b.hall.spring / HIGH, sx = b.len / 5.2, [x, z] = b.mid, low = { ...drape(x, z, 0.5), tint: 0.94 }, fire = /^halle/.test(b.hall.name);
+    inBay(b, 'arch', 0, 0, 0, [sx, sy, 1], low); inBay(b, 'bay', 0, 0, -1.55, [sx * 1.06, sy, 1], { ...low, tint: 0.82 });
+    if (fire && forges.every((p) => Math.hypot(p.x - x, p.z - z) > 4.2)) {
+      const heap = i % 4 === 2; inBay(b, heap ? 'emberheap' : 'trough', 0, 0, heap ? 0.05 : -0.72, 1, drape(x, z, 0.4)); const q = out(place(x, H(x, z), z, b.yaw), 0, 1.0, 0.5);
+      glows.push({ x: q.x, y: q.y, z: q.z, r: 9.5, k: heap ? 2.4 : 1.7, c: GLUT }); haze.push({ x: q.x, y: q.y + 1.6, z: q.z, w: 9, h: 6.5, k: 0.055, c: [1, 0.30, 0.08] });
+    }
+    if (b.hall.name === 'kaue') { const near = b.yaw, forty = Math.hypot(x - 126, z - 292) < 15 && cave.edge(x + 1, z + 1) < cave.edge(x - 1, z - 1); if (forty || i % 2) racks.push({ b, front: forty, near }); }
+  });
+  for (const p of piersOf(bays)) {
+    const sy = p.hall.spring / HIGH; stand('column', p.x, p.z, p.yaw, [0.94, sy, 0.94], { ...drape(p.x, p.z, 0.5), tint: 0.94 });
+    for (const q of ribOf(cave, p, H)) { _n.makeRotationX(q.pitch); cell(p.x, p.z).add(parts.rib.solid, place(q.x, q.y, q.z, q.yaw).multiply(_n).multiply(new THREE.Matrix4().makeScale(p.hall.top > 20 ? 1.25 : 1, p.hall.top > 20 ? 1.2 : 1, q.long * 1.02)), { tint: shade(q.over) }); }
+  }
+  const hangs = (x, z, y, s = 1) => { for (let q = H(x, z) + y; q < cave.roofAt(x, z) + 1; q += 6 * s) cell(x, z).add(parts.longchain.solid, place(x, q, z, hash(x + z) * 3, s), { tint: shade(q) }); };
+  { const r = makeRandom(77); for (const [cx, cz, rad, n, low] of [[200, 172, 17, 9, 6.5], [150, 482, 23, 13, 7.5], [184, 238, 8, 3, 6], [150, 279, 8, 3, 6], [150, 48, 4, 2, 6]]) for (let i = 0; i < n; i++) { const a = (i + r() * 0.7) / n * TAU, d = rad * (0.35 + 0.65 * r()), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (cave.edge(x, z) < 0.5 && Math.hypot(x - 144, z - 508) > 9) hangs(x, z, low + r() * 5); } }
+  const heavy = (x, z, y) => { cell(x, z).add(parts.ladle.solid, place(x, H(x, z) + y, z, hash(x) * 3), {}); for (const e of [-0.9, 0.9]) { const a = hash(x) * 3; hangs(x + Math.cos(a) * e, z - Math.sin(a) * e, y - 0.5); } };
+  heavy(201, 176, 10.2); heavy(160, 482, 12.0);
+  for (const [x, z, tx, tz] of [[217, 163, 200, 170], [183, 168, 200, 170], [126, 476, 150, 484], [174, 474, 150, 484], [128, 500, 144, 508]]) stand('crane', x, z, Math.atan2(-(tz - z), tx - x), [1.15, 1.12, 1.15], undefined);
 
   // ── the rune door, the shrines, the runes on both
   const signs = new Carving(), fog = { value: 0 }, shrines = byId('shrine'), awake = (o) => !!(o?.state?.active ?? o?.state?.on ?? o?.state?.lit);
@@ -237,11 +278,14 @@ export async function createThings5(ctx) {
   // ── the Große Esse
   const solid = [], blazes = [], CAMP = [[0, 0, 1.8, 1.05, 0], [0.13, -0.10, 1.4, 1, 0.41], ...RING(5, 0.34, 0.95)];
   if (esse) {
-    const s = esse.scale ?? 1, m = stand('great_forge', esse.x, esse.z, esse.yaw, s); soil(esse.x, esse.z, 7, 1);
-    const blaze = createGreatFire({ x: esse.x, y: esse.y + 6.9 * s, z: esse.z, scale: s * 1.25, own }); group.add(blaze.group); blazes.push(blaze); esse.blaze = blaze;
+    const s = esse.scale ?? 1, m = stand('great_forge', esse.x, esse.z, esse.yaw, s); cell(esse.x, esse.z).add(parts.hood.solid, m, { tint: 0.80 });
+    of('forge').slice(0, 5).forEach((p, i) => { const l = Math.hypot(p.x - esse.x, p.z - esse.z), e = 3.95 / l, f = 1.7 / l; CHANNELS.value[i].set(p.x + (esse.x - p.x) * f, p.z + (esse.z - p.z) * f, esse.x + (p.x - esse.x) * e, esse.z + (p.z - esse.z) * e); });
+    let live = burning() ? 1.9 : 1; steps.push((dt) => { live += ((burning() ? 1.9 : 1) - live) * Math.min(1, dt * 0.7); EMBER.value.w = live * (0.94 + 0.06 * U.uFlick.value); });
+    for (const [w, h, y, q] of [[34, 20, 9, 0.15], [20, 12, 13, 0.16], [44, 8, 3.5, 0.07]]) haze.push({ x: esse.x, y: esse.y + y, z: esse.z - 3, w, h, k: q, c: [1, 0.52, 0.20], on: () => (burning() ? clamp01(esse.blaze?.light ?? 1) : 0) }); soil(esse.x, esse.z, 7, 1);
+    const blaze = createGreatFire({ x: esse.x, y: esse.y + 6.9 * s, z: esse.z, scale: s * 1.42, own }); group.add(blaze.group); blazes.push(blaze); esse.blaze = blaze;
     hot('great_forge_hot', esse, m, () => (burning() ? 1 : 0.10), 130, 0.35); let was = null; const mouth = out(m, 0, 1.4, 4.2), k = () => (burning() ? clamp01(blaze.light ?? 1) : 0);
-    flames.push({ x: esse.x, y: esse.y + 9, z: esse.z, strength: 5, reach: 34, lit: () => burning() && blaze.light > 0, glow: false });
-    glows.push({ x: esse.x, y: esse.y + 10.5, z: esse.z, r: 62, k: 30, c: [1, 0.56, 0.24], on: k }, { x: mouth.x, y: mouth.y, z: mouth.z, r: 15, k: 4, c: GLUT, on: k });
+    flames.push({ x: esse.x, y: esse.y + 9, z: esse.z, strength: 6, reach: 40, lit: () => burning() && blaze.light > 0, glow: false });
+    glows.push({ x: esse.x, y: esse.y + 10.5, z: esse.z, r: 66, k: 38, c: [1, 0.56, 0.24], on: k }, { x: esse.x + 3, y: esse.y + 4, z: esse.z - 13, r: 40, k: 9, c: [1, 0.50, 0.19], on: k }, { x: mouth.x, y: mouth.y, z: mouth.z, r: 15, k: 4, c: GLUT, on: k });
     steps.push((dt, camera) => { const on = burning(); if (on !== was) { blaze.set(on, was === null || atOnce(esse, on)); was = on; } blaze.update(dt, camera); });
     for (const e of [-1, 1]) { const q = out(m, e * 4.6, 0, -4.4); if (cave.edge(q.x, q.z) < 3) stand('bellows', q.x, q.z, esse.yaw + (e > 0 ? Math.PI - 0.6 : 0.6), 1.1); solid.push(level.addCollider?.({ x: q.x, z: q.z, r: 1.5, h: 2.6 })); }
   }
@@ -263,31 +307,38 @@ export async function createThings5(ctx) {
 
   /** The first point from (x, z) towards a wall where nobody can walk any more. */
   const atWall = (x, z, a, s = 1.95) => { const dx = Math.sin(a), dz = Math.cos(a); for (let d = 0; d < 40; d += 0.2) if (cave.edge(x + dx * d, z + dz * d) > s) return [x + dx * d, z + dz * d, a + Math.PI]; return null; };
-  // where the shift hung its lamps: racks along the walls of the lamp room, and more on chains over Borgrim's chamber
-  const racks = [];
-  for (const [x, z, a] of [[190, 227, 1.2], [188, 236, 1.9], [178, 244, 2.4], [178, 244, 3.1], [178, 244, 0.6], [172, 252, -0.5], [165, 262, 2.4], [158, 270, -0.75], [150, 278, 2.5], [150, 278, 1.6], [150, 278, -0.9], [143, 285, 2.4], [136, 292, -0.75], [128, 301, 2.3], [112, 317, 2.6], [112, 317, 0.2]]) { const w = atWall(x, z, a); if (w) racks.push(w); }
-  for (const [x, z, yaw] of racks) {
-    const m = stand('lampbar', x, z, yaw);
-    for (const [r, y] of [[0, 1.62], [1, 2.22], [2, 2.62]]) for (let i = 0; i < 10; i++) { const h = hash(i * 3.1 + r * 17 + x); if (h < 0.16) continue; const q = out(m, -1.62 + i * 0.36, y - 0.40, 0.19); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: yaw + h * 6, s: 0.92 + h * 0.16, on: h > 0.975 ? 1 : 2, wait: h }); }
-    glows.push({ x: out(m, 0, 2, 0.9).x, y: H(x, z) + 1.9, z: out(m, 0, 2, 0.9).z, r: 10, k: 2.6, c: AMBER, on: () => shift });
+  // where the shift hung its lamps: racks in the bays of the lamp room, one unbroken row of them at hook 41, rails on chains; more over Borgrim's chamber
+  const hangOn = (m, lx, ly, lz, h, yaw) => { const q = out(m, lx, ly - 0.385, lz); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: yaw + (h - 0.5) * 0.9, s: 0.98 + h * 0.10, on: h > 0.985 ? 1 : 2, wait: h }); };
+  for (const { b, front } of racks) {
+    const m = inBay(b, 'lampwall', 0, 0, front ? 1.22 : -0.72, [b.len / 4.75 * (front ? 1 : 0.92), 1, 1], drape(...b.mid, 0.4));
+    for (let r = 0; r < 4; r++) for (let i = 0; i < 12; i++) { const h = hash(i * 3.1 + r * 17 + b.mid[0]); if (h < 0.07 || !front && (i < 1 || i > 10)) continue; hangOn(m, -1.98 + i * 0.36, 1.30 + r * 0.65, 0.205, h, b.yaw); }
+    const q = out(m, 0, 2, 1.2); glows.push({ x: q.x, y: q.y, z: q.z, r: 9.5, k: front ? 3.6 : 2.8, c: AMBER, on: () => shift }); haze.push({ x: q.x, y: q.y + 0.6, z: q.z, w: 8, h: 5, k: 0.05, c: [1, 0.55, 0.2], on: () => shift });
   }
+  { const fx = 0.462, fz = -0.887, yaw = Math.atan2(-0.462, 0.887); let k = 0;          // rails behind hook 41, across the view of the one who hangs up the spoon
+    for (const [far2, side, y] of [[1.9, -1.9, 2.80], [2.6, 2.1, 2.95], [4.3, 0.1, 3.05], [6.4, -2.2, 3.2], [6.9, 2.0, 3.1], [9.2, 0.3, 3.35], [12, -1.8, 3.5], [12.6, 2.4, 3.4]]) {
+      const x = 126.25 + fx * far2 - fz * side, z = 298.45 + fz * far2 + fx * side; k++; if (cave.edge(x, z) > 0.6) continue; const m = place(x, H(x, z) + y, z, yaw); cell(x, z).add(parts.lamprail.solid, m);
+      for (const e of [-1.6, 1.6]) { const q = out(m, e, 0.03, 0); hangs(q.x, q.z, q.y - H(q.x, q.z), 0.62); } for (let i = 0; i < 10; i++) { const h = hash(i * 2.3 + k * 9.1); if (h > 0.08) hangOn(m, -1.62 + i * 0.36, -0.08, 0.02, h, yaw); }
+    } }
   { const rnd = makeRandom(41), [cx, cz] = pois.kammer; let n = 0;
-    for (let i = 0; i < 900 && n < 210; i++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 13.6, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (cave.edge(x, z) > 0.9 || Math.hypot(x - 110, z - 318) < 1.5) continue; const top = cave.roofAt(x, z) - H(x, z), y = 2.35 + rnd() ** 0.8 * Math.max(0.2, top - 3.0); lampSpots.push({ x, y: H(x, z) + y, z, yaw: rnd() * 6, s: 0.95 + rnd() * 0.2, on: rnd() < 0.13 ? 1 : 2, wait: rnd(), chain: true }); n++; }
+    for (let i = 0; i < 900 && n < 210; i++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 13.6, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (cave.edge(x, z) > 0.9 || Math.hypot(x - 110, z - 318) < 1.5) continue; const top = cave.roofAt(x, z) - H(x, z), y0 = Math.max(2.35, top - 4.7), y = y0 + rnd() ** 1.3 * Math.max(0.2, Math.min(top - 1, y0 + 2.6) - y0); lampSpots.push({ x, y: H(x, z) + y, z, yaw: rnd() * 6, s: 0.95 + rnd() * 0.2, on: rnd() < 0.13 ? 1 : 2, wait: rnd(), chain: true }); n++; }
     for (const [x, z] of [[107, 312], [118, 320], [109, 324], [115, 311]]) glows.push({ x, y: H(x, z) + 3.6, z, r: 11, k: 1.9, c: AMBER, on: () => 0.55 + 0.45 * shift }); }
   { const w = atWall(112, 317, -1.9, 1.3); if (w) stand('bench', w[0], w[1], w[2]); }
   let shift = burning() ? 1 : 0, since = burning() ? 9 : 0;
-  const glowing = own(solidMaterial({ instanced: true, glow: true })), crowd = (name, chain) => { const c = new Crowd(own(baseGeometry(parts[name].solid)), glowing, 420, name); group.add(c.mesh); meshes.push(c.mesh); c.chain = chain; c.mesh.castShadow = false; c.mesh.geometry.boundingSphere = new THREE.Sphere(V(), 1e5); return c; };
+  const glowing = own(solidMaterial({ instanced: true, glow: true })), crowd = (name, chain) => { const c = new Crowd(own(baseGeometry(parts[name].solid)), glowing, 900, name); group.add(c.mesh); meshes.push(c.mesh); c.chain = chain; c.mesh.castShadow = false; c.mesh.geometry.boundingSphere = new THREE.Sphere(V(), 1e5); return c; };
   const lamps = { near: crowd('lamp'), nearOff: crowd('lamp_off'), hang: crowd('hang'), hangOff: crowd('hang_off'), far: crowd('hang_far'), farOff: crowd('hang_far_off') };
+  // the lamps of the lamp room follow the brazier that stands next to them: they wake with it and go out with it, one after the other
+  { const bowls = byId('brazier').filter((o) => /^l\d+$/.test(o.id) && (o.scale ?? 1) > 0.5); for (const l of lampSpots) if (l.on === 2 && l.z > 212 && l.z < 306) { let d = 13; for (const o of bowls) { const q = Math.hypot(o.x - l.x, o.z - l.z); if (q < d) { d = q; l.bowl = o; } } l.k = 0; } }
   for (const l of lampSpots) Object.assign(l, item(l.x, l.y, l.z, l.yaw ?? 0, l.s ?? 1, 1));
   const eye = V(1e9, 0, 0); let shownLamps = -1;
   function hangLamps(dt, camera) {
+    for (const l of lampSpots) if (l.bowl) l.k = clamp01(l.k + (l.bowl.state.lit ? dt : -dt * 1.6) / 1.5);
     const on = burning(); since = on ? since + dt : 0; if (on && since < 0.05 && far(esse) > 1e5) since = 9; if (on && far(esse) > 120) since = Math.max(since, 1.9); shift = on ? clamp01((since - 1.2) / 2.5) : 0;
-    let key = Math.round(shift * 30); for (const l of lampSpots) if (l.on === 3) key += 100 * l.lit();
+    let key = Math.round(shift * 30); for (const l of lampSpots) { if (l.on === 3) key += 100 * l.lit(); if (l.bowl && l.k > l.wait) key += 1000; }
     if (camera.position.distanceToSquared(eye) < 0.36 && key === shownLamps) return;
     eye.copy(camera.position); shownLamps = key; for (const k in lamps) lamps[k].begin();
     for (const l of lampSpots) {
       const d = Math.hypot(l.x - eye.x, l.z - eye.z); if (d > 62 || !cave.sees(l.x, l.z, 0.5)) continue;
-      const lit = l.on === 1 || l.on === 3 && l.lit() || l.on === 2 && shift > (l.wait ?? 0) * 0.98, near = d < (FEATURES[tier].rockDetail > 1 ? 15 : 9);
+      const lit = l.on === 1 || l.on === 3 && l.lit() || l.on === 2 && (shift > (l.wait ?? 0) * 0.98 || l.bowl && l.k > l.wait * 0.95 + 0.02), near = d < (FEATURES[tier].rockDetail > 1 ? 15 : 9);
       lamps[l.chain ? (near ? (lit ? 'hang' : 'hangOff') : lit ? 'far' : 'farOff') : near || d < 22 ? (lit ? 'near' : 'nearOff') : lit ? 'far' : 'farOff'].push(l, 1);
     }
     for (const k in lamps) lamps[k].end();
@@ -331,7 +382,7 @@ export async function createThings5(ctx) {
   }
   update(0, { position: V(1e6, 0, 0) });
   return {
-    types: [], flames, glows, update, movers, parts, blazes, lampSpots,
+    types: [], flames, glows, haze, update, movers, parts, blazes, lampSpots,
     setTier(name) { tier = name ?? pilotTier(); const m = mat(); for (const s of [...statics, ...movers.map((x) => x.mesh)]) s.material = m; for (const b of blazes) b.setTier?.(); eye.set(1e9, 0, 0); },
     dispose() { for (const id of solid) level.removeCollider?.(id); for (const m of meshes) m.removeFromParent(); for (const b of blazes) b.dispose?.(); },
   };

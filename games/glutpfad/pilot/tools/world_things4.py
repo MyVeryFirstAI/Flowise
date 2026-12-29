@@ -295,8 +295,8 @@ def gate_camp():
         pole(M, [s * 3.95, -.8, 0], [s * 3.92, 3.6, 0], .115, GREY, seed=s + 90, n=8, seg=1.5)
         for y in (.55, 1.75, 2.95):
             pole(M, [s * 2.45, y, -.07], [s * 4.05, y + rng.uniform(-.06, .06), -.07], .055, GREY, seed=int(y * 9) + s, n=6, seg=2)
-            for x in (2.52, 3.94):
-                ringed(M, y, .16, s * x, 0)
+            for x in (2.52, 3.94) if y != 1.75 else ():
+                ringed(M, y, .16, s * x, 0, 2)
         for i in range(8):                                                        # fence slats, all from somewhere else
             x, h = s * (2.66 + i * .165), rng.uniform(2.9, 3.6)
             c = np.array([GREY, SILVER, WHITE, RED, GREY, NEW][rng.integers(6)]) * rng.uniform(.6, .85)
@@ -343,10 +343,9 @@ def leaf_camp():
     for i, x in enumerate(stakes):
         pole(M, [x, .10, 0], [x, H - rng.uniform(.0, .15), 0], .026, SILVER, WOOD, 5, seed=i, seg=2, wob=.01)
     y, k = .40, 0
-    xs = np.linspace(.10, W - .10, 13)
+    xs = np.linspace(.10, W - .10, 9)
     while y < H - .22:
         if not (1.95 < y < 2.75 and k % 5):
-            z = .034 * np.cos(np.arange(13) * np.pi / 1.0 + k * np.pi) * (np.arange(13) % 2 == 1) * 1.0
             z = .036 * np.sin((xs - .30) / (stakes[1] - stakes[0]) * np.pi + np.pi / 2 + k * np.pi)
             tube(M, np.stack([xs, y + .012 * np.sin(xs * 5 + k) + rng.uniform(-.008, .008), z], 1), rng.uniform(.021, .028), 4, WOOD, np.array([.80, .66, .50]) * rng.uniform(.65, 1.15))
         y, k = y + .068, k + 1
@@ -614,7 +613,7 @@ def tent4(v):
                 q['t'], q['n'] = q['t'][:, ::-1], -q['n']
             e = np.linspace(0, 1, 6)
             rim = np.concatenate([np.c_[e, e * 0], np.c_[e * 0 + 1, e], np.c_[e[::-1], e * 0 + 1], np.c_[e * 0, e[::-1]]])
-            if k < 3:
+            if k == 0:
                 tube(M, side(s, .024)(u0 + rim[:, 0] * du + rim[:, 1] * .02, x0 + rim[:, 1] * dx + rim[:, 0] * .02), .006, 3, THATCH, (1.4, 1.25, .95), closed=True)
     rag(M, lambda u, x: np.stack([(u - .5) * w * 1.02 * (1 - x), h * x * .97 + .01, -L / 2 - .04 - .10 * np.sin(x * np.pi) + .05 * np.sin(u * 11) * (1 - x)], 1), 8, 7, np.array(base) * .9, 1.2)
     for s, o in ((-1, .55), (1, .95)):
@@ -900,7 +899,8 @@ def passshrine():
         y += h
     block(M, 1.08, .12, .94, 0, y, 0, 1.0, LICHEN, cham=.25)
     y0 = y + .12                                                                   # 1.33
-    M.box(.92, .98, .14, 0, y0, -.30, LICHEN, wob=.004, cham=.05, seg=.3, tint=np.ones(3) * .72, tex=1.5)
+    for k in range(2):
+        block(M, .92, .49, .16, 0, y0 + k * .49, -.30, .72, LICHEN, cham=.05)
     for s in (-1, 1):
         for k in range(3):
             block(M, .17, .32, .74, s * .385, y0 + k * .325, 0, rng.uniform(.86, 1.06), LICHEN, cham=.12)

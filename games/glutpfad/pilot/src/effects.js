@@ -1114,7 +1114,7 @@ export function createEffects() {
   const kit = { root, puff, bit, spark, gleam, blaze, lick, mote, mark, count, groundAt, dirt, wind, light: (p, o) => own?.light.call(fx, p, o), warm: (o) => effects.post?.warm?.(o), CHIP, FLAKE, BLADE, LEAF: LEAF_A, CRACKS, SCORCH, DUSTED, WAVE };
   const foes = kit.foes = createFoeEffects(kit), heroes = createHeroEffects(kit);
   /** From chapter 2 on every chapter may have effects of its own (create…Effects(kit)): their file is fetched only there. */
-  let forest = null; const chapterFx = new Map();                 // id of a chapter → its effects, or null while they are on their way
+  let forest = null, coming = null; const chapterFx = new Map();  // id of a chapter → its effects, or null while they are on their way (coming: until then)
   /** Several files of effects as one: the first that knows what is happening draws it. */
   const joined = (list) => ({
     quads: null, dark: list.some((f) => f.dark),
@@ -1130,10 +1130,10 @@ export function createEffects() {
     forest = effects.forest = mine;
     if (!chapterFx.has(id)) {
       chapterFx.set(id, null);
-      Promise.all(files.map((file) => import(file))).then((mods) => {
+      coming = Promise.all(files.map((file) => import(file))).then((mods) => {
         const list = mods.map((m) => m[Object.keys(m).find((k) => /^create\w+Effects$/.test(k))](kit));
         chapterFx.set(id, joined(list)); wood();
-        return Promise.all(list.map((f) => f.quads && effects.post?.warm?.(f.quads)));
+        Promise.all(list.flatMap((f) => f.parts ?? f.quads ?? []).map((o) => effects.post?.warm?.(o))).catch(() => {});      // too late for the curtain: linked now without holding up a picture
       }).catch((err) => { console.warn(`[pilot] effects of the chapter: ${err?.message ?? err}`); setTimeout(() => chapterFx.delete(id), 5000); });
     }
     if (forest && !foes.onShot) { forest.setActive(true); foes.onShot = forest.shot; foes.dark = forest.dark; }
@@ -1144,6 +1144,8 @@ export function createEffects() {
     ready, foes, heroes, group: root, post: null,
     /** All pictures are here. */
     get loaded() { return shown; },
+    /** The effects of this chapter are here and hang in the scene: the curtain waits for that, so that their shaders are built behind it. */
+    chapter() { if (active) wood(); return coming ?? Promise.resolve(); },
     get active() { return active; },
     /** fill: area of all clouds and flames over each other, in pictures. */
     stats: { soft: 0, tiny: 0, draws: 0, ms: 0, fill: 0 },

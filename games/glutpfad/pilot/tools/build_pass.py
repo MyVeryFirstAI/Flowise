@@ -94,7 +94,7 @@ T = {
     'prisoner': dict(woman=False, rig='prisoner', h=1.72, belt=.100, hem=None, sleeve='rolled', cuff=1.30, wide=.10, wraps=True, hair='wild', beard='full', rope=True, left='half', right='half'),
     'varga': dict(woman=True, rig='varga', h=1.85, belt=.150, hem='shin', hemup=-.10, split=True, sleeve='cuff', cuff=1.86, wide=.075, vest='plate', cape=dict(open=.80, behind=1.05, top=.012, len=lambda a: .98 + .05 * np.sin(a * 3 + 1) - .25 * np.exp(-((np.abs(a) - .8) / .35) ** 2), pleats=11, deep=.024, slope=.10, off=.010, rows=15, to=1.25),
                   scarf=True, bracers=True, pauldron='LR', hair='mane', left='grip', right='grip', sabres=True),
-    'borgrim': dict(woman=False, rig='dwarf_smith', h=1.36, dwarf=True, belt=.120, hem='knee', hemup=.03, sleeve='bare', cuff=.42, wide=.05, apron=True, bracers=True, hair='ring', beard='braided', left='half', right='grip', hammer=True)}[WHO]
+    'borgrim': dict(woman=False, rig='dwarf_smith', h=1.36, dwarf=True, belt=.120, hem='knee', hemup=.03, sleeve='rolled', cuff=.80, wide=.035, apron=True, bracers=True, hair='ring', beard='braided', left='half', right='grip', hammer=True)}[WHO]
 WEAR = T.get
 WOMAN, RIG, HEIGHT = T['woman'], T['rig'], T['h']
 FACE = {
@@ -167,8 +167,8 @@ FACE = {
         'chin/chin-width-incr': .20, 'chin/chin-bones-incr': .25, 'chin/chin-prominent-incr': .20, 'chin/chin-height-decr': .10,
         'nose/nose-volume-incr': .75, 'nose/nose-point-width-incr': .85, 'nose/nose-scale-horiz-incr': .60, 'nose/nose-scale-vert-incr': .28, 'nose/nose-hump-incr': .40, 'nose/nose-scale-depth-incr': .45, 'nose/nose-flaring-incr': .40, 'nose/nose-width2-incr': .30, 'nose/nose-nostrils-width-incr': .25,
         **pair('cheek/@-cheek-bones-incr', .70, .76), **pair('cheek/@-cheek-volume-incr', .10), **pair('cheek/@-cheek-inner-decr', .20),
-        **pair('eyes/@-eye-bag-incr', .90, .85), **pair('eyes/@-eye-eyefold-down', .60, .52), **pair('eyes/@-eye-eyefold-angle-down', .30), **pair('eyes/@-eye-push1-in', .30), **pair('eyes/@-eye-height2-incr', .26), **pair('eyes/@-eye-scale-incr', .24), **pair('eyes/@-eye-corner2-down', .25),
-        'eyebrows/eyebrows-trans-forward': .65, 'eyebrows/eyebrows-trans-down': .05, 'eyebrows/eyebrows-angle-up': .10, 'forehead/forehead-scale-vert-incr': .15, 'forehead/forehead-nubian-incr': .20, EX + 'eyebrows-right-up': .20,
+        **pair('eyes/@-eye-bag-incr', .90, .85), **pair('eyes/@-eye-eyefold-down', .60, .52), **pair('eyes/@-eye-eyefold-angle-down', .30), **pair('eyes/@-eye-push1-in', .70), **pair('eyes/@-eye-height2-incr', .20), **pair('eyes/@-eye-scale-incr', .14), **pair('eyes/@-eye-corner2-down', .25),
+        'eyebrows/eyebrows-trans-forward': 1.0, 'eyebrows/eyebrows-trans-down': .24, 'eyebrows/eyebrows-angle-up': .10, 'forehead/forehead-scale-vert-incr': .15, 'forehead/forehead-nubian-incr': .20, EX + 'eyebrows-right-up': .20,
         'mouth/mouth-scale-horiz-incr': .20, 'mouth/mouth-laugh-lines-in': .80, 'mouth/mouth-lowerlip-volume-incr': .35, **pair('ears/@-ear-scale-incr', .45, .40), **pair('ears/@-ear-lobe-incr', .55), 'neck/neck-scale-horiz-incr': .25, 'neck/neck-scale-depth-incr': .25,
         'asym/asym-nose-1-l': .50, 'asym/asym-nose-3-r': .35, 'asym/asym-brown-1-r': .35, 'asym/asym-brown-2-l': .30, 'asym/asym-eye-2-r': .28, 'asym/asym-cheek-1-l': .30, 'asym/asym-jaw-2-r': .25, 'asym/asym-mouth-1-l': .35, 'asym/asym-ear-1-l': .3}}[WHO]
 SHAPE = {
@@ -405,12 +405,17 @@ def build_upper():
             sim = ax * (.14 * k)[:, None] + sim * (1 - .14 * k)[:, None]
         k = (np.max([arm_param(sim, s)[0] for s in 'LR'], 0) < .05) * smoothstep(.42, .70, np.abs(np.arctan2(sim[:, 0], sim[:, 2]))) * smoothstep(Y_NECK - .42 * HK, Y_NECK - .34 * HK, sim[:, 1]) * (1 - smoothstep(Y_NECK - .14 * HK, Y_NECK - .08 * HK, sim[:, 1]))
         sim[:, [0, 2]] *= (1 - .07 * k)[:, None]
+    if WHO == 'borgrim':                         # heavy old linen: it lies on the shoulders and hangs, nothing stands up
+        for s, sd in SIDES:
+            t, ax = arm_param(sim, s)
+            k = smoothstep(-.10, .16, t) * (1 - .35 * smoothstep(.45, .75, t)) * (np.sign(sim[:, 0]) == sd) * (t > -.5)
+            sim = ax * (.17 * k)[:, None] + sim * (1 - .17 * k)[:, None]
     fv, ff = subdivide(sim, hf, 1)
     fn = vertex_normals(fv, ff)
     lo_ = lambda r_, a, b: r_.uniform(a, b)
 
     def spec(r_, L1, L2, R0, sd):
-        out, k = [], 1.0
+        out, k = [], 1.9 if WHO == 'borgrim' else 1.0
         for i in range(9):                       # crook of the elbow
             out.append((r_.normal(0, .025), L1 + r_.normal(0, .04), r_.normal(0, .35), lo_(r_, .09, .16), lo_(r_, .008, .013), k * lo_(r_, .005, .008), r_.normal(0, .5)))
         for i in range(12):                      # fullness gathered at the shoulder seam and above the cuff
@@ -695,7 +700,7 @@ for s, sd in SIDES:
         i_, j_ = np.mgrid[0:len(prof), 0:12]
         c = G.mean(1, keepdims=True)
         G = c + (G - c) * (1 + .045 * np.sin(j_ * 2.4 + i_ * .9 + sd) * (i_ > 1) + .03 * np.sin(j_ * 1.1 - i_))[..., None]
-    add('cuff' + s, 'cloth_pass', G, transfer_weights(G.reshape(-1, 3), up_v, up_f, up_w) if BARE else arm_weights(G, s), wrap=True, kind='roll' if ROLLED and not BARE else 'cuff')
+    add('cuff' + s, 'cloth_pass', G, transfer_weights(G.reshape(-1, 3), up_v, up_f, up_w) if BARE or T_CUFF < 1 else arm_weights(G, s), wrap=True, kind='roll' if ROLLED and not BARE else 'cuff')
 
 # ---- aprons: Veit's of leather with a bib, Grete's of linen from the waist; the lower part rides on the skirt ---------------------
 
@@ -1632,7 +1637,8 @@ def keep_for(q):
     if T['hair'] == 'crest':
         return (np.abs(q[:, 0]) / HS < .046 + .010 * np.sin(q[:, 2] / HS * 60)) & (q[:, 1] > EY + .045 * HS)
     if T['hair'] == 'ring':
-        return ((q[:, 1] - EY) / HS < .070) & (q[:, 2] < HC[2] + .045 * HS)
+        rag = .016 * np.sin(q[:, 0] / HS * 210 + q[:, 2] / HS * 90) * np.sin(q[:, 2] / HS * 170 + 1)          # no straight edge
+        return ((q[:, 1] - EY) / HS < .048 - .5 * np.clip((q[:, 2] - HC[2]) / HS + .005, 0, .06) + rag) & (q[:, 2] < HC[2] + .030 * HS)
     return np.ones(len(q), bool)
 
 
@@ -2177,7 +2183,7 @@ SKINS_ = {
                      eye=((.44, .49, .52), (.21, .27, .31)), eyered=.60),
     'varga': dict(mix=(.58, .34, .08), tone=(.610, .400, .305), hand=.93, nose=.75, cheek=.70, freckles=.55, tired=.50, folds=.95, brow=.48, lines=.32, lips=(.575, .300, .260), lip=.60, scalp=(.50, .95), stubble=None, browc=.72, fine=1.7, age=.18, grime=.8, deep=.00092,
                   eye=((.40, .52, .46), (.18, .30, .25)), eyered=.40),
-    'borgrim': dict(mix=(.36, .60, .04), tone=(.590, .375, .275), hand=.92, nose=1.0, cheek=.85, freckles=.15, tired=.80, folds=1.25, brow=.70, lines=.42, lips=(.560, .320, .275), lip=.45, scalp=(.55, .95), stubble=(.36, .25, .18), shade=(.88, .86, .85), browc=.80, fine=2.5, age=.55, grime=1.7, deep=.00130,
+    'borgrim': dict(mix=(.36, .60, .04), tone=(.475, .335, .255), hand=.90, nose=.75, cheek=.40, freckles=.15, tired=.80, folds=1.25, brow=.70, lines=.42, lips=(.560, .320, .275), lip=.45, scalp=(.55, .95), stubble=(.36, .25, .18), shade=(.88, .86, .85), browc=.80, fine=2.5, age=.55, grime=1.7, deep=.00130,
                     eye=((.50, .42, .26), (.27, .20, .11)), eyered=.60)}
 K = SKINS_[WHO]
 K.update(nose=K['nose'] * .55, cheek=K['cheek'] * .65)
@@ -2265,7 +2271,8 @@ def paint_skin(size, ao=None):
     sc_ *= 1 - .75 * (1 - smoothstep(-.012, .034, fy + (n3 - .5) * .02)) * (p[..., 2] > EAR[2])      # the sideburn fades out before the ear
     st_ = fbm(np.stack([np.arctan2(fx, fz + .02) * 34, fy * 26, fz * 40], -1).reshape(-1, 3), 3, 17).reshape(size, size)
     if T['hair'] == 'ring':                      # thin on top: skin shines through
-        sc_ = sc_ * np.clip(1 - .93 * smoothstep(.052, .072, fy + (n2 - .5) * .02), 0, 1)
+        fr_ = fy + .5 * np.clip(fz + .005, 0, .06) + (n2 - .5) * .030 + (n3 - .5) * .040           # shaved days ago: thins out into the bald skull
+        sc_ = np.clip(sc_ * (1 - .55 * smoothstep(.040, .062, fr_) - .43 * smoothstep(.060, .092, fr_)), 0, 1) * (1 - smoothstep(.020, .042, fz))
     hd_ = np.array(HAIR)
     strand = lerp(hd_ * K['scalp'][0], hd_ * K['scalp'][1], np.clip((st_ - .30) * 2.2, 0, 1)[..., None])
     part_ = np.exp(-((fx - .003 + (n2 - .5) * .003) / .0019) ** 2) * (fy > .04) * 0
@@ -2290,7 +2297,7 @@ def paint_skin(size, ao=None):
         col = lerp(col, col * np.array(K['shade']), (bf_ * .85)[..., None])
         col = lerp(col, np.array(K['stubble']), np.clip(stub_h * .85, 0, 1)[..., None])
         if WEAR('beard'):                        # the shadow of the beard on the skin under it; one of the bandits also goes without it
-            col = lerp(col, np.array(K['stubble']) * .9, (smoothstep(.12, .55, bf_) * (.38 if WHO == 'raeuber' else .84) * (.80 + .4 * n1)).clip(0, .92)[..., None])
+            col = lerp(col, np.array(K['stubble']) * .9, (smoothstep(.12, .55, bf_) * (.10 if WHO == 'raeuber' else .84) * (.80 + .4 * n1)).clip(0, .92)[..., None])
     # brows: painted hairs under the cards
     yx = np.argwhere(head & (np.abs(fy) < .01) & (fz > .05))
     XS = 1 if np.corrcoef(yx[:, 1], fx[yx[:, 0], yx[:, 1]])[0, 1] > 0 else -1
@@ -2340,6 +2347,13 @@ def paint_skin(size, ao=None):
         hb_ = fbm(q * 62 + 9, 2, 44).reshape(size, size)
         burns = hand * smoothstep(.66, .72, hb_) * smoothstep(.09, .03, dt)
         rimb = hand * np.exp(-((hb_ - .65) / .014) ** 2) * smoothstep(.09, .03, dt)
+        fore = hand * smoothstep(.55, .85, tW) * (1 - smoothstep(2.1, 2.5, tW))                 # the arms: old burns, healed pale with a dark border, and scratches
+        ha_ = fbm(p.reshape(-1, 3) * 34 + 3, 2, 45).reshape(size, size)
+        burns = np.maximum(burns, fore * smoothstep(.665, .70, ha_))
+        rimb = np.maximum(rimb, fore * np.exp(-((ha_ - .655) / .010) ** 2))
+        cut_ = np.abs(fbm(np.stack([p[..., 0] * 22, p[..., 1] * 60, p[..., 2] * 22], -1).reshape(-1, 3), 2, 46).reshape(size, size) - .5) + .3 * (fbm(p.reshape(-1, 3) * 16, 2, 47).reshape(size, size) < .60)
+        cr = np.maximum(cr, fore * np.exp(-(cut_ / .006) ** 2) * .8)
+        col = lerp(col, np.array([.62, .46, .40]), (fore * np.exp(-(cut_ / .008) ** 2) * .55)[..., None])
         col = lerp(col, np.array([.800, .600, .520]), (burns * .45)[..., None])
         col = lerp(col, col * np.array([.80, .56, .50]), (rimb * .4)[..., None])
     if WHO in ('varga', 'schlaeger', 'raeuber'):     # old cuts: pale, a little sunk, with a redder border
@@ -2359,8 +2373,11 @@ def paint_skin(size, ao=None):
     dirt = np.where(head, dirt * .20 * (1 - lips), np.where(hand, dirt * .7 + .12 + K['grime'] * np.clip(lines, 0, .06) * 14 + K['grime'] * .3 * smoothstep(2.35, 2.75, tW), dirt * .3))
     col = lerp(col, col * np.array([.50, .43, .37]), np.clip(dirt * .62, 0, .85)[..., None])
     if WHO == 'borgrim':                         # soot in every fold
-        so_ = head * smoothstep(.50, .74, fbm(q * 21 + 2, 4, 71).reshape(size, size)) * .30 + (head | hand) * np.clip(lines, 0, .06) * 6
-        col = lerp(col, np.array([.10, .085, .075]), np.clip(so_, 0, .5)[..., None])
+        so_ = head * smoothstep(.50, .74, fbm(q * 21 + 2, 4, 71).reshape(size, size)) * .42 + (head | hand) * np.clip(lines, 0, .06) * 8
+        rub = fbm(np.stack([q[:, 0] * 9 + 4, q[:, 1] * 24, q[:, 2] * 12], 1), 4, 77).reshape(size, size)          # wiped across brow and cheeks with the back of a hand
+        so_ = so_ + smoothstep(.47, .66, rub) * (g(.030, .042, .080, .034) + g(-.042, -.030, .070, .030) * .9 + g(.046, -.022, .064, .022) * .7) * .75
+        so_ = so_ + hand * smoothstep(.50, .74, rub) * .40
+        col = lerp(col, np.array([.095, .080, .070]), np.clip(so_, 0, .66)[..., None])
     ash = head * smoothstep(.52, .80, fbm(q * 13 + 8, 4, 81).reshape(size, size)) * smoothstep(.2, .9, n[..., 1]) * .12      # dust on brow and cheekbones
     col = lerp(col, np.array([.52, .50, .48]), ash[..., None])
     h = -np.clip(lines, 0, .08) * .0038 - np.clip(lines2, 0, .08) * .0030 - pores * .00010 * cheek + (n3 - .5) * .00010 + (n2 - .5) * .00010
@@ -2376,7 +2393,7 @@ def paint_skin(size, ao=None):
     if ao is not None:
         ao = np.maximum(ao, .85 * lid)
         ao = np.maximum(ao, .40 * sc_)             # the scalp shows between the locks: not a black hole
-    rough = .57 - .15 * tz + (n2 - .5) * .12 + pores * .10 + dirt * .16 - lips * .16 + sc_ * .38 - burns * .08
+    rough = .57 - .15 * tz + (n2 - .5) * .12 + pores * .10 + dirt * .16 - lips * .16 + sc_ * .38 - burns * .08 + (.13 if WHO == 'borgrim' else 0)
     occ = np.ones((size, size), np.float32) if ao is None else ao.copy()
     x0, y0, w, _ = CELLS['eye']
     es, x_, y_ = int(round(w * size)), int(round(x0 * size)), int(round(y0 * size))
@@ -2724,6 +2741,10 @@ def paint_cloth(k, L):
         body_ = COL['shirt']
         wool = WHO == 'schuetze'
         base(WOOL if wool else LINEN, body_, .8 if wool else 1.0, k_=.75 if WHO in ('raeuber', 'prisoner', 'schlaeger') else .5)
+        if WHO == 'borgrim':                     # sweat, coal dust and holes of sparks
+            L.tint((.46, .39, .33), smoothstep(.42, .70, L.noise(7, 4, 91)) * .85)
+            L.cover((.075, .062, .054), smoothstep(.54, .80, L.noise(13, 4, 92)) * .60)
+            L.cover((.05, .04, .035), smoothstep(.735, .76, L.noise(70, 2, 93)) * .8)
         if k == 'shirt':
             for s, sd in SIDES:
                 t, ax = arm_param(L.p.astype(float), s)

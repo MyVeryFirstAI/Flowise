@@ -146,7 +146,7 @@ Object.assign(STYLE, {
     right: { rest: 'club', guard: 'clubGuard', run: 'clubRun' }, left: { rest: 'shield', guard: 'shieldGuard', run: 'shield' }, breath: 1.7, lean: 0.6, sway: 1.1, bow: [14, 20, 16], waits: { every: 2.4, wide: 0.9, down: 0.2 },
   },
   prisoner: {
-    gaits: ['trudge', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'folded', 'ease'], hug: 0.12, guard: 'cower', crouch: 'cower', sneak: 'trudge', shots: { death: { clip: 'crumple', free: true } },
+    gaits: ['trudge', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'folded', 'ease'], hug: 0.12, guard: 'stout', crouch: 'cower', sneak: 'trudge', shots: { death: { clip: 'crumple', free: true } },
     breath: 1.3, lean: 0.6, bow: [20, 20, 18], waits: { every: 2.2, wide: 1.0, down: 0.35 },
   },
   varga: {

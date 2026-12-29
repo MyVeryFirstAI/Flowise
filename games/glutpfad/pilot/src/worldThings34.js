@@ -10,6 +10,7 @@ import { item, Merge } from './worldScatter.js';
 import { Carving, Mover, thingMaterial, withFx } from './worldObjects.js';
 import { loadVillage } from './worldVillage.js';
 import { FEATURES, pilotTier } from './tier.js';
+import { SIGHT_PARS, sightBody, uSight } from '../../src/render/sight.js';
 
 let shared = null, village = null;
 export const loadShared = async () => { [shared, village] = await Promise.all([shared ?? loadModels('things34.glb'), loadVillage()]); };
@@ -126,14 +127,18 @@ export function createKit(ctx, more = {}) {
   /** Put the cells together, after everything stands. */
   kit.finish = () => {
     const statics = [...cells.values()].map((c) => { const mesh = add(c.build(mat(), 'things')); withFx(mesh.geometry); return mesh; });
-    if (signs.p.length) add(signs.build(fog));
+    if (signs.p.length) {                                   // strokes give way together with their stone where that stands before the hero
+      const m = add(signs.build(fog, { uniforms: { uSight } })).material;
+      m.vertexShader = m.vertexShader.replace('varying float vK, vFog;', 'varying float vK, vFog; varying vec3 vViewPosition;').replace('gl_Position =', 'vViewPosition = -mv.xyz; gl_Position =');
+      m.fragmentShader = m.fragmentShader.replace('varying float vK, vFog;', `varying float vK, vFog; varying vec3 vViewPosition;\n${SIGHT_PARS}`).replace('void FX_MAIN() {', `void FX_MAIN() {\n${sightBody('0.3, 1.5', 0.12).replace('#include <clipping_planes_fragment>', '')}`);
+    }
     let chosen = null;
     const self = {
       flames, movers, steps,
       update(dt, camera) {
         camAt.copy(camera.position); fog.value = G.scene?.fog?.density ?? 0;
         for (const f of steps) f(dt, camera);
-        for (const m of movers) m.mesh.visible = !m.gone && far(m.o) < m.reach;
+        for (const m of movers) { m.mesh.visible = !m.gone && far(m.o) < m.reach; m.casts ??= m.mesh.castShadow; m.mesh.castShadow = m.casts && far(m.o) < 60; }      // far off nobody sees the shadow, but it costs a draw
         const t = G.state === 'playing' ? G.player?.interactTarget ?? null : null;                        // what the button would use gets a warm edge
         if (t !== chosen) { for (const m of movers) if (m.o === chosen || m.o === t) m.extra(3, m.o === t && t ? 1 : 0); chosen = t; }
       },

@@ -446,6 +446,7 @@ function firstViews() {
   camera.position.copy(from); camera.quaternion.copy(turn); camera.updateMatrixWorld(); page.post.cut();
 }
 async function warmScene(kind) {
+  if (page.finish) await Promise.race([page.finish.ready, sleep(8000)]);          // first: whatever hangs in the scene now gets its shaders behind the curtain, the effects of the chapter, too
   const extras = kind === 'play' ? page.cast.absent(G.script?.beatIndex ?? 0).map((id) => page.cast.keep(id)).filter(Boolean) : [];
   if (isUltra() && await Promise.race([prepareTier('ultra'), sleep(20000).then(() => 0)])) { await withoutUltra(); page.quality.apply(); }                                  // the finer hero and chief are here before the curtain rises, not a moment later
   const hat = kind === 'play' && chapterInfo().hat ? (await Promise.race([page.things, sleep(3000)]))?.sample?.() : null;          // Veit's hat comes in the middle of a scene
@@ -456,7 +457,6 @@ async function warmScene(kind) {
   const done = below(extras);
   page.packing = true;
   try { try { await page.press.all(true); } finally { page.packing = false; } await warmShaders(); if (kind === 'play' && (G.script?.beatIndex ?? 0) < 8) firstViews(); G.renderer.render(0); } finally { done(); hat?.removeFromParent(); held?.removeFromParent(); }
-  if (page.finish) await Promise.race([page.finish.ready, sleep(8000)]);
   page.warmed.add(kind);
 }
 

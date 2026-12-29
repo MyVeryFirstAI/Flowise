@@ -162,7 +162,7 @@ export function createFinish({ post = null } = {}) {
   return {
     feet: feet.mesh, effects, post,
     /** Resolves when the effects are complete; for tools and for a curtain that waits. */
-    ready: effects?.ready ?? Promise.resolve(false),
+    get ready() { return effects ? effects.ready.then(async (is) => { if (is !== false) await effects.chapter(); return is; }) : Promise.resolve(false); },
     setActive(on) {
       if (on === active) return;
       active = on;

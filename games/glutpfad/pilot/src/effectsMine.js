@@ -201,7 +201,7 @@ export function createMineEffects(kit) {
   }
 
   return {
-    quads, rocks, rubble, molten, shot,
+    quads, parts: [quads, rocks, waves.mesh], rocks, rubble, molten, shot,
     setActive(on) { if (on === active) return; active = on; if (on) root.add(quads, rocks, waves.mesh); else { quads.removeFromParent(); rocks.removeFromParent(); waves.mesh.removeFromParent(); } },
     clear() { field.clear(); waves.clear(); stones.length = later.length = flying.length = 0; rocks.count = 0; rocks.visible = false; },
     burst(type, p, k, n) {

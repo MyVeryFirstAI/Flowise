@@ -84,7 +84,7 @@ const reaches = new Map();
 const camp = (z) => z > 392 && z < 466;
 /** Around the camp eleven people, four tents and the gate are in the picture at once: there the country turns coarse sooner. */
 export const reach = (R, { x, z } = { x: 0, z: 0 }) => {
-  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.6, mid: R.mid * 0.62, shade: R.shade * 0.55, grass: R.grass * 0.72, cover: R.cover * 0.76, rock: R.rock * 0.35, litter: 0 }]);
+  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.3, mid: R.mid * 0.45, shade: R.shade * 0.42, grass: R.grass * 0.56, cover: R.cover * 0.60, rock: 0, litter: 0 }]);
   return reaches.get(R)[camp(z) ? 1 : 0];
 };
 
@@ -116,9 +116,9 @@ export function createForest(c) {
   const { level, group, own, parts, clear, land } = c, T = level.terrain, H = (x, z) => T.heightAt(x, z), mat = fenMaterial(own, 0.25), crowds = [], woods = [];
   const K = (part, cap, name) => { const o = plantCrowd(own, group, part, mat, cap, name); crowds.push(o); return o; }, wood = (part, cap, name) => { const o = plantCrowd(own, group, part, c.solidI(), cap, name); crowds.push(o); woods.push(o); return o; };
   const kinds = {
-    bent: { near: K(tuft(7, 0.80, 0.62, 4, { rows: 2, out: 0.20, wind: 1.0, tint: [0.95, 0.98, 0.95] }), 520, 'bent'), far: K(tuft(7, 0.95, 0.62, 1, { rows: 1, out: 0, wind: 0.9, tint: [0.90, 0.94, 0.92], foot: 0.8 }), 2200, 'bentFar'), reach: 0.8, turn: 12 },
+    bent: { near: K(tuft(7, 0.80, 0.62, 4, { rows: 2, out: 0.20, wind: 1.0, tint: [0.95, 0.98, 0.95] }), 520, 'bent'), far: K(tuft(7, 0.95, 0.62, 1, { rows: 1, out: 0, wind: 0.9, tint: [0.90, 0.94, 0.92], foot: 0.8 }), 2200, 'bentFar'), reach: 0.8, turn: 12, rare: true },
     gorse: { near: K(tuft(5, 1.55, 1.25, 5, { rows: 3, out: 0.10, wind: 0.22, tint: [1.65, 1.6, 1.4], foot: 0.6 }), 90, 'gorse'), far: K(tuft(5, 1.7, 1.25, 2, { rows: 1, out: 0, wind: 0.2, tint: [1.65, 1.6, 1.4], foot: 0.7 }), 420, 'gorseFar'), reach: 2.2, turn: 18 },
-    juniper: { near: K(tuft(6, 1.25, 1.75, 5, { rows: 3, out: 0.08, wind: 0.25, tint: [1.9, 1.95, 1.7], foot: 0.6 }), 60, 'juniper'), far: K(tuft(6, 1.4, 1.75, 2, { rows: 1, out: 0, wind: 0.2, tint: [1.9, 1.95, 1.7], foot: 0.7 }), 300, 'juniperFar'), reach: 2.2, turn: 18 },
+    juniper: { near: K(tuft(6, 1.25, 1.75, 5, { rows: 3, out: 0.08, wind: 0.25, tint: [1.9, 1.95, 1.7], foot: 0.6 }), 60, 'juniper'), far: K(tuft(6, 1.4, 1.75, 2, { rows: 1, out: 0, wind: 0.2, tint: [1.9, 1.95, 1.7], foot: 0.7 }), 300, 'juniperFar'), reach: 2.2, turn: 18, rare: true },
   };
   const plants = new Field({ level, kinds, size: 12, seed: 404, sow(x0, z0, size, rnd, put) {
     const free = clear.near(x0 + size / 2, z0 + size / 2, size);
@@ -131,12 +131,12 @@ export function createForest(c) {
     }
   } });
   const heap = [[(c.found.log ?? []).map((o) => item(o.x, H(o.x, o.z) - 0.10, o.z, o.yaw, 1.05 * o.s, 0.95)), wood(parts.trunk.solid, 16, 'logs')], [(c.found.stump ?? []).map((o) => item(o.x, H(o.x, o.z) - 0.05, o.z, o.yaw, 0.95 * o.s, 0.95)), wood(parts.stump.solid, 24, 'stumps')]];
-  const air = createAir({ H, own, group, veil: [24, 4.5, 16, 80], veils: 14, wind: [5.2, -3.1], leaves: true, on: (kind, much, mist) => ({ veil: Math.max(0, mist - 0.35) * 0.55, rain: kind === 'rain' ? Math.min(1, 0.25 + 0.65 * much) : 0, leaves: kind === 'leaves' ? 0.4 + 0.6 * much : 0.10 }) });
+  const air = createAir({ H, own, group, veil: [24, 4.5, 16, 80], veils: 14, wind: [5.2, -3.1], leaves: true, on: (kind, much, mist) => ({ veil: Math.max(0, mist - 0.35) * 0.55, rain: kind === 'rain' ? Math.min(1, 0.25 + 0.65 * much) : 0, leaves: kind === 'leaves' ? 0.4 + 0.6 * much : 0 }) });
   return {
     crowds, loadFine() {}, setSolid(m) { for (const w of woods) w.mesh.material = m; },
     arrange(camera, R, seen, fine, patience) {
       const cx = camera.position.x, cz = camera.position.z;
-      for (const [list, o] of heap) for (const p of list) { const d = Math.hypot(p.x - cx, p.z - cz); if (d < R.mid && seen(p.x, p.y, p.z, 3)) o.push(p, 1); }
+      if (!camp(cz) || fine) for (const [list, o] of heap) for (const p of list) { const d = Math.hypot(p.x - cx, p.z - cz); if (d < R.mid && seen(p.x, p.y, p.z, 3)) o.push(p, 1); }
       return plants.arrange(camera, R.cover, seen, patience, camp(cz) && !fine);
     },
     update(dt, camera, fog, mist) { air.update(dt, camera, fog, mist); },

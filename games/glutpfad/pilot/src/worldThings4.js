@@ -78,10 +78,10 @@ export function createThings4(ctx) {
   for (const p of of('anvil')) { put('anvil4', p.x, p.z, p.yaw); soil(p.x, p.z, 1.8, 0.7); }
   const cook = byId('campfire').find((o) => o.id === 'kochfeuer');
   if (cook) {
-    put('slats', cook.x + 3.3, cook.z - 2.4, 0.9, { drape: 0.1 }); wall(cook.x + 3.3, cook.z - 2.4, 0.9, 1.6, 0.6, 0.6); soil(cook.x + 3.3, cook.z - 2.4, 2, 0.9); kit.block(cook.x + 3.3, cook.z - 2.4, 2.4, 1.6, 0.9);
+    put('slats', cook.x - 2.9, cook.z - 4.6, 0.9, { drape: 0.1 }); wall(cook.x - 2.9, cook.z - 4.6, 0.9, 1.6, 0.6, 0.6); soil(cook.x - 2.9, cook.z - 4.6, 2, 0.9); kit.block(cook.x - 2.9, cook.z - 4.6, 2.4, 1.6, 0.9);
     put('washline', cook.x - 6.2, cook.z - 9.0, 0.42, { drape: 0.3 }); soil(cook.x - 6.2, cook.z - 9.0, 2.6, 0.6);
   }
-  for (const p of of('hut')) { const s = Math.sin(p.yaw), c = Math.cos(p.yaw), x = p.x + s * 3.0, z = p.z + c * 3.0; put('toys', x, z, p.yaw, { drape: 0.15 }); soil(x + s, z + c, 3.4, 0.95); kit.block(x + s * 0.6, z + c * 0.6, 5.6, 2.4, p.yaw); }
+  for (const p of of('hut')) { const s = Math.sin(p.yaw), c = Math.cos(p.yaw), x = p.x + s * 3.4, z = p.z + c * 3.4; put('toys', x, z, p.yaw, { drape: 0.15 }); soil(x + s, z + c, 3.4, 0.95); kit.block(x + s * 0.6, z + c * 0.6, 5.6, 2.4, p.yaw); }
 
   // ── small fires. The one below the shrine stays cold until Milo has prayed
   const SIZE = { kaltesFeuer: 1.0, wachfeuerchen: 1.05, kinderfeuer: 0.95, nachtfeuer: 0.80 }, FEW = [[0, 0, 1.4, 1, 0], [0.09, -0.06, 1.0, 0.95, 0.41], [-0.08, 0.07, 0.9, 0.9, 0.73]];

@@ -12,7 +12,7 @@ export const SCENES = {
   // Borgrim: a hammer, a voice, an old man
   60: { line: ['milo', 'borgrim'], side: 1, faces: { milo: 'borgrim', hero: 'borgrim', borgrim: 'milo' }, shots: {
     0: { on: 'borgrim', of: 'milo', ang: 24, H: 1.2, fov: 32, up: -0.1, x: 0.12, y: 0.26, push: 0.86, mood: { borgrim: 'menace' } },
-    1: { on: 'milo', of: 'borgrim', ang: 28, H: 0.84, fov: 28, up: -0.04, x: -0.12, y: 0.3, push: 0.95, lantern: 0.8 },
+    1: { on: 'milo', of: 'borgrim', ang: -30, H: 0.8, fov: 28, up: -0.04, x: -0.12, y: 0.3, push: 0.95, lantern: 0.8 },
   } },
   62: { line: ['milo', 'borgrim'], side: 1, faces: { milo: 'borgrim', hero: 'borgrim' }, shots: {
     0: { on: 'borgrim', of: 'milo', ang: 22, H: 0.72, fov: 28, up: -0.02, x: 0.1, y: 0.27, push: 0.92, mood: { borgrim: 'awe' } },
@@ -23,7 +23,7 @@ export const SCENES = {
   89: { shots: { 0: { from: [157.4, 2.4, 457], look: [147, 4.5, 500], to: [152.6, 5.0, 465], lookTo: [144, 5.5, 508], fov: 50, flow: 'on' } } },
   // The mountain draws breath; far behind all lamps go on, and the one above the spoon
   113: { shots: {
-    0: [{ on: 'borgrim', of: 'milo', ang: 40, H: 1.0, fov: 30, up: -0.1, x: 0.14, y: 0.28, push: 0.94, mood: { borgrim: 'awe' } }, { at: 2.1, from: [158, 2.4, 484], look: [144, 6, 508], to: [161, 4.6, 475], lookTo: [144, 6.5, 508], fov: 50, flow: 'on' }],
+    0: [{ on: 'borgrim', turn: 32, ang: 0, H: 1.0, fov: 30, up: -0.1, x: 0.14, y: 0.28, push: 0.94, mood: { borgrim: 'awe' } }, { at: 2.1, from: [158, 2.4, 484], look: [144, 6, 508], to: [161, 4.6, 475], lookTo: [144, 6.5, 508], fov: 50, flow: 'on' }],
     1: { from: [146, 2.6, 285], look: [161, 1.8, 270], to: [150, 2.5, 279], lookTo: [174, 1.8, 250], fov: 44, flow: 'on' },
     2: { from: [125, 1.6, 300.9], look: [126.2, 1.25, 298.2], to: [125.3, 1.5, 300.3], lookTo: [126.2, 1.25, 298.2], fov: 32, flow: 'on' },
   } },
