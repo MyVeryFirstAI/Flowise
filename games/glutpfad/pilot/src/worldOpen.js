@@ -12,18 +12,34 @@ const mix = (a, b, t) => a + (b - a) * t;
 
 // ───────────────────────────────────────────── ground ─────────────────────────────────────────────
 
+/** For every corner of the ground the height of the nearest walkable one, smoothed: what the country would be like without its walls. */
+function footOf({ nx, nz, heights: H, edge: E }) {
+  const n = nx * nz, near = new Float32Array(n).fill(1e9), from = new Int32Array(n), D = Math.SQRT2, out = new Float32Array(n), tmp = new Float32Array(n);
+  for (let k = 0; k < n; k++) if (E[k] <= 0.4) { near[k] = 0; from[k] = k; }
+  const ask = (k, o, d) => { if (near[o] + d < near[k]) { near[k] = near[o] + d; from[k] = from[o]; } };
+  for (let r = 0; r < 2; r++) {
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (i) ask(k, k - 1, 1); if (j) { ask(k, k - nx, 1); if (i) ask(k, k - nx - 1, D); if (i < nx - 1) ask(k, k - nx + 1, D); } }
+    for (let j = nz - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) { const k = j * nx + i; if (i < nx - 1) ask(k, k + 1, 1); if (j < nz - 1) { ask(k, k + nx, 1); if (i < nx - 1) ask(k, k + nx + 1, D); if (i) ask(k, k + nx - 1, D); } }
+  }
+  for (let k = 0; k < n; k++) out[k] = H[from[k]];
+  for (let r = 0; r < 14; r++) { for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; tmp[k] = near[k] ? (out[k] * 2 + out[i ? k - 1 : k] + out[i < nx - 1 ? k + 1 : k] + out[j ? k - nx : k] + out[j < nz - 1 ? k + nx : k]) / 6 : out[k]; } out.set(tmp); }
+  return out;
+}
+
 /**
  * The game lets people wade 0.3 m deep where planks lead over water; here they stand on the planks. After this call
  *   level.terrain.groundAt(x, z)  the ground (or bed) itself · level.heightAt(x, z)  where feet stand: top of the planks, else the ground
  *   level.decks = [{ type, from, to, half, y(t), on() }] · level.addDeck({ type, from, to, half, y })
  * A bridge carries only while it is down. `water`: height of all water (the game's own level is higher), `flat`: share that is left of the hills beyond the rim.
+ * `flat` as a function (x, z, metres beyond the rim) → share, for a country that climbs: the hills then shrink towards the height of the nearest walkable ground; below 0 the land falls away.
  * Everything hangs on this one level (its terrain object), so it goes with it; a second call does nothing.
  */
 export function openGround(level, { water = null, flat = 1, lift = 0.33 } = {}) {
   const T = level.terrain; if (T.groundAt) return;
   const { nx, nz, cell, heights: H, normals: N, edge: E } = T, ground = Object.getPrototypeOf(T).heightAt.bind(T), base = (water ?? 0) + 0.55;
-  if (flat < 1) {
-    for (let i = 0; i < H.length; i++) if (E[i] > 0.4) H[i] = base + (H[i] - base) * mix(1, flat, smooth(0.4, 4.5, E[i]));
+  if (flat < 1 || flat.call) {
+    const low = flat.call ? footOf(T) : null;
+    for (let i = 0; i < H.length; i++) if (E[i] > 0.4) { const b = low ? low[i] : base; H[i] = b + (H[i] - b) * mix(1, low ? flat((i % nx) * cell, Math.floor(i / nx) * cell, E[i]) : flat, smooth(0.4, 4.5, E[i])); }
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, a = i ? k - 1 : k, b = i < nx - 1 ? k + 1 : k, c = j ? k - nx : k, d = j < nz - 1 ? k + nx : k, gx = (H[b] - H[a]) / ((b - a) * cell), gz = (H[d] - H[c]) / ((d - c) / nx * cell), l = 1 / Math.sqrt(1 + gx * gx + gz * gz); N[k * 3] = -gx * l; N[k * 3 + 1] = l; N[k * 3 + 2] = -gz * l; }
     for (const c of T.group.children) if (c.name === 'terrainChunk') {
       const p = c.geometry.attributes.position, n = c.geometry.attributes.normal;
@@ -155,7 +171,7 @@ void main() {
   vec3 p = aHome.xyz * box + vec3(uWind.x, -0.55, uWind.y) * uTime * (0.6 + 0.8 * fract(aHome.w * 5.0)) + vec3(sin(t * 1.7 + s), 0.8 * sin(t * 2.3 + s * 2.0), cos(t * 1.3 + s)) * 0.7;
   p = mod(p - uEye, box) - box * 0.5 + uEye + vec3(0.0, 1.2, 0.0);
   float a = t * 5.0 + s, b = t * 3.1 + s * 3.0; vec3 u = vec3(cos(a), sin(a) * 0.6, sin(a) * 0.8), w = normalize(cross(u, vec3(sin(b), cos(b), 0.3)));
-  vec4 v = viewMatrix * vec4(p + (u * position.x + w * position.y * 0.6) * 0.075, 1.0); vQ = position.xy * 2.0; vS = aHome.w; vN = 0.6 + 0.4 * abs(cross(u, w).y);
+  vec4 v = viewMatrix * vec4(p + (u * position.x + w * position.y * 0.6) * 0.095, 1.0); vQ = position.xy * 2.0; vS = aHome.w; vN = 0.6 + 0.4 * abs(cross(u, w).y);
   vA = step(aHome.w, uOn) * smoothstep(1.0, 2.2, -v.z) * smoothstep(13.0, 9.0, -v.z); gl_Position = projectionMatrix * v; if (vA < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 const LEAF_FLY_FRAG = 'varying vec2 vQ; varying float vA; varying float vS; varying float vN; uniform vec3 uFog; void main() { float r = abs(vQ.y) / max(0.001, 1.0 - vQ.x * vQ.x); if (r > 0.9 || vA < 0.5) discard; vec3 c = mix(vec3(0.17, 0.075, 0.02), vec3(0.25, 0.17, 0.05), fract(vS * 13.0)) * (0.7 + 0.5 * smoothstep(0.0, 0.2, r)); gl_FragColor = vec4(c * (uFog * 1.7 + 0.06) * vN, 1.0); }';
@@ -168,7 +184,7 @@ export function createAir({ H, own, group, veil = [15, 3.2, 12, 52], veils: many
     const m = own(new THREE.ShaderMaterial({ name: `real:${name}`, transparent: !solid, depthWrite: solid, side: THREE.DoubleSide, toneMapped: false, vertexShader, fragmentShader, uniforms: { ...pick('uTime', 'uEye', 'tMask'), ...tone, uOn: { value: 0 }, ...uniforms } })), mesh = new THREE.Mesh(g, m);
     mesh.name = `real:${name}`; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = order; group.add(mesh); return { mesh, at, u: m.uniforms, home: at.array.slice() };
   };
-  const fogs = make('veils', many, VEIL_VERT, VEIL_FRAG, { uGlow: { value: new THREE.Color() }, uSize: { value: new THREE.Vector4(...veil) } }, 1150), rain = make('rain', 3000, RAIN_VERT, RAIN_FRAG, {}, 1200), fly = leaves ? make('leaves', 90, LEAF_FLY_VERT, LEAF_FLY_FRAG, {}, 5, true) : null;
+  const fogs = make('veils', many, VEIL_VERT, VEIL_FRAG, { uGlow: { value: new THREE.Color() }, uSize: { value: new THREE.Vector4(...veil) } }, 1150), rain = make('rain', 3000, RAIN_VERT, RAIN_FRAG, {}, 1200), fly = leaves ? make('leaves', 260, LEAF_FLY_VERT, LEAF_FLY_FRAG, {}, 5, true) : null;
   const box = veil[3] * 1.7, go = (u, to, dt, rate) => { u.value += (to - u.value) * Math.min(1, dt * rate); if (Math.abs(to - u.value) < 0.002) u.value = to; };
   let first = true;
   return { update(dt, camera, fog, mist) {

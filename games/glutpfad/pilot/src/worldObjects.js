@@ -26,7 +26,7 @@ export const OBJECT_FILES = ['objects.glb', 'blaze.webp', 'blaze_v.png'], OBJECT
 export const loadThings = () => Promise.all([loadModels('objects.glb'), chapterInfo().id === 'ch01' ? loadBlaze().catch(() => null) : null]);      // the great fire burns only in chapter 1
 
 /** What a chapter builds with things of its own (worldThings3.js …): these kinds and names are left out here. INSTEAD: name of a barricade → model of its own. */
-const ELSEWHERE = { ch02: ['gate', 'haystack', 'cart'], ch03: ['gate', 'haystack', 'boat', 'beacon', 'winde'], ch05: ['gate', 'haystack', 'boat', 'cart', 'beacon', 'campfire', 'ofen1', 'ofen2', 'tiegel1', 'tiegel2', 'tiegel3', 'l41'] };
+const ELSEWHERE = { ch02: ['gate', 'haystack', 'cart'], ch03: ['gate', 'haystack', 'boat', 'beacon', 'winde'], ch04: ['gate', 'kaltesFeuer', 'wachfeuerchen', 'kinderfeuer', 'nachtfeuer'], ch05: ['gate', 'haystack', 'boat', 'cart', 'beacon', 'campfire', 'ofen1', 'ofen2', 'tiegel1', 'tiegel2', 'tiegel3', 'l41'] };
 export const INSTEAD = {};
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), NEAR_SNAP = 60;

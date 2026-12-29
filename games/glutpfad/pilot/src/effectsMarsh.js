@@ -7,7 +7,7 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
-import { createPools } from './pools.js';
+import { createPools, createWaves } from './pools.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + (b - a) * Math.random(), clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -75,7 +75,7 @@ void FX_MAIN() {
   float in_ = smoothstep(edge, edge - 0.10, r); if (in_ < 0.01) discard;
   float n1 = texture2D(tNoise, q).r, n2 = texture2D(tNoise, q * 3.1 + n1 * 0.2).g, n3 = texture2D(tNoise, q * 9.0).b, mat_ = smoothstep(0.34, 0.60, n1 * 0.6 + n2 * 0.4), rim = smoothstep(edge - 0.16, edge - 0.03, r);
   vec3 scum = mix(vec3(0.05, 0.075, 0.018), vec3(0.20, 0.25, 0.05), n3 * mat_) * uShine * 2.4 + vec3(0.55, 0.62, 0.42) * uShine * rim * smoothstep(0.35, 0.7, n3) * 1.6;
-  float seeds = pow(smoothstep(0.62, 0.86, n3 * 0.6 + n2 * 0.5), 2.0) * (0.5 + 0.5 * sin(uTime * 2.2 + n1 * 30.0)); vec3 glow = vec3(0.60, 0.95, 0.18) * (seeds * 1.6 + 0.10 * mat_ + 0.28 * rim);
+  float seeds = pow(smoothstep(0.62, 0.86, n3 * 0.6 + n2 * 0.5), 2.0) * (0.5 + 0.5 * sin(uTime * 2.2 + n1 * 30.0)); vec3 glow = vec3(0.42, 0.62, 0.15) * (seeds * 0.75 + 0.03 * mat_ + 0.16 * rim);
   float f = exp(-uFogDensity * uFogDensity * vDist * vDist), a = in_ * (0.50 + 0.42 * mat_); gl_FragColor = vec4((scum * a + glow * in_) * f, a * f); fxExtra = vec4(0.0, 0.0, 0.0, a * f);
 }`;
 
@@ -89,6 +89,7 @@ export function createMarshEffects(kit) {
   const quads = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'real:marsh', uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
   quads.frustumCulled = false; quads.matrixAutoUpdate = false; quads.renderOrder = 11; quads.name = 'real:fx:marsh'; quads.visible = false;
   const scum = createPools({ max: 12, fragment: SCUM, uniforms: U, groundAt, name: 'scum' });
+  const waves = createWaves({ uniforms: U, groundAt, name: 'wave', water: 1, high: 0.75 }); let rings = [];
   const wood = new THREE.InstancedMesh(rootShape(), new THREE.MeshStandardMaterial({ name: 'real:roots', vertexColors: true, roughness: 0.42, side: THREE.DoubleSide }), ROOTS); wood.count = 0; wood.visible = false; wood.frustumCulled = false; wood.castShadow = false; wood.receiveShadow = true; wood.name = 'real:fx:roots';
 
   // ── small words
@@ -173,7 +174,7 @@ export function createMarshEffects(kit) {
     else if (def.kind === 'blink') { if (s.fresh) bubbles(x, z, 14, 1.4, 1.6); if (Math.random() < dt * 24) { const q = rnd(0, TAU); splash(x + Math.sin(q) * rnd(0.3, 1.1), z + Math.cos(q) * rnd(0.3, 1.1), 0.6); } if (passes(s, wind, s.at)) erupt(x, z, 1.7); }
   }
   /** Her pools of spores: a low veil that breathes, seeds of light over it. */
-  function pools(a, dt) { const hz = a.hazards, own = hz?.mesh; if (own) own.visible = hz.rings.some((h) => h.active) || hz.beams.some((h) => h.active);      // the game's flat discs
+  function pools(a, dt) { const hz = a.hazards, own = hz?.mesh; if (own) own.visible = false; rings = hz.rings;      // the game's flat discs
     for (const zn of hz?.zones ?? []) { if (!zn.active) { if (zn.pool) { zn.pool.t = Math.max(zn.pool.t, zn.pool.life * 0.82); zn.pool = null; } continue; } if (!zn.pool || !scum.list.includes(zn.pool) || Math.hypot(zn.pool.x - zn.x, zn.pool.z - zn.z) > 0.3) zn.pool = scum.add(zn.x, zn.z, zn.r * 1.18, (zn.left ?? 8) + 1.2); const f = Math.min(1, zn.age * 2, zn.left); for (let i = count(dt * 13 * f); i > 0; i--) { const q = rnd(0, TAU), r = zn.r * Math.sqrt(Math.random()); puff(zn.x + Math.sin(q) * r, zn.y + rnd(0.05, 0.35), zn.z + Math.cos(q) * r, rnd(-0.15, 0.15), rnd(0.05, 0.22), rnd(-0.15, 0.15), rnd(1.4, 2.4), 0.4, rnd(0.9, 1.5), SPORE, 0.20 * f, { drag: 1 }); if (i % 2) seeds(zn.x + Math.sin(q) * r, zn.y + 0.2, zn.z + Math.cos(q) * r, 1, 0.3, 0.5, MOSS, 0.7); } } }
 
   /** They do not burn and do not crumble: water runs out of them, the ground takes them back. */
@@ -196,7 +197,7 @@ export function createMarshEffects(kit) {
   const boss = () => (G.enemies ?? []).find((e) => e.alive && e.visual?.id === 'moormutter') ?? null;
 
   function write(dt) {
-    scum.update(dt);
+    scum.update(dt); waves.draw(rings);
     let n = 0;
     for (let i = things.length - 1; i >= 0; i--) { const s = things[i]; s.t += dt; if (s.t >= s.life) { things.splice(i, 1); continue; } if (s.t < 0) continue; tAt.setXYZW(n, s.x, s.y, s.z, s.size); tK.setXYZW(n, s.kind, clamp(s.t / s.life, 0, 1), s.seed, s.strength); tTone.setXYZ(n, ...s.tone); n++; }
     g.instanceCount = n; quads.visible = n > 0; if (n) for (const t of [tAt, tK, tTone]) { t.clearUpdateRanges(); t.addUpdateRange(0, n * t.itemSize); t.needsUpdate = true; }
@@ -211,8 +212,8 @@ export function createMarshEffects(kit) {
 
   return {
     quads, roots: wood, splash, erupt, bubbles, rootsAt,
-    setActive(on) { if (on === active) return; active = on; kit.foes?.tone(on ? [0.52, 0.70, 0.42] : null, on ? 1 : 0); if (on) root.add(quads, wood, scum.mesh); else { quads.removeFromParent(); wood.removeFromParent(); scum.mesh.removeFromParent(); } },
-    clear() { things.length = roots.length = later.length = 0; g.instanceCount = 0; wood.count = 0; quads.visible = wood.visible = false; scum.clear(); },
+    setActive(on) { if (on === active) return; active = on; kit.foes?.tone(on ? [0.52, 0.70, 0.42] : null, on ? 1 : 0); if (on) root.add(quads, wood, scum.mesh, waves.mesh); else { quads.removeFromParent(); wood.removeFromParent(); scum.mesh.removeFromParent(); waves.mesh.removeFromParent(); } },
+    clear() { things.length = roots.length = later.length = 0; g.instanceCount = 0; wood.count = 0; quads.visible = wood.visible = false; scum.clear(); waves.clear(); },
     burst(type, p, k, n) {
       const who = owner(p), id = who?.visual?.id, ours = FEN.has(id);
       if (type === 'splash') { if (who && ours && !who.alive) return true; splash(p.x, p.z, clamp(k * 0.8, 0.3, 2.5)); return true; }
@@ -235,6 +236,7 @@ export function createMarshEffects(kit) {
       const sky = G.sky?.state, fog = G.scene?.fog; if (fog) U.uFogDensity.value = fog.density ?? 0;
       if (sky) { _c.copy(sky.ambientSky).multiplyScalar(sky.ambientIntensity * 0.40); U.uShine.value.copy(_c); _c.copy(sky.sunColor).multiplyScalar(sky.sunIntensity * 0.05); U.uShine.value.add(_c); }
       if (dt > 0) {
+        rings = [];
         for (let i = later.length - 1; i >= 0; i--) if ((later[i][0] -= dt) <= 0) { const [, fn] = later[i]; later.splice(i, 1); fn(); }
         for (const a of G.actors ?? []) {
           const id = a.visual?.id; if (!FEN.has(id) || !a.visual.real?.active || !a.group?.visible) continue;

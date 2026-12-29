@@ -626,7 +626,8 @@ def aschenschuetze():
         parts = []
         for nm, v, f, uv, w, col in cuts:
             f = tri_faces(np.asarray(f))
-            parts.append(Part('gear', 'metal_bow', v, vertex_normals(v, f), np.stack([(col + .5 + 0 * uv[:, 0]) / 5, np.clip(uv[:, 1], .02, .98)], 1), f, w))
+            n = vertex_normals(v, f if col < 4 else f[:2])                       # feathers have two faces: their normals would cancel out
+            parts.append(Part('gear', 'metal_bow', v, n, np.stack([(col + .5 + 0 * uv[:, 0]) / 5, np.clip(uv[:, 1], .02, .98)], 1), f, w))
         return Part.join('bow', 'metal_bow', parts)
     box = (V(-.42, -.03, -.34), V(.42, 1.92, .30))
     bow = bow_parts()

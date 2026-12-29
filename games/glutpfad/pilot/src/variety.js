@@ -34,7 +34,7 @@ const LOOKS = {
   },
   villager_f: { gerda: { cloth: [0.80, 1.02, 0.86], hair: [2.3, 2.2, 1.9], size: 1.02 } },                     // chapter 4: not Grete, though she wears her dress
   raeuber_schlaeger: { any: [{}, { cloth: [0.88, 0.94, 1.02], hair: [1.6, 1.25, 0.9], skin: [0.95, 0.93, 0.92], size: 0.98 }] },
-  prisoner: { any: [{}, { cloth: [0.86, 0.94, 1.04], hair: [0.65, 0.6, 0.6], beard: 0 }, { cloth: [1.05, 0.93, 0.84], hair: [1.3, 1.2, 1.1] }] },
+  prisoner: { any: [{}, { cloth: [0.86, 0.94, 1.04], hair: [0.65, 0.6, 0.6] }, { cloth: [1.05, 0.93, 0.84], hair: [1.3, 1.2, 1.1] }] },
 };
 const done = new WeakSet(), turns = {};
 

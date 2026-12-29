@@ -418,6 +418,7 @@ export function installPost(R) {
   const ao = pass(AO_FRAG, { tFar: null, uFull: v2(), uHalf: v2(), uScale: v4(), uPhase: 0, uSun: v3(), uOut: v2(), uRay: v4() });
   const blur = pass(BLUR_FRAG, { tSrc: null });
   const haze = pass(HAZE_FRAG, { tFar: null, tSun: null, uSunM: light.uniforms.gSunM.value, uCam: m4(), uSunDir: v3(), uFull: v2(), uPhase: 0, uFloor: 0, uShadowed: 1, uAir: v4(), uLamp: Array.from({ length: 6 }, v4), uLampC: Array.from({ length: 6 }, v4), uLamps: 0, uSteps: 14, uRay: v4() });
+  const hazeDark = pass(HAZE_FRAG.replace(/return textureLod\(tSun[^;]*;/, 'return 1.0;'), {}); hazeDark.uniforms = haze.uniforms;          // where no sun shadows are drawn (a mine): that atlas is empty, and a chip refuses to draw with it
   const hazeBlur = pass(HAZE_BLUR, { tSrc: null });
   let lay = null, last = null;
   const layU = { tScene: { value: null }, tExtra: { value: null }, tDepth: { value: null }, tAo: { value: null }, tHaze: { value: null }, uNF: { value: v3() }, uSunCol: { value: new THREE.Color() }, uLampCol: { value: new THREE.Color(1.0, 0.45, 0.14) }, uSkyCol: { value: new THREE.Color() }, uMix: { value: v4() }, uFocus: { value: v4() } };
@@ -587,7 +588,7 @@ export function installPost(R) {
       u.uSunDir.value.copy(toSun); u.uFull.value.set(width, height); u.uRay.value.set(...ray); u.uPhase.value = phase; u.uFloor.value += (y - u.uFloor.value) * (still ? 0.03 : 1);
       u.uAir.value.set(params.haze, params.ground, params.hazeFall, params.hazeSky);
       lamps(u, camera, time);
-      draw(haze, T.haze);
+      draw(light.cascaded ? haze : hazeDark, T.haze);
       hazeBlur.uniforms.tSrc.value = T.haze.texture;
       draw(hazeBlur, T.haze2);
       grey.setScalar(s.sunColor.r * 0.3 + s.sunColor.g * 0.5 + s.sunColor.b * 0.2);

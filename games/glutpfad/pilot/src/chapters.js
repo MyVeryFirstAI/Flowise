@@ -38,7 +38,7 @@ export const CHAPTERS = [
   {
     id: 'ch03', name: 'Kapitel 3', title: 'Die Sümpfe von Moorwacht', place: 'Das Moor', loading: 'Das Moor und seine Bewohner werden geladen …', weather: ['mist', 0.8],
     parts: [
-      { id: 'ranger', from: 0, to: 32 }, { id: 'moorkriecher', from: 4, to: 70 }, { id: 'irrlicht', from: 4, to: 70 }, { id: 'wicht_schamane', from: 16, to: 17 }, { id: 'wicht', from: 16, to: 17 },
+      { id: 'ranger', from: 0, to: 88 }, { id: 'moorkriecher', from: 4, to: 70 }, { id: 'irrlicht', from: 4, to: 70 }, { id: 'wicht_schamane', from: 16, to: 17 }, { id: 'wicht', from: 16, to: 17 },
       { id: 'schrat', from: 39, to: 42 }, { id: 'moormutter', from: 66, to: 73 },
     ],
     modules: { land: './worldMarsh.js', things: './worldThings3.js', fx: ['./effectsForest.js', './effectsMarsh.js'] },
@@ -51,7 +51,7 @@ export const CHAPTERS = [
   {
     id: 'ch04', name: 'Kapitel 4', title: 'Der Räuberpass', place: 'Der Räuberpass', loading: 'Die Heide und ihre Leute werden geladen …', weather: ['none', 0],
     parts: [
-      { id: 'raeuber', from: 0, to: 85 }, { id: 'raeuber_schuetze', from: 0, to: 85 }, { id: 'villager_f', from: 0, to: 77 }, { id: 'ranger', from: 0, to: 36 }, { id: 'raeuber_schlaeger', from: 10, to: 70 },
+      { id: 'raeuber', from: 0, to: 85 }, { id: 'raeuber_schuetze', from: 0, to: 85 }, { id: 'villager_f', from: 0, to: 77 }, { id: 'ranger_m', from: 0, to: 36 }, { id: 'raeuber_schlaeger', from: 10, to: 70 },
       { id: 'fahlwolf', from: 38, to: 92 }, { id: 'villager_elder', from: 48, to: 77 }, { id: 'prisoner', from: 48, to: 77 }, { id: 'villager_m', from: 48, to: 77 }, { id: 'varga', from: 65, to: 92 },
     ],
     modules: { land: './worldHeath.js', things: './worldThings4.js', fx: ['./effectsForest.js', './effectsHeath.js'] },

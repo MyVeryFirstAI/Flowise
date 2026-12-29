@@ -10,6 +10,7 @@ import { propsOf } from './rewind.js';
 import { loadModels } from './worldAssets.js';
 import { createGreatFire, loadBlaze } from './worldBlaze.js';
 import { bonePile, mushroomMaterial, mushroomPart } from './worldForest.js';
+import { hearths } from './effects.js';
 import { patch, pick, SHINE, solidMaterial, U } from './worldMaterials.js';
 import { mine, rockWork } from './worldMine.js';
 import { Carving, frontOf, Mover, thingMaterial, withFx } from './worldObjects.js';
@@ -234,7 +235,7 @@ export async function createThings5(ctx) {
   });
 
   // ── the Große Esse
-  const solid = [], blazes = [], CAMP = [[0, 0, 1.5, 1, 0], [0.13, -0.10, 1.2, 1, 0.41], ...RING(5, 0.30, 0.8)];
+  const solid = [], blazes = [], CAMP = [[0, 0, 1.8, 1.05, 0], [0.13, -0.10, 1.4, 1, 0.41], ...RING(5, 0.34, 0.95)];
   if (esse) {
     const s = esse.scale ?? 1, m = stand('great_forge', esse.x, esse.z, esse.yaw, s); soil(esse.x, esse.z, 7, 1);
     const blaze = createGreatFire({ x: esse.x, y: esse.y + 6.9 * s, z: esse.z, scale: s * 1.25, own }); group.add(blaze.group); blazes.push(blaze); esse.blaze = blaze;
@@ -244,8 +245,11 @@ export async function createThings5(ctx) {
     steps.push((dt, camera) => { const on = burning(); if (on !== was) { blaze.set(on, was === null || atOnce(esse, on)); was = on; } blaze.update(dt, camera); });
     for (const e of [-1, 1]) { const q = out(m, e * 4.6, 0, -4.4); if (cave.edge(q.x, q.z) < 3) stand('bellows', q.x, q.z, esse.yaw + (e > 0 ? Math.PI - 0.6 : 0.6), 1.1); solid.push(level.addCollider?.({ x: q.x, z: q.z, r: 1.5, h: 2.6 })); }
   }
-  for (const o of byId('campfire')) { const me = Object.create(o, { scale: { value: 0.66 } }); soil(o.x, o.z, 3.4, 1); if (kit) { cell(o.x, o.z).add(kit.parts.fest.solid, place(o.x, o.y, o.z, o.yaw, 0.66), drape(o.x, o.z)); kit.burner(me, kit.parts.fest_burn.solid, `fire:${o.id}`, 45); } kit?.hearth?.(o, 0.12, 1.25, CAMP, { low: true, catch: 4, smoke: 0.7, embers: 1.2 }); }
+  for (const o of byId('campfire')) { const me = Object.create(o, { scale: { value: 0.66 } }); soil(o.x, o.z, 3.4, 1); if (kit) { cell(o.x, o.z).add(kit.parts.fest.solid, place(o.x, o.y, o.z, o.yaw, 0.66), drape(o.x, o.z)); kit.burner(me, kit.parts.fest_burn.solid, `fire:${o.id}`, 45); } kit?.hearth?.(o, 0.16, 2.0, CAMP, { low: true, catch: 4, smoke: 0.7, embers: 1.2 }); }
   for (const p of of('torch')) { const m = stand('torch', p.x, p.z, p.yaw, p.s), o = { x: p.x, y: H(p.x, p.z), z: p.z, state: { lit: true }, scale: p.s }; hot('torch_hot', o, m, () => 1, 40); kit?.hearth?.(o, 1.84 * p.s, 0.75, [[0, 0, 0.75, 1.05, 0], [0.04, 0.03, 0.5, 1, 0.4]], { smoke: 0.25, embers: 0.4 }); }
+
+  // only so many flames burn at once: Borgrim's fire comes first, and those behind rock need none
+  { const ours = byId('campfire')[0], first = hearths.findIndex((h) => ours && Math.hypot(h.x - ours.x, h.z - ours.z) < 0.1); if (first > 0) hearths.unshift(...hearths.splice(first, 1)); for (const h of hearths) { const amp = h.amp; h.amp = () => { cave.look(G.camera.position.x, G.camera.position.z); return cave.sees(h.x, h.z, 1) ? amp() : 0; }; } hearths.version = (hearths.version ?? 0) + 1; }
 
   // ── gear of the shift
   for (const p of of('lantern_post')) { const m = stand('lamppost', p.x, p.z, p.yaw, p.s), q = out(m, 0, 2.62, 0.75); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: p.yaw, s: 1.3, on: 1 }); LAMP(q.x, q.y + 0.15, q.z, 1.6); flames.push({ x: q.x, y: q.y + 0.2, z: q.z, strength: 0.7, glow: false }); }
@@ -253,7 +257,7 @@ export async function createThings5(ctx) {
   for (const p of of('banner')) stand('banner', p.x, p.z, p.yaw, p.s, { ...drape(p.x, p.z), tint: 0.5 });
   for (const p of of('tent')) { stand('tent', p.x, p.z, p.yaw, p.s); soil(p.x, p.z, 3, 0.7); }
   for (const p of of('cage')) { stand('cage', p.x, p.z, p.yaw, p.s, undefined, p.variant ? 0.35 : 0); if (p.variant) for (let y = H(p.x, p.z) + 2.4; y < cave.roofAt(p.x, p.z) + 1; y += 3) cell(p.x, p.z).add(parts.chain.solid, place(p.x, y, p.z, p.yaw)); }
-  const spoons = () => { for (const mesh of G.script?.things?.byId?.values?.() ?? []) if (mesh.userData.kind === 'spoon' && mesh.userData.real !== true) { mesh.userData.real = true; mesh.geometry = spoon; mesh.material = mat(); mesh.castShadow = mesh.receiveShadow = true; movers.push({ mesh, o: null }); } };
+  const spoons = () => { for (const mesh of G.script?.things?.byId?.values?.() ?? []) if (mesh.userData.kind === 'spoon' && mesh.userData.real !== true) { mesh.userData.real = true; mesh.name = `real:${mesh.name}`; mesh.geometry = spoon; mesh.material = mat(); mesh.castShadow = mesh.receiveShadow = true; movers.push({ mesh, o: null }); } };
   const spoonParts = new Merge().add(parts.spoon.solid, place(0, -0.145, 0.050, 0, 1.45)), spoon = own(withFx(spoonParts.build(mat(), 'spoon').geometry)); steps.push(spoons);
   { const yaw = -0.6; stand('lamppost', 126.25 - Math.sin(yaw) * 0.085, 298.45 - Math.cos(yaw) * 0.085, yaw, 0.56); }          // the post at hook 41
 
@@ -277,7 +281,7 @@ export async function createThings5(ctx) {
   for (const l of lampSpots) Object.assign(l, item(l.x, l.y, l.z, l.yaw ?? 0, l.s ?? 1, 1));
   const eye = V(1e9, 0, 0); let shownLamps = -1;
   function hangLamps(dt, camera) {
-    const on = burning(); since = on ? since + dt : 0; if (on && since < 0.05 && far(esse) > 1e5) since = 9; if (on && far(esse) > 120) since = Math.max(since, 0.9); shift = on ? clamp01((since - 1.2) / 2.5) : 0;
+    const on = burning(); since = on ? since + dt : 0; if (on && since < 0.05 && far(esse) > 1e5) since = 9; if (on && far(esse) > 120) since = Math.max(since, 1.9); shift = on ? clamp01((since - 1.2) / 2.5) : 0;
     let key = Math.round(shift * 30); for (const l of lampSpots) if (l.on === 3) key += 100 * l.lit();
     if (camera.position.distanceToSquared(eye) < 0.36 && key === shownLamps) return;
     eye.copy(camera.position); shownLamps = key; for (const k in lamps) lamps[k].begin();

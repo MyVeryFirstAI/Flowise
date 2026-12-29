@@ -45,6 +45,9 @@ const ARMS = {
   spear: [[0, 0, 4], [-6, -6, 14], [-58, 0, 0], [34, 0, 0]],                 // held at its middle, point forward and up
   spearGuard: [[0, 0, 8], [18, -10, 26], [-88, 0, 0], [58, 0, 0]],
   spearRun: [[0, 0, 4], [26, 0, 22], [-74, 0, 0], [36, 0, 0]],
+  xbow: [[0, 0, 2], [-4, -8, 14], [-62, 0, 0], [6, 0, 0]],                    // crossbow across the body, its nose low
+  xbowGuard: [[0, 0, 4], [-22, -16, 16], [-72, 0, 0], [4, 0, 0]],
+  xbowAim: [[0, 0, 6], [-80, -14, 10], [-16, 0, 0], [0, 0, 0]],
   club: [[0, 0, 4], [-4, -6, 16], [-24, 0, 0], [-2, 0, 0]],                  // so heavy that it hangs and nearly drags
   clubGuard: [[0, 0, 8], [12, -8, 26], [-64, 0, 0], [12, 0, 0]],
   clubRun: [[0, 0, 4], [20, 0, 24], [-44, 0, 0], [4, 0, 0]],
@@ -54,6 +57,7 @@ const ARMS = {
  * How each body moves. gaits: clips by speed; idle, guard: standing at rest and in reach of a foe; bow: how far the chest may lean at rest, on guard, going (degrees); shots: clip of the driver → data.
  * A shot: legs = share of the driver's own steps, bend = share of its back at the hit, pull = share of the driver's hand path outside the dangerous moment, lag = seconds the blade comes later than the driver's.
  * right, left: what an arm does that carries something, { rest, guard, run } from ARMS; over: clips of the driver of which only the upper half is taken, the legs live on;
+ * aims: how the right arm levels a crossbow while the driver draws a bow; the left hand supports it (grip = place of that hand along the weapon, share of the height);
  * two: blows in which the left hand holds the shaft, too; hunch: a back at least so bent in standing and going; waits: how somebody looks around { every, wide, down }.
  * stoop: a back at least so bent (degrees) and knees that never straighten, whatever the clip says; run: lean forward at full speed (radians).
  */
@@ -133,8 +137,8 @@ Object.assign(STYLE, {
   },
   raeuber_schuetze: {
     gaits: ['stroll', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', idles: ['shift', 'idle', 'folded'], guard: 'ready', crouch: 'cower', sneak: 'stroll',
-    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'crumple', free: true } },
-    breath: 1.05, lean: 0.9, run: 0.14, bow: [10, 16, 12], waits: { every: 1.8, wide: 1.3, down: 0.2 },
+    shots: { dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'crumple', free: true } },
+    right: { rest: 'xbow', guard: 'xbowGuard', run: 'xbow' }, aims: 'xbowAim', grip: 0.12, breath: 1.05, lean: 0.9, run: 0.14, bow: [10, 16, 12], waits: { every: 1.8, wide: 1.3, down: 0.2 },
   },
   raeuber_schlaeger: {
     gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', guard: 'stout', crouch: 'stout', sneak: 'trudge',
@@ -314,6 +318,7 @@ class Motion {
     this.twitch = { t: 1, x: 0, y: 0, z: 0 }; this.stutter = 0;
     const own = (n, side) => (n ? armPose(n, side) : null);
     const arms = (def, side) => ({ rest: own(def.rest, side), guard: own(def.guard, side), run: own(def.run, side), tmp: own(def.rest, side) });
+    this.aimPose = style.aims ? armPose(style.aims, -1) : null;
     this.right = style.right && arms(typeof style.right === 'string' ? { rest: 'sword', guard: 'guard', run: 'run' } : style.right, -1);
     this.left = typeof style.left === 'string' ? { rest: own(style.left, 1), high: own('lanternHigh', 1), light: true } : style.left ? arms(style.left, 1) : null;
     /** A deed under way (ACTS), who is spoken with, and how much the hands take part in the words. */
@@ -704,7 +709,7 @@ class Motion {
     if (this.both < 0.01 || !w) return;
     this.pose(HANDR); this.pose(HANDL);
     const way = this.shaft ??= shaftOf(this.body);
-    _v2.copy(way).multiplyScalar(-0.27 * this.body.character.height).applyQuaternion(_q3.copy(this.mq[HANDR]).multiply(w.from.quaternion)).add(_v3.copy(w.to.position).applyQuaternion(this.mq[HANDR]).add(this.mp[HANDR]));
+    _v2.copy(way).multiplyScalar((this.style.grip ?? -0.27) * this.body.character.height).applyQuaternion(_q3.copy(this.mq[HANDR]).multiply(w.from.quaternion)).add(_v3.copy(w.to.position).applyQuaternion(this.mq[HANDR]).add(this.mp[HANDR]));
     this.reachFor(ARML, _v2.clone(), this.both * 0.95);
   }
 
@@ -823,8 +828,9 @@ class Motion {
       if (this.loose) for (const s of [0, 1]) this.carry(s ? SHR : SHL, this.loose[s], (1 - clamp(anim._holdW[0], 0, 1)) * (1 - this.walk * 0.7) * 0.9, 0.3, main);
       const fast = smooth(3.2, 5.2, this.speed / this.leg * this.size) * this.walk;
       if (this.right) {
-        const held = anim._holdW[1], { tmp } = this.right;
+        const aimW = this.aimW ?? 0, held = Math.max(anim._holdW[1], aimW), { tmp } = this.right;
         for (let i = 0; i < 4; i++) tmp[i].copy(this.right.rest[i]).slerp(this.right.guard[i], this.guard).slerp(this.right.run[i], fast);
+        if (aimW > 0.001) for (let i = 0; i < 4; i++) tmp[i].slerp(this.aimPose[i], aimW);
         this.carry(SHR, tmp, held * 0.94, 0.3 + 0.38 * fast, main);
       }
       if (this.left && !this.left.light) {
@@ -1088,6 +1094,7 @@ class Motion {
     this.sense(dt);
     if (scene && name === 'talk' || name === 'crouch' && scene && !(this.foeD < 12)) name = 'idle';                          // in company one stands upright; hands follow the words
     this.mood(dt, name);
+    if (this.aimPose) { const on = BOW[name] || name === 'attack1' ? 1 : 0; this.aimW = damp(this.aimW ?? 0, on, on ? 12 : 5, dt); if (on) name = 'idle'; }
     const def = style.shots[name], deed = this.doing(dt, name), acting = deed && !deed.now.upper;
     const over = OVER.test(name) && !(name === 'hit' && style.stoop) || style.over?.test(name);
     const mode = acting ? (deed.now.air ? 'free' : 'act') : def ? (def.free ? 'free' : 'shot') : anim.humanoid && LOCO.test(name) ? 'loco' : anim.humanoid && over ? 'over' : 'driver';
@@ -1111,6 +1118,7 @@ class Motion {
     else if (mode === 'driver' && this.right && style.stoop && anim._clip?.marks?.hit) this.aim(THRUST);
     if (acting && deed.grip) this.grip(deed);
     if (mode === 'loco') this.brim();
+    if (this.aimPose) this.bothHands(dt, this.aimW);
     if (style.two) this.bothHands(dt, mode === 'shot' && style.two.test(name) ? 1 : 0);
     if (style.archer) this.string(dt, name);
     this.remember(dt);

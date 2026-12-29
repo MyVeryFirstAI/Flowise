@@ -73,7 +73,7 @@ void FX_MAIN() {
 
 const PATCHES = 10, N = 15, EDGE = 56, SKIRT = 0.62;
 function createWarnings({ root, groundAt, spark, count, puff }) {
-  const tone = new THREE.Vector4();                       // light and kind of the warnings of this chapter: 0 = ash and embers
+  const tone = new THREE.Vector4(0, 0, 0, 0);                       // light and kind of the warnings of this chapter: 0 = ash and embers
   const list = [], grain = getNoiseTexture();
   function patch() {
     const g = new THREE.BufferGeometry(), index = [];

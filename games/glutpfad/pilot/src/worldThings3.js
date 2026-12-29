@@ -6,7 +6,7 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { loadModels } from './worldAssets.js';
-import { frontOf, INSTEAD } from './worldObjects.js';
+import { frontOf, INSTEAD, thingMaterial } from './worldObjects.js';
 import { createGreatFire, loadBlaze } from './worldBlaze.js';
 import { U } from './worldMaterials.js';
 import { hearths } from './effects.js';
@@ -22,6 +22,16 @@ export function createThings3(ctx) {
   kit.common(['rope_bridge', 'lantern_post', 'torch', 'watchtower', 'ruin_wall', 'ruin_arch', 'ruin_tower', 'pillar', 'mine_cart']);
   const soil = (x, z, r, k) => dirt.push({ x, z, r, k }), stepOf = (test) => script.findIndex(test);
 
+  /** Nobody steps into planks from the side: where they lie more than a foot over the ground their edge holds bodies back (not looks or bolts). */
+  const edges = (d, end) => {
+    const len = Math.hypot(d.to[0] - d.from[0], d.to[1] - d.from[1]), ux = (d.to[0] - d.from[0]) / len, uz = (d.to[1] - d.from[1]) / len, q = d.half + 0.14, wall = (a, b) => level.addCollider?.({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], thick: 0.14, h: 1.2, sight: false });
+    for (const e of [-1, 1]) {
+      const pt = (s) => [d.from[0] + ux * s + uz * e * q, d.from[1] + uz * s - ux * e * q], high = (s) => { const [x, z] = pt(s); return d.y(s / len) - bed(x, z) > 0.35; }; let s0 = -1;
+      for (let s = 0; s <= len + 0.01; s += 0.25) { const h = high(Math.min(s, len)); if (h && s0 < 0) s0 = s; if (s0 >= 0 && (!h || s > len - 0.25)) { if (s - s0 > 0.4) wall(pt(s0), pt(Math.min(s, len))); s0 = -1; } }
+    }
+    if (end) wall([d.to[0] + uz * q, d.to[1] - ux * q], [d.to[0] - uz * q, d.to[1] + ux * q]);
+  };
+
   // ── landing stages. The one at the shore of the tower stands aside, so that the channel of the fire has its way.
   const bowl = byId('brazier').find((o) => o.id === 'zuendschale'), tower = byId('beacon')[0], toTower = Math.atan2(tower.x - bowl.x, tower.z - bowl.z), docks = [];
   of('dock').forEach((p, i) => {
@@ -29,13 +39,15 @@ export function createThings3(ctx) {
     while (len < 24 && (bed(p.x + ux * len, p.z + uz * len) > tide - 0.35 || bed(p.x + ux * (len + 3), p.z + uz * (len + 3)) > tide - 0.35)) len += 0.8;      // it leads as far as there is water under a boat
     let s0 = 0; for (let s = 0; s < len - 5; s += 0.4) if (bed(p.x + uz * aside + ux * s, p.z - ux * aside + uz * s) > tide + 0.50) s0 = s;      // where the land ends for good
     const from = [p.x + uz * aside + ux * s0, p.z - ux * aside + uz * s0], to = [p.x + uz * aside + ux * len, p.z - ux * aside + uz * len], high = Math.max(tide + 0.52, bed(...from) + 0.05); len -= s0;
-    const d = { type: 'dock', from, to, half: 1.4, y: (t) => high - 0.10 * smooth(0, 0.5, t) * (high > tide + 0.6 ? 1 : 0) }; level.addDeck?.(d); docks.push({ ...d, ...kit.planks(d, 2.8, 40 + i, { posts: 'pile', gap: 2.4 }) });
+    const d = { type: 'dock', from, to, half: 1.4, y: (t) => high - 0.10 * smooth(0, 0.5, t) * (high > tide + 0.6 ? 1 : 0) }; level.addDeck?.(d); edges(d, !!aside); docks.push({ ...d, ...kit.planks(d, 2.8, 40 + i, { posts: 'pile', gap: 2.4 }) });
     soil(from[0] - ux, from[1] - uz, 2.6, 0.8); for (let s = 2; s < len + 7; s += 4) kit.block(from[0] + ux * s, from[1] + uz * s, 5, 5);
   });
 
   // ── Irla's winch and her raft
   for (const o of byId('lever')) if (o.id === 'winde') {
-    const home = docks[0], away = docks[1], over = stepOf((b) => b.do === 'teleport' && b.to === 'dachspitze'), berth = (d, k) => ({ x: d.to[0] + d.ux * k, z: d.to[1] + d.uz * k, yaw: d.yaw }), here = berth(home, 3.1), there = berth(away, 3.1);
+    const home = docks[0], away = docks[1], over = stepOf((b) => b.do === 'teleport' && b.to === 'dachspitze'), berth = (d, k) => ({ x: d.to[0] + d.ux * k, z: d.to[1] + d.uz * k, yaw: d.yaw }), here = berth(home, 2.98), there = berth(away, 2.98);
+    // the raft carries as the planks do, wherever it lies
+    for (const [d, after] of [[home, 0], [away, 1]]) { const q = { type: 'raft', from: d.to, to: [d.to[0] + d.ux * 5.4, d.to[1] + d.uz * 5.4], half: 1.6, y: () => tide + 0.24, on: () => ((G.script?.beatIndex ?? 0) > over ? 1 : 0) === after }; level.addDeck?.(q); edges(q, true); }
     const yaw = Math.atan2(here.x - o.x, here.z - o.z), m = kit.mover([{ part: part('winch') }], 'winch', o, 70, at(o.x, o.y, o.z, yaw)); soil(o.x, o.z, 2.6, 0.9); let a = 0, v = 0;
     steps.push((dt) => {
       const j = G.halfling?.job, busy = j && Math.hypot((j.x ?? 1e9) - o.x, (j.z ?? 1e9) - o.z) < 4.5; v += ((busy ? 2.1 + 1.1 * Math.sin(U.uTime.value * 2.6) : 0) - v) * Math.min(1, dt * 3);
@@ -105,7 +117,7 @@ export function createThings3(ctx) {
     };
     // a few boards where the water reaches further than the bridge
     side.forEach((s, i) => { const [ex, ez] = i ? d.to : d.from, vx = Math.sin(yaw) * (i ? 1 : -1), vz = Math.cos(yaw) * (i ? 1 : -1), y = d.y(i); let k = 0; while (k < 7 && bed(ex + vx * k, ez + vz * k) < y - 0.16) k += 0.4; if (k < 0.5) return;
-      const way = { type: 'dock', from: [ex + vx * (k + 0.3), ez + vz * (k + 0.3)], to: [ex, ez], half: W / 2 - 0.4, y: () => y }; level.addDeck?.(way); kit.planks(way, W - 0.8, 70 + i, { posts: 'pile', gap: 2.2 }); });
+      const way = { type: 'dock', from: [ex + vx * (k + 0.3), ez + vz * (k + 0.3)], to: [ex, ez], half: W / 2 - 0.4, y: () => y }; level.addDeck?.(way); edges(way); kit.planks(way, W - 0.8, 70 + i, { posts: 'pile', gap: 2.2 }); });
     if (old) { set(0); continue; }
     kit.follow(o, 'down', 4.4, (t, on) => {
       const k = smooth(0, 1, clamp01((t - 0.15) / 2.75)) ** (on ? 1.35 : 1), over = t - 2.9, hop = on && over > 0 && over < 1.2 ? 0.035 * Math.exp(-over * 4) * Math.abs(Math.sin(over * 11)) : 0; set(t > 900 ? (on ? 1 : 0) : on ? k - hop : 1 - k, t < 900 ? t : 0);
@@ -140,7 +152,7 @@ export function createThings3(ctx) {
   // ── the tower of Moorwacht, the channel that leads the fire to it, the shaft in which it climbs, the great bowl
   {
     const o = tower, B = V3(bowl.x, 0, bowl.z), side = 0.55, ux = Math.sin(toTower), uz = Math.cos(toTower), A = V3(bowl.x + ux * 0.95 + uz * side, bed(bowl.x, bowl.z) + 1.04, bowl.z + uz * 0.95 - ux * side), face = Math.atan2(A.x - o.x, A.z - o.z);
-    const base = at(o.x, tide, o.z, face), whole = alone(kit, part('moorturm'), base, 'moorturm'); void whole; void B; kit.block(o.x, o.z, 13, 13, face);
+    const base = at(o.x, tide, o.z, face), whole = alone(kit, part('moorturm'), base, 'moorturm'); void B; kit.block(o.x, o.z, 13, 13, face);
     const E = V3(o.x + Math.sin(face) * 6.05, tide + 1.18, o.z + Math.cos(face) * 6.05), n = Math.round(A.distanceTo(E) / 2.4), seg = (i) => between(A.clone().lerp(E, i / n), A.clone().lerp(E, (i + 1) / n)), upright = (i) => { const M = seg(i), l = _v.setFromMatrixColumn(M, 2).length() / 2.4; return at(M.elements[12], M.elements[13], M.elements[14], Math.atan2(E.x - A.x, E.z - A.z), -Math.asin((E.y - A.y) / A.distanceTo(E)), 0, 1, 1, l); };
     const bedPart = part('rinne_bed'), list = []; for (let i = 0; i < n; i++) { stand('rinne', upright(i)); list.push({ part: moved(bedPart, upright(i)), id: 0 }); }
     list.push({ part: moved(part('moorturm_bed'), base), id: 0 });
@@ -149,19 +161,20 @@ export function createThings3(ctx) {
     for (let i = 0; i < coals.n; i++) { const s = coals.share[i * 4 + 1] / 255; share[i] = i < one * n ? (Math.floor(i / one) + s) / n * RUN : RUN + (1 - RUN) * s; }
     const win = kit.mover([{ part: part('moorturm_win') }], 'towerlights', o, 400, base); win.mesh.castShadow = false;
     const pyre = { x: o.x, y: tide, z: o.z, yaw: face, state: { lit: false } }; ctx.kit?.burner(pyre, part('moorturm_burn'), 'moorturm:wood', 420, 9);
-    const floor = tide + 12.15, blaze = createGreatFire({ x: o.x - Math.sin(face) * 0.2, y: floor + 0.15, z: o.z - Math.cos(face) * 0.2, scale: 2.75, bend: 0.22, own: kit.own }); ctx.group.add(blaze.group); (kit.onTier ??= []).push(() => blaze.setTier()); (kit.onEnd ??= []).push(() => blaze.dispose()); o.blaze = blaze;
+    const floor = tide + 12.15, blaze = createGreatFire({ x: o.x - Math.sin(face) * 0.2, y: floor + 0.15, z: o.z - Math.cos(face) * 0.2, scale: 2.5, bend: 0.24, body: 1, own: kit.own }); ctx.group.add(blaze.group); (kit.onTier ??= []).push(() => { blaze.setTier(); shone(); }); (kit.onEnd ??= []).push(() => blaze.dispose()); o.blaze = blaze;
+    const fire = { value: new THREE.Vector4(o.x, floor + 2.2, o.z, 0) }, warm = [0, 1].map((low) => kit.own(fireLit(!!low, fire, floor))), shone = () => { whole.material = warm[kit.mat().name.endsWith('Low') ? 1 : 0]; }; shone();
     let front = 0, glow = 0;
     const flame = (s, x, y, z, h, more) => hearths.push({ x, y, z, h, r: 0.6, set: [[0, 0, 1.3, 0.85, hash(s * 9)], [0.10, 0.06, 0.95, 0.8, hash(s * 5)]], amp: () => smooth(s - 0.01, s + 0.05, front) * (o.state.lit ? 1 : 0), grow: () => 0.4 + 0.6 * smooth(s, s + 0.12, front), smoke: 0.15, embers: 0.7, ...more });
     for (let i = 0; i < 8; i++) { const t = (i + 0.5) / 8, q = A.clone().lerp(E, t); flame(t * RUN, q.x, q.y - 0.18, q.z, 1.45); if (i % 2) flames.push({ x: q.x, y: q.y + 0.5, z: q.z, strength: 0.8, lit: () => front > t * RUN && !!o.state.lit }); }
-    for (let i = 0; i < 4; i++) { const y = 1.4 + i * 2.45, r = [5.75, 5.35, 5.05, 4.9][i]; flame(RUN + (1 - RUN) * (y - 1) / 9.8, o.x + Math.sin(face) * r, tide + y, o.z + Math.cos(face) * r, 3.0); }
+    for (let i = 0; i < 6; i++) { const y = 1.4 + i * 1.5, r = [5.75, 5.52, 5.30, 5.12, 5.0, 4.9][i]; flame(RUN + (1 - RUN) * (y - 1) / 9.8, o.x + Math.sin(face) * r, tide + y, o.z + Math.cos(face) * r, 3.0); }
     hearths.push({ x: o.x, y: floor + 1, z: o.z, h: 8, r: 6, set: [], amp: () => blaze.light, grow: () => 1, smoke: 0, embers: 0 }); hearths.version = (hearths.version ?? 0) + 1;
     flames.push({ x: o.x, y: floor + 3, z: o.z, strength: 9, lit: () => !!o.state.lit && blaze.light > 0 });
     let was = null, t = 0, key = -1, wins = -1;
     steps.push((dt, camera) => {
       const on = !!o.state.lit; if (on !== was) { t = on && (was === null || kit.atOnce(o, on)) ? 99 : 0; was = on; if (!on || t) blaze.set(on, true); pyre.state.lit = on && t > 0; }
       if (on && t < 99) { const old = t; t += dt; if (old < 3.7 && t >= 3.7) { blaze.set(true, false); pyre.state.lit = true; } if (t > 14) t = 99; }
-      front = on ? (t < 2.2 ? RUN * (t / 2.2) ** 0.85 : Math.min(1, RUN + (1 - RUN) * ((t - 2.2) / 1.6))) : 0; glow = on ? 1 : 0; blaze.update(dt, camera);
-      const k = Math.round(front * 120) + glow * 1000; if (k !== key && (coals.mesh.visible || key < 0 || t >= 99)) { key = k; coals.extra(0, (i) => glow * smooth(share[i] - 0.03, share[i] + 0.01, front)); coals.extra(1, (i) => glow * smooth(share[i] - 0.02, share[i] + 0.02, front)); const c = coals.col.array; for (let i = 0; i < coals.n; i++) c[i * 4 + 3] = 118 * glow * smooth(share[i] - 0.02, share[i] + 0.02, front); coals.col.needsUpdate = true; }
+      front = on ? (t < 2.2 ? RUN * (t / 2.2) ** 0.85 : Math.min(1, RUN + (1 - RUN) * ((t - 2.2) / 1.6))) : 0; glow = on ? 1 : 0; blaze.update(dt, camera); fire.value.w = on ? blaze.light * (0.92 + 0.08 * Math.sin(U.uTime.value * 7.3) * Math.sin(U.uTime.value * 4.1)) : 0;
+      const k = Math.round(front * 120) + glow * 1000; if (k !== key && (coals.mesh.visible || key < 0 || t >= 99)) { key = k; coals.extra(0, (i) => glow * smooth(share[i] - 0.03, share[i] + 0.01, front)); coals.extra(1, (i) => glow * smooth(share[i] - 0.02, share[i] + 0.02, front)); const c = coals.col.array; for (let i = 0; i < coals.n; i++) c[i * 4 + 3] = 34 * glow * smooth(share[i] - 0.02, share[i] + 0.02, front); coals.col.needsUpdate = true; }
       const lit = on ? Math.min(8, Math.floor(Math.max(0, t - 4.4) / 0.7)) : 0; if (lit !== wins) { wins = lit; win.pose((id) => (id < lit ? null : NONE)); }          // "Jetzt zähle ich die Fenster."
     });
   }
@@ -191,6 +204,17 @@ export function createThings3(ctx) {
   return kit.finish();
 }
 const _v = new THREE.Vector3();
+/** The stone of the tower in the light of its own fire: horns, rim of the bowl and battlements (at: place and strength of the fire; floor: height of the bowl's floor). */
+function fireLit(low, at, floor) {
+  const m = thingMaterial(low, false, true), before = m.onBeforeCompile, key = `${m.customProgramCacheKey()}FireLit`;
+  m.onBeforeCompile = (s) => {
+    before.call(m, s); s.uniforms.uFire = at;
+    s.fragmentShader = s.fragmentShader.replace('uniform sampler2DArray tSolid;', 'uniform vec4 uFire;\nuniform sampler2DArray tSolid;').replace('#include <opaque_fragment>', `vec3 fireTo = uFire.xyz - vW; float fireFar = dot(fireTo, fireTo), fireOn = clamp(dot(normalize(vWN), fireTo / sqrt(fireFar)) * 0.62 + 0.38, 0.0, 1.0);
+      outgoingLight += (diffuseColor.rgb + 0.03) * vec3(1.0, 0.36, 0.07) * uFire.w * fireOn * 480.0 / (7.0 + fireFar) * smoothstep(${(floor - 2.6).toFixed(2)}, ${(floor - 0.4).toFixed(2)}, vW.y);
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => key; return m;
+}
 
 // Strokes of the three signs, about 0.4 m wide and 0.5 m high, middle at the origin: draw(points, order in which it wakes).
 const arc = (cx, cy, rx, ry, a, b, n = 8) => Array.from({ length: n + 1 }, (_, i) => { const t = mix(a, b, i / n); return [cx + Math.cos(t) * rx, cy + Math.sin(t) * ry]; });

@@ -6,6 +6,7 @@ import { buildCharacter } from '../../src/entities/characters.js';
 import { BODIES, dress, hasBody, prepareCharacter } from './realCharacter.js';
 import { isAsleep, setAsleep } from './glb.js';
 import { CHAPTERS, chapterInfo } from './chapters.js';
+import { bodyFor, vary } from './variety.js';
 
 /** Bodies of the running chapter, in the order of loading. */
 const parts = () => chapterInfo().parts;
@@ -40,10 +41,12 @@ export function createCast({ failed, spare = true, lenient = false }) {
   }
   function dressActor(actor) {
     if (!actor?.visual?.rig) return;
+    bodyFor(actor);
     if (readying.has(actor.visual.id)) { conceal(actor); return; }
     if (!ready(actor.visual.id)) { if (BODIES[actor.visual.id] && !gone.has(actor.visual.id)) { conceal(actor); need(actor.visual.id); } return; }
     if (bare.has(actor)) reveal(actor);
-    dress(actor.visual)?.setActive(true);
+    const body = dress(actor.visual);
+    if (body) { vary(actor.visual, actor.npcId, actor); body.setActive(true); }
   }
   function need(id) { if (!ready(id) && !gone.has(id) && job?.id !== id) queue = [id, ...queue.filter((x) => x !== id)]; }
   /** One hidden figure per body keeps its shaders alive while none of its kind is on the field. */

@@ -31,6 +31,7 @@ export const MOODS2 = {
   kaue: M({ ambientIntensity: 0.80, ambientSky: 0x948c86, ambientGround: 0x66503c, fogColor: 0x17120f, fogDensity: 0.016 }),
   flucht: M({ ambientIntensity: 0.72, ambientSky: 0x6c7a9a, ambientGround: 0x3a3a42, fogColor: 0x07080c, fogDensity: 0.030, exposure: 1.66, saturation: 0.82, vignette: 0.52 }),
   kammer: M({ ambientIntensity: 0.92, ambientSky: 0xa08a78, ambientGround: 0x7a5a3e, fogColor: 0x24180f, fogDensity: 0.016 }),
+  licht: M({ ambientIntensity: 1.45, ambientSky: 0xb29a80, ambientGround: 0x8a6640, fogColor: 0x2c1e12, fogDensity: 0.014 }),          // all lamps of the shift burn again
   schacht: M({ ambientIntensity: 1.4, ambientSky: 0x9fb2cc, ambientGround: 0x5c626c, fogColor: 0x28313d, fogDensity: 0.013, exposure: 1.56 }),
   glutgang: M({ ambientIntensity: 1.5, ambientSky: 0x92807a, ambientGround: 0x7a4c30, fogColor: 0x1f110b, fogDensity: 0.018 }),
   halle: M({ ambientIntensity: 1.9, ambientSky: 0xa08274, ambientGround: 0x8a5432, fogColor: 0x2c170c, fogDensity: 0.011, exposure: 1.60, bloom: 0.70 }),
@@ -43,7 +44,7 @@ MOODS2.title = MOODS2.mund;
 /** Moods by metres of way (see wayOf): the two side ways lie behind 1000 and 2000. */
 const SIDE = [[1000, 'weiche'], [1052, 'grotte'], [2000, 'schacht'], [2045, 'nische']];
 export const WAY2 = [[0, 'mund'], [40, 'stollen'], [82, 'weiche'], [130, 'stollen'], [172, 'schmelze'], [212, 'tor'], [240, 'kaue'], [325, 'kaue'], [352, 'kammer'], [392, 'stollen'], [424, 'schacht'], [470, 'glutgang'], [508, 'glutgang'], [536, 'halle'], [580, 'halle'], [606, 'nord'], ...SIDE];
-export const WAYLIT = [...WAY2.filter(([d]) => d < 460), [470, 'glutgang'], [500, 'halle'], [524, 'esse'], [582, 'esse'], [610, 'nord'], ...SIDE];
+export const WAYLIT = [...WAY2.filter(([d]) => d < 460).map(([d, name]) => [d, name === 'kaue' || name === 'kammer' ? 'licht' : name]), [470, 'glutgang'], [500, 'halle'], [524, 'esse'], [582, 'esse'], [610, 'nord'], ...SIDE];
 export const NAMES2 = { title: 'mund', start: 'mund' };
 
 const toLine = (x, z, a, b) => { const ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez), t = clamp01(((x - a[0]) * ex + (z - a[1]) * ez) / (l * l || 1)); return [Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t), l * t, l]; };
@@ -182,7 +183,7 @@ export function createCave({ level, own, group, tier }) {
 
 /** What polished iron and gold mirror in here: a dark room with a few warm lights. */
 export function mirrorRoom(own) {
-  const s = new THREE.Scene(), box = own(new THREE.BoxGeometry(1, 1, 1)), put = (c, k, p, size, side) => { const m = own(new THREE.MeshBasicMaterial({ color: new THREE.Color(...c).multiplyScalar(k), side })); const o = new THREE.Mesh(box, m); o.position.set(...p); o.scale.set(...size); s.add(o); };
+  const s = new THREE.Scene(), box = own(new THREE.BoxGeometry(1, 1, 1)), put = (c, k, p, size, side = THREE.FrontSide) => { const m = own(new THREE.MeshBasicMaterial({ color: new THREE.Color(...c).multiplyScalar(k), side })); const o = new THREE.Mesh(box, m); o.position.set(...p); o.scale.set(...size); s.add(o); };
   put([0.10, 0.10, 0.11], 1, [0, 2, 0], [14, 8, 14], THREE.BackSide);
   for (const [a, k] of [[0.4, 9], [2.3, 7], [4.4, 8]]) put(AMBER, k, [Math.cos(a) * 5.5, 1.2, Math.sin(a) * 5.5], [0.9, 0.9, 0.9]);
   put(COLD, 1.6, [0, 5.7, 1], [3.5, 0.3, 3.5]);

@@ -23,6 +23,7 @@ EX = 'expression/units/caucasian/'
 DONOR = 'pilot/assets/gear3.glb'
 SOLE = .026                                      # thickness of the soles
 sg = lambda a, b: a if ULTRA else b
+LEAN = WHO not in ('irla', 'varga', 'borgrim')    # several of them stand on the field at once: fewer locks, plainer hands
 
 
 def make_donor():
@@ -952,6 +953,11 @@ if SCARF:
             rr_ = np.linalg.norm((OV_.out(o_, dd, .22, default=o_) - o_)[[0, 2]])
             r1_ = np.linalg.norm((G[r, c] - o_)[[0, 2]])
             G[r, c, [0, 2]] = (o_ + dd * max(r1_, min(rr_ + g_, r1_ + .010 + .035 * fr2[c])))[[0, 2]]
+    if not T.get('cape'):                         # over the shoulders it lies on the shirt and does not sink into it
+        for r, g_ in ((3, .020), (4, .017), (5, .014), (6, .010), (7, .002)):
+            for c in range(len(d)):
+                hit = OV_.out(G[r, c] - V(0, .12, 0), V(0, 1, 0), .20, default=G[r, c] - V(0, 1, 0))
+                G[r, c, 1] += np.clip(hit[1] + g_ - G[r, c, 1], 0, .06) * math.sin(a[c]) ** 2
     G = smooth_grid(G, 1, .25, wrap=True)
     add('scarf', 'cloth_pass', G, transfer_weights(G.reshape(-1, 3), body.v, body.f[bf], w_body), wrap=True, kind='scarf')
     kc = G[4, 0] + V(.012, -.012, .004)
@@ -1479,7 +1485,7 @@ def hair_height(p):
     return (p[..., 1] - EY) / HS - np.interp(az, *HAIRLINE)
 
 
-HEAD_TRIS = sg(5200, 2650)
+HEAD_TRIS = sg(5200, 2100 if LEAN else 2650)
 skin_parts, skin_src = [], []
 for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f, 'mouth', False), ('neck', NECK_F, 'neck', False), ('handL', hand_f['L'], 'hand', False), ('handR', hand_f['R'], 'hand', True), *((('armL', arm_f['L'], 'arm', False), ('armR', arm_f['R'], 'arm', True)) if ROLLED else ())):
     rim_ = boundary(body.f[fs], len(body.v))
@@ -1492,6 +1498,8 @@ for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f
         front = smoothstep(-.01, .03, fz) * smoothstep(-.135, -.10, fy) * (1 - smoothstep(.05, .075, fy))
         front = np.maximum(front, .7 * (np.abs(fx) > .070) * (np.abs(fy) < .06))
         front = np.maximum(front, np.clip(1 - smoothstep(-.105, -.09, fy), 0, 1) * (fz > 0) * .6)
+        if T['hair'] in ('ring', 'crest'):       # a bare skull is seen
+            front = np.maximum(front, .8 * smoothstep(.02, .05, fy))
         front = np.maximum(front, rim_[p.src])
         p = thin_open(p, 1 - .90 * (1 - front[p.tris].mean()), front, 1.0)
         if len(p.tris) > HEAD_TRIS:
@@ -1499,7 +1507,7 @@ for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f
     elif zone == 'mouth':
         p = mouth_lining(p, body, mouth_f, head_f, HS)
     elif zone == 'hand':
-        p = decimate_part(p, sg(.40, .20), np.maximum(rim_[p.src], .5 * smoothstep(2.25, 2.7, arm_param(p.pos, name[-1])[0])))
+        p = decimate_part(p, .14 if LEAN else sg(.40, .20), np.maximum(rim_[p.src], .5 * smoothstep(2.25, 2.7, arm_param(p.pos, name[-1])[0])))
     else:
         p = decimate_part(p, .45, rim_[p.src].astype(float))
     p.zone = name
@@ -1639,14 +1647,15 @@ def round_off(locks, centre, lean, share=.75):
 in_face = lambda P_: ((np.abs(P_[..., 0]) < .062 * HS) & (P_[..., 1] < EY + .044 * HS) & (P_[..., 2] > HC[2] + .03 * HS)).any()
 
 
-def layer(radius, length, lift, width, lanes, depth, start=.003, share=None, **kw):
+def layer(radius, length, lift, width, lanes, depth, start=.003, share=None, flow=None, **kw):
     """One layer of locks. length = (from, to) or a function of the roots."""
     i = np.nonzero(keep_for(cand) & (hh_ > start) & (r_.random(len(cand)) < (1 if share is None else share(cand))))[0]
-    i = i[poisson(cand[i], radius * HS)]
+    i = i[poisson(cand[i], radius * HS * (1.27 if LEAN else 1.18 if WHO == 'borgrim' and not ULTRA else 1))]
     n = len(i)
+    width *= 1.16 if LEAN else 1
     L = (length(cand[i]) if callable(length) else r_.uniform(*length, n) * HS)
     side = smoothstep(.055, .010, (cand[i][:, 1] - EY) / HS) if T['hair'] in ('short', 'wild') else 0
-    c = grow_locks(SCALP, cand[i], comb, L * (1 - .35 * side), r_.uniform(*lift, n) * HS * (1 - .5 * side), width * HS * r_.uniform(.8, 1.2, n), layer=np.clip(depth + r_.normal(0, .06, n), 0, 1), rng_=r_, gap=.0012 * HS, **kw)
+    c = grow_locks(SCALP, cand[i], flow or comb, L * (1 - .35 * side), r_.uniform(*lift, n) * HS * (1 - .5 * side), width * HS * r_.uniform(.8, 1.2, n), layer=np.clip(depth + r_.normal(0, .06, n), 0, 1), rng_=r_, gap=.0012 * HS, **kw)
     for q in c:
         q['from'] = .15
     rc = [lane_rect(LANES[lanes[int(r_.integers(len(lanes)))]]['cell'], r_) for _ in c]
@@ -1660,7 +1669,7 @@ plus = lambda a_, b_: (a_[0] + b_[0], a_[1] + b_[1])
 def edge_hairs(radius, lo, hi):
     """Thin short hairs along the hairline."""
     i_ = np.nonzero((hh_ > -.003) & (hh_ < .008) & keep_for(cand))[0]
-    i_ = i_[poisson(cand[i_], radius * HS)]
+    i_ = i_[poisson(cand[i_], radius * HS * (1.2 if LEAN else 1))]
     c = [q for q in grow_locks(SCALP, cand[i_], comb, r_.uniform(lo, hi, len(i_)) * HS, r_.uniform(.001, .0035, len(i_)) * HS, .012 * HS, layer=.8, segs=2, rng_=r_, roll=.2, stand=.25, noise=.30) if clear_of_ear(q)]
     for q in c:
         q['from'] = .35
@@ -1677,7 +1686,9 @@ elif T['hair'] == 'crest':
               layer(.0130, (.060, .090), (.0070, .0120), .022, ('lock0', 'lock1'), .75, .003, segs=4, roll=.16, noise=.10, stand=.30, taper=.45, free=.92),
               layer(.0200, (.045, .070), (.0110, .0170), .016, ('thin0', 'thin1'), 1.0, .001, segs=4, roll=.4, noise=.35, stand=.45, taper=.4, free=.75)]
 elif T['hair'] == 'mane':                        # thick, long, half grey, never quite tamed
-    LAYERS = [plus(layer(.0165 * _u, (.130, .175), (.0020, .0050), .036, ('dense0', 'dense1'), .25, .004, segs=5, roll=.08, noise=.06, stand=.20, taper=.35, free=.55, sag=.5), edge_hairs(.0085, .018, .036)),
+    sweep = lambda p, n, t: norm(V((1.0 if p[0] > -.012 * HS else -1.0) * (.9 - .5 * t), .35 - 1.1 * t, -.45 - .2 * t))      # over the brow the hair is parted at the side and laid across
+    at_brow = lambda q: ((np.abs(q[:, 0]) < .042 * HS) & (q[:, 2] > HC[2] + .035 * HS) & (hair_height(q) < .030)).astype(float)
+    LAYERS = [plus(plus(layer(.0085 * _u, (.075, .120), (.0030, .0065), .030, ('dense0', 'dense1', 'lock0'), .45, -.001, share=at_brow, flow=sweep, segs=5, roll=.10, noise=.10, stand=.22, taper=.40, free=.6, sag=.4), layer(.0150 * _u, (.130, .175), (.0020, .0050), .036, ('dense0', 'dense1'), .25, .0005, segs=5, roll=.08, noise=.06, stand=.20, taper=.35, free=.55, sag=.5)), edge_hairs(.0085, .018, .036)),
               layer(.0175 * _u, (.160, .235), (.0080, .0150), .034, ('lock0', 'lock1', 'dense1'), .62, .004, segs=6, roll=.20, noise=.16, stand=.42, taper=.45, free=.45, sag=.7),
               layer(.0270 * _u, (.150, .250), (.0140, .0220), .026, ('lock1', 'thin0', 'thin1'), .95, .002, segs=6, roll=.40, noise=.35, stand=.55, taper=.45, free=.40, sag=.7)]
 elif T['hair'] == 'ring':
@@ -1737,7 +1748,13 @@ if WEAR('beard'):                                # a full moustache in rows that
     for rad, L0, L1, lift, wd, ly_, nz, lanes in {'short': ((.0100, .012, .018, .0030, .017, .35, .15, ('bd0', 'bd1')), (.0125, .015, .024, .0055, .015, .85, .30, ('bd0', 'bd1'))),
                                                    'full': ((.0100, .018, .030, .0040, .020, .30, .15, ('bd0', 'bd1')), (.0115, .024, .044, .0080, .018, .65, .30, ('bd0', 'bd1')), (.0190, .024, .050, .0120, .014, 1.0, .5, ('thin0', 'thin1'))),
                                                    'braided': ((.0100, .034, .060, .0060, .024, .25, .10, ('bd0', 'bd1')), (.0112, .046, .090, .0130, .023, .60, .22, ('bd0', 'lock0', 'lock1')), (.0165, .040, .095, .0190, .018, 1.0, .40, ('thin0', 'lock1', 'thin1')))}[T['beard']]:
-        i_ = poisson(bcand, rad * HS * sg(.85, 1))
+        if LEAN and ly_ == 1.0:
+            continue
+        first = ly_ < .4
+        i_ = poisson(bcand, rad * HS * ((1.24 if first else 1.42) if LEAN else sg(.85, 1.36 if WHO == 'borgrim' else 1)))
+        wd *= (1.35 if first else 1.25) if LEAN else sg(1, 1.2)
+        if LEAN:                                 # fewer but longer tufts that cover each other
+            L0, L1 = L0 * (1.55 if first else 1.3), L1 * (1.45 if first else 1.25)
         q_ = bcand[i_]
         c = grow_locks(SKINS, q_, beard_flow, r_.uniform(L0, L1, len(i_)) * HS * (1 + (.35 if T['beard'] != 'braided' else .55) * chin(q_)) * lerp(.55, 1, smoothstep(-.03, -.09, (q_[:, 1] - EY) / HS)), lift * r_.uniform(.7, 1.2, len(i_)) * HS * lerp(.5, 1, smoothstep(-.03, -.09, (q_[:, 1] - EY) / HS)), wd * HS * r_.uniform(.8, 1.2, len(i_)),
                        layer=np.clip(ly_ + r_.normal(0, .06, len(i_)), 0, 1), segs=3 if T['beard'] != 'braided' else 4, rng_=r_, roll=.22, noise=nz, stand=.40, taper=.40, free=.55, sag=.5, gap=.0012 * HS)
@@ -1905,13 +1922,13 @@ def tail_parts():
         nl = sg(40, 26)
         for i in range(nl):
             x, rr_ = i * 2.39996, math.sqrt((i + .5) / nl)
-            t_ = np.linspace(0, r_.uniform(.80, 1.08), 6)
+            t_ = np.linspace(0, r_.uniform(.62, 1.10), 6)
             c = np.array([[np.interp(v, np.linspace(0, 1, 24), Q[:, j]) for j in range(3)] for v in t_]) + V(0, -.02, 0) * np.maximum(t_ - 1, 0)[:, None]
             tg = np.array([[np.interp(v, np.linspace(0, 1, 24), tq[:, j]) for j in range(3)] for v in t_])
             s1 = norm(np.cross(tg, V(0, 0, 1) if not up else V(0, .3, 1)))
             o1 = np.cross(tg, s1)
             d_ = s1 * math.cos(x) + o1 * math.sin(x)
-            p_ = c + d_ * (np.interp(t_, [0, .10, .5, 1], [.008, .009, .021, .016]) * rr_ * HS * r_.uniform(.8, 1.2))[:, None]
+            p_ = c + d_ * (np.interp(t_, [0, .10, .5, 1], [.008, .010, .026, .024]) * rr_ * HS * r_.uniform(.7, 1.3))[:, None] + s1 * (.006 * HS * np.sin(t_ * 5 + r_.uniform(0, 6)) * t_)[:, None]
             locks.append(dict(p=p_, s=norm(np.cross(tg, d_)) * (.026 * HS * np.interp(t_, [0, .2, .7, 1.1], [.6, 1, .9, .5]))[:, None], n=norm(d_ + V(0, .2, -.2)), layer=float(np.clip(rr_, .2, 1)), id=float(r_.random()), grey=0.0, **{'from': .3}))
             rc.append(lane_rect(LANES[('lock0', 'lock1', 'dense1', 'thin0')[i % 4]]['cell'], r_))
             us += list(np.tile(t_, 2))
@@ -1994,7 +2011,7 @@ def rim_hood(a):
 
 
 if WEAR('hood') == 'up':                         # rides on a joint of its own: not everybody has it on
-    na, nr = 30, 9
+    na, nr = 24, 7
     c0 = V(0, EY - .010 * HS, HC[2] - .012 * HS)
     G = np.zeros((nr, na, 3))
     pole = norm(V(0, .22, -1))
@@ -2271,6 +2288,8 @@ def paint_skin(size, ao=None):
         stub_h = blur(np.asarray(im, np.float32) / 255, .35) * M
         col = lerp(col, col * np.array(K['shade']), (bf_ * .85)[..., None])
         col = lerp(col, np.array(K['stubble']), np.clip(stub_h * .85, 0, 1)[..., None])
+        if WEAR('beard'):                        # the shadow of the beard on the skin under it; one of the bandits also goes without it
+            col = lerp(col, np.array(K['stubble']) * .9, (smoothstep(.12, .55, bf_) * (.38 if WHO == 'raeuber' else .84) * (.80 + .4 * n1)).clip(0, .92)[..., None])
     # brows: painted hairs under the cards
     yx = np.argwhere(head & (np.abs(fy) < .01) & (fz > .05))
     XS = 1 if np.corrcoef(yx[:, 1], fx[yx[:, 0], yx[:, 1]])[0, 1] > 0 else -1
@@ -2497,11 +2516,11 @@ def cloth_parts():
         hidden |= UP_BODY & (neckline(c) < -.022) & (np.max([arm_cut(c, s) for s in 'LR'], 0) < -.040) & (c[:, 1] > VEST['hem'] + .03)
     if APRON:                                    # nor behind the leather of the bib
         hidden |= UP_BODY & (np.abs(np.arctan2(c[:, 0], c[:, 2])) < .48) & (c[:, 1] < Y_NECK - .205 * HK) & (c[:, 1] > Y_BELT + .015)
-    out.append(piece_part('upper', up_v, up_f[~hidden], lab[~hidden], down, up_w, sg(.9, .54), kind='shirt'))
+    out.append(piece_part('upper', up_v, up_f[~hidden], lab[~hidden], down, up_w, sg(.9, .44 if LEAN else .54), kind='shirt'))
     if VEST:
         c = ve_v[VE_F].mean(1)
         nz = norm(np.cross(ve_v[VE_F[:, 1]] - ve_v[VE_F[:, 0]], ve_v[VE_F[:, 2]] - ve_v[VE_F[:, 0]]))[:, 2]
-        out.append(piece_part('vest', ve_v, VE_F, np.where(nz > -.05, np.where(c[:, 0] > .004, 0, 1), 2), {k: (0, -1, 0) for k in range(3)}, ve_w, sg(.8, .45), kind='cuirass' if PLATE else 'vest', mat=OWN if PLATE else 'cloth_pass'))
+        out.append(piece_part('vest', ve_v, VE_F, np.where(nz > -.05, np.where(c[:, 0] > .004, 0, 1), 2), {k: (0, -1, 0) for k in range(3)}, ve_w, sg(.8, .37 if LEAN else .45), kind='cuirass' if PLATE else 'vest', mat=OWN if PLATE else 'cloth_pass'))
     if SKIRT:                                    # outer cloth, lining, hem
         nn = vertex_normals(sk_v, sk_f)
         nn = nn if (nn * (sk_v * [1, 0, 1])).sum() > 0 else -nn
@@ -2544,7 +2563,7 @@ def cloth_parts():
             out.append(q)
     c = tr_v[tr_f].mean(1)
     lab = np.where(c[:, 0] > 0, 0, 2) + (vertex_normals(tr_v, tr_f)[tr_f].mean(1)[:, 2] < 0)
-    out.append(piece_part('trousers', tr_v, tr_f, lab, {k: (0, -1, 0) for k in range(4)}, tr_w, sg(.8, .45)))
+    out.append(piece_part('trousers', tr_v, tr_f, lab, {k: (0, -1, 0) for k in range(4)}, tr_w, sg(.8, .37 if LEAN else .45)))
     return out + [p for p in parts.values() if p.material == 'cloth_pass']
 
 
@@ -2587,7 +2606,7 @@ class Layer:
         self.col = self.col * lerp(np.ones(3), np.asarray(c, float), np.clip(k, 0, 1)[:, None]).astype(np.float32)
 
     def cover(self, c, k):
-        self.col = lerp(self.col, np.asarray(c, np.float32), np.clip(k, 0, 1)[:, None]).astype(np.float32)
+        self.col = lerp(self.col, np.asarray(c, np.float32), np.broadcast_to(np.clip(k, 0, 1), len(self.col))[:, None]).astype(np.float32)
 
 
 groove = lambda d, w: np.exp(-(d / w) ** 2)       # 0..1 line profile at distance d

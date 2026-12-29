@@ -40,6 +40,7 @@ function dresser(name, code, extra) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform vec4 uState;                                  // strength of the light, how far gone, height, time\nuniform vec3 uTone, uHeart; uniform float uAmber; float rWet = 1.0;')
         .replace(/float rCut = (?!uDead)([^;]+);/, 'float rCut = uFade < 0.22 ? ($1) * 0.22 : 0.0;')                                            // they sink as a whole, nothing dissolves
+        .replace(/rSkyward \* 0\.30 \* rAway/, 'rSkyward * 0.06 * rAway')                                             // no edge of sky on them
         .replace('#include <lights_fragment_begin>', 'float rSheen = 0.55 * rWet; material.specularColor *= rSheen; material.specularColorBlended *= rSheen; material.specularF90 *= rSheen;       // the open sky must not lie on them like frost\n#include <lights_fragment_begin>')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${code}`);
       if (soft) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal *= faceDirection;                       // hanging moss is lit like the body behind it')
@@ -49,7 +50,7 @@ function dresser(name, code, extra) {
         }
         #include <alphatest_fragment>`);
     };
-    mat.customProgramCacheKey = () => `${name}-2-${soft ? 's' : ''}${key()}`;
+    mat.customProgramCacheKey = () => `${name}-3-${soft ? 's' : ''}${key()}`;
     return mat;
   };
 }
@@ -79,7 +80,7 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler();
 //            hips spine chest neck head | shoulder upperArm foreArm hand (L, then R) | thigh shin foot (L, then R): bent forward (x), outward (z)
 const ENDS = {
   sink: { drop: 1.05, time: 5, x: { spine: 0.20, chest: 0.26, neck: 0.22, head: 0.38, upperArmL: -0.30, upperArmR: -0.18, foreArmL: -0.35, foreArmR: -0.55 }, z: { upperArmL: 0.16, upperArmR: -0.16 } },
-  kneel: { drop: 0.52, time: 2.2, x: { hips: 0.10, spine: 0.20, chest: 0.20, head: 0.46, upperArmL: -0.42, upperArmR: -0.34, foreArmL: -0.10, foreArmR: -0.22, thighL: -0.22, thighR: -0.02, shinL: 1.55, shinR: 1.42, footL: 0.4, footR: 0.4 }, z: { upperArmL: 0.12, upperArmR: -0.12, thighL: 0.10, thighR: -0.10 } },
+  kneel: { drop: 0.52, time: 2.2, x: { hips: 0.04, spine: 0.06, chest: 0.10, neck: 0.04, head: 0.16, upperArmL: -0.62, upperArmR: -0.10, foreArmL: -0.30, foreArmR: -0.20, thighL: -1.30, thighR: 0.02, shinL: 1.38, shinR: 1.45, footL: -0.12, footR: 0.5 }, z: { upperArmL: 0.12, upperArmR: -0.12, thighL: 0.10, thighR: -0.10 } },
 };
 function fall(body, dt) {
   const f = body.fallen, end = ENDS[body.tpl.def.fall], names = body.joints.map((j) => j.name); f.t += dt;
@@ -108,7 +109,7 @@ export const looks = {
   slag: {
     dress: dresser('slag', SLAG, shared(tall, (tpl) => tpl.def.heart ?? tpl.rest[2].toArray())),
     wear(a, body, dt) {
-      const def = body.tpl.def, s = known(a, body, def.spread ?? 0.06, def.boss ? [[1, 1, 1]] : SLAG_TONES), u = s.own?.uState?.value; if (!u) return; ends(a, body);
+      const def = body.tpl.def, s = known(a, body, def.spread ?? 0.06, def.boss ? [[1, 1, 1]] : SLAG_TONES, def.dim ?? (def.boss ? 0.62 : 0.55)), u = s.own?.uState?.value; if (!u) return; ends(a, body);
       const w = windup(a), late = def.boss ? clamp((a.phase ?? 0) + (a.exposed > 0 ? 2.2 : (a.meter ?? 0) / 100), 0, 3) : 0, at = a.corpseTime ?? 1.6, t = a.deadT ?? 0;
       s.hot = Math.max(w, damp(s.hot, 0, 2.6, dt)); s.pulse += dt * (2 + late); u.w += dt * (1 + 2 * s.hot + late);
       u.x = (def.heat ?? 1) * s.bright * (0.86 + 0.14 * Math.sin(s.pulse)) * (1 + 1.5 * s.hot + 0.45 * late);

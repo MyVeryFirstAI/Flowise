@@ -14,7 +14,7 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 const hash = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
 const COMMON = /* glsl */`
-uniform float uTime, uGrow, uScale, uFogDensity, uBend; uniform vec3 uAt, uWind;
+uniform float uTime, uGrow, uScale, uFogDensity, uBend, uBody; uniform vec3 uAt, uWind;
 float fogAt(float z) { float d = z * uFogDensity * 0.72; return exp(-d * d); }        // a beacon is made to be seen from afar
 `;
 const HEAD = /* glsl */`
@@ -43,7 +43,7 @@ void main() {
   vK = vec4(f - i, smoothstep(0.0, 0.10, uGrow - iB.y) * iB.z, fogAt(-mv.z), q.y); vQ = vec4(u, iA.x + q.x * iA.w * gx, hgt / uScale);
 }`;
 const FLAME_FRAG = /* glsl */`${HEAD}
-uniform sampler2D tFilm, tFlowB; uniform float uGain; varying vec4 vUv, vK, vQ;
+uniform sampler2D tFilm, tFlowB; uniform float uGain, uBody; varying vec4 vUv, vK, vQ;
 void FX_MAIN() {
   vec2 one = vec2(${(1 / COLS).toFixed(4)}, ${(1 / ROWS).toFixed(4)}), dx = dFdx(vUv.xy), dy = dFdy(vUv.xy);
   vec2 v0 = (texture2D(tFlowB, vUv.xy).xy - 0.5) * ${SPREAD.toFixed(2)}, v1 = (texture2D(tFlowB, vUv.zw).xy - 0.5) * ${SPREAD.toFixed(2)};
@@ -53,8 +53,15 @@ void FX_MAIN() {
   vec3 c = t * mix(vec3(1.05, 0.40, 0.055), vec3(1.0, 0.72, 0.30), smoothstep(0.12, 0.85, l)) * 3.2 * uGain * vK.y * smoothstep(${FOOT.toFixed(2)}, ${(FOOT + 0.045).toFixed(3)}, vQ.y);
   float held = 1.0 - smoothstep(1.35, 1.95, abs(vQ.z)) * (1.0 - smoothstep(0.2, 2.4, vQ.w));       // it stands in the bowl, not beside it
   c *= held; float a = held * clamp(l * 4.0, 0.0, 0.94) * min(vK.y * 1.6, 1.0);
+  float k = vK.z;
+  if (uBody > 0.0) {                                       // against a bright sky: the flame covers what is behind it; white-yellow over the wood, deep orange outside, sooty red at its tips
+    float foot = exp(-max(vQ.w, 0.0) * 0.30) * (1.0 - smoothstep(0.5, 1.5, abs(vQ.z))), heat = l * (0.75 + 1.3 * foot), hold = held * smoothstep(${FOOT.toFixed(2)}, ${(FOOT + 0.045).toFixed(3)}, vQ.y) * min(vK.y * 2.2, 1.0);
+    float cover = smoothstep(0.012, 0.15, l) * hold * 0.93;
+    vec3 body = mix(vec3(0.10, 0.010, 0.002), vec3(0.72, 0.105, 0.003), smoothstep(0.015, 0.18, heat)); body = mix(body, vec3(1.20, 0.36, 0.012), smoothstep(0.14, 0.48, heat)); body = mix(body, vec3(2.3, 1.35, 0.26), smoothstep(0.42, 1.05, heat));
+    c = mix(c, body * cover, uBody); a = mix(a, cover, uBody); k = mix(k, 0.35 + 0.65 * k, uBody);
+  }
   if (c.r < 0.003) discard;
-  gl_FragColor = vec4(c * vK.z, a * vK.z); fxExtra = vec4(smoothstep(0.2, 0.7, c.r) * 8.0, 0.0, 0.0, a);
+  gl_FragColor = vec4(c * k, a * k); fxExtra = vec4(smoothstep(0.2, 0.7, c.r) * 8.0, 0.0, 0.0, a);
 }`;
 
 const EMBER_VERT = /* glsl */`
@@ -88,19 +95,19 @@ void cell(float i, vec2 u, out vec2 o) { o = (vec2(mod(i, 8.0), 7.0 - floor(i / 
 void main() {
   float life = 11.0, t = fract(uTime / life + iS.x), age = t * life, s = (2.3 + 8.0 * pow(t, 0.8)) * (0.8 + 0.4 * iS.y) * uScale;
   float a = iS.y * 6.2832; vec3 p = vec3(sin(a), 0.0, cos(a)) * (0.4 + 1.4 * t * iS.z);
-  p.y = 5.2 + 27.0 * (1.0 - exp(-age * 0.17)) + iS.z * 1.2; p += uWind * age * age * 0.13;
+  p.y = 5.2 - 2.0 * uBody + 27.0 * (1.0 - exp(-age * 0.17)) + iS.z * 1.2; p += uWind * age * age * 0.13;
   vec4 mv = viewMatrix * vec4(uAt + p * uScale, 1.0); float r = iS.w * 6.28 + (iS.z - 0.5) * t * 1.6, c = cos(r), q = sin(r);
   mv.xy += vec2(c * position.x - q * position.y, q * position.x + c * position.y) * s; gl_Position = projectionMatrix * mv;
   float f = 9.0 + pow(t, 0.72) * 53.9; vec2 u = position.xy + 0.5; u = u * 0.97 + 0.015; cell(floor(f), u, vUv.xy); cell(floor(f) + 1.0, u, vUv.zw);
   float near = 1.0 / (1.0 + pow(max(p.y - 4.0, 0.0) / 5.0, 2.0)), beat = 0.85 + 0.15 * sin(uTime * 5.1) * sin(uTime * 3.3);
-  vUnder = vec3(2.6, 0.80, 0.16) * near * beat; vAir = uSmoke; vK = vec4(fract(f), smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.45, 1.0, t)) * smoothstep(0.35, 1.0, uGrow) * smoothstep(1.5, 5.0, -mv.z), fogAt(-mv.z), q);
+  vUnder = vec3(2.6, 0.80, 0.16) * near * beat; vAir = uSmoke; float k = fogAt(-mv.z); vK = vec4(fract(f), smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.45, 1.0, t)) * smoothstep(0.35, 1.0, uGrow) * smoothstep(1.5, 5.0, -mv.z), mix(k, 0.45 + 0.55 * k, uBody), q);
 }`;
 const SMOKE_FRAG = /* glsl */`${HEAD}
-uniform sampler2D tPuff; varying vec4 vUv, vK; varying vec3 vUnder, vAir;
+uniform sampler2D tPuff; uniform float uBody; varying vec4 vUv, vK; varying vec3 vUnder, vAir;
 void FX_MAIN() {
-  vec4 t = mix(texture2D(tPuff, vUv.xy), texture2D(tPuff, vUv.zw), vK.x); float a = t.a * vK.y * 0.34;
+  vec4 t = mix(texture2D(tPuff, vUv.xy), texture2D(tPuff, vUv.zw), vK.x); float a = t.a * vK.y * (0.34 + 0.30 * uBody);
   if (a < 0.004) discard;
-  vec3 c = vec3(0.075, 0.070, 0.068) * (vAir * (0.4 + t.g) * 2.4 + vUnder * (1.25 - t.g) * 1.6);
+  vec3 c = vec3(0.075, 0.070, 0.068) * (vAir * (0.4 + t.g) * 2.4 * (1.0 - 0.62 * uBody) + vUnder * (1.25 - t.g) * 1.6);
   gl_FragColor = vec4(mix(uFogColor, c, vK.z) * a, a); fxExtra = vec4(0.0, 0.0, 0.0, a);
 }`;
 
@@ -125,11 +132,12 @@ export const loadBlaze = () => (films ??= Promise.all(['blaze.webp', 'blaze_v.pn
   return t;
 })).catch((err) => { films = null; throw err; }));
 
-/** bend: how far the wind leans it (a fire twice as large needs half of it) */
-export function createGreatFire({ x, y, z, scale = 1, bend = 1, own = (o) => o }) {
+/** body: 0 a fire at dusk … 1 a fire seen against a bright sky: it covers what is behind it, its smoke is dark
+ *  bend: how far the wind leans it (a fire twice as large needs half of it) */
+export function createGreatFire({ x, y, z, scale = 1, bend = 1, body = 0, own = (o) => o }) {
   const group = new THREE.Group(); group.name = 'real:blaze'; group.visible = false;
   const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; own(blank);
-  const U = { uTime: { value: 0 }, uGrow: { value: 0 }, uScale: { value: scale }, uBend: { value: bend }, uAt: { value: new THREE.Vector3(x, y, z) }, uWind: { value: new THREE.Vector3(0.5, 0, 0.3) }, uPx: { value: 0.002 }, uGain: { value: 1 },
+  const U = { uTime: { value: 0 }, uGrow: { value: 0 }, uScale: { value: scale }, uBend: { value: bend }, uBody: { value: body }, uAt: { value: new THREE.Vector3(x, y, z) }, uWind: { value: new THREE.Vector3(0.5, 0, 0.3) }, uPx: { value: 0.002 }, uGain: { value: 1 },
     uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 }, uSmoke: { value: new THREE.Vector3(1, 1, 1) }, tFilm: { value: blank }, tFlowB: { value: blank }, tPuff: { value: blank } };
   const quad = own(new THREE.PlaneGeometry(1, 1));
   const layer = (name, vert, frag, order, attrs, count) => {

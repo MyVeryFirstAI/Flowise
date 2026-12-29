@@ -33,6 +33,13 @@ export const BODIES = {
   wicht_speer: { file: 'pilot/assets/speerwicht.glb', arms: 0, ash: true },
   haeuptling: { file: 'pilot/assets/knacker.glb', arms: 0, ash: true },
   ranger: { file: 'pilot/assets/irla.glb', arms: 4 },
+  ranger_m: { file: 'pilot/assets/arnt.glb', arms: 4 },
+  raeuber: { file: 'pilot/assets/raeuber.glb', arms: 4 },
+  raeuber_schuetze: { file: 'pilot/assets/schuetze.glb', arms: 4 },
+  raeuber_schlaeger: { file: 'pilot/assets/schlaeger.glb', arms: 5 },
+  prisoner: { file: 'pilot/assets/prisoner.glb', arms: 4 },
+  varga: { file: 'pilot/assets/varga.glb', arms: 5 },
+  dwarf_smith: { file: 'pilot/assets/borgrim.glb', arms: 6 },
   wicht_schamane: { file: 'pilot/assets/schamane.glb', arms: 0, ash: true, cold: true },
   // figures without human joints: `kind` names the module that builds them (KINDS)
   fahlwolf: { kind: 'beast', file: 'pilot/assets/fahlwolf.glb' },

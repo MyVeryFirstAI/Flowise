@@ -28,7 +28,7 @@ const REACH = {
 };
 /** Who switches a light: the number stands in byte 3 of the vertex data. */
 /** What a chapter builds with things of its own (worldThings3.js …) and how deep its houses stand in the water. */
-const ELSEWHERE = { ch03: ['beacon', 'bridge'] }, SUNK = { house: [1.75, 2.7, 1.9], barn: [1.9], windmill: [2.3], hut: [1.0] };
+const ELSEWHERE = { ch03: ['beacon', 'bridge'], ch04: ['market_stall'] }, SUNK = { house: [1.75, 2.7, 1.9], barn: [1.9], windmill: [2.3], hut: [1.0] };
 const WARM = 0, COLD = 1, DARK = 2, TOWER = 3, RUNE = 4, FEST = 5, BARN = 6;
 const SLOTS = 64;
 
@@ -180,7 +180,8 @@ class Store {
 
 /** Cloth of points and threads: hangs on a bar, moves with gusts, lies against its pole. */
 class Banners {
-  constructor(list, material, rect) {
+  /** poor: what robbers fly instead: grey-violet cloth, torn off below, a cross of whitewash on it (needs no picture: `rect` lies on plain cloth) */
+  constructor(list, material, rect, poor = false) {
     this.list = list; this.W = 8; this.L = 14; this.acc = 0; this.t = 0;
     const { W, L } = this, one = (W + 1) * (L + 1), n = one * list.length;
     this.one = one;
@@ -190,7 +191,7 @@ class Banners {
     this.rest = new Float32Array(one * 2);                           // sideways, down
     for (let j = 0; j <= L; j++) for (let i = 0; i <= W; i++) {
       const u = i / W, v = j / L, cut = 0.42 * (1 - Math.abs(2 * u - 1));                // swallowtail
-      this.rest[(j * (W + 1) + i) * 2] = (u - 0.5) * 1.3; this.rest[(j * (W + 1) + i) * 2 + 1] = v * (2.9 - cut * v);
+      this.rest[(j * (W + 1) + i) * 2] = (u - 0.5) * 1.3; this.rest[(j * (W + 1) + i) * 2 + 1] = poor ? v * (2.05 + v * (0.30 * Math.sin(i * 2.3) + 0.22 * Math.sin(i * 5.1 + 1))) : v * (2.9 - cut * v);
     }
     list.forEach((b, k) => {
       b.c = Math.cos(b.yaw); b.s = Math.sin(b.yaw); b.at = k * one; b.live = false;
@@ -199,6 +200,7 @@ class Banners {
         this.pos[o * 3] = b.x + x * b.c + 0.10 * b.s; this.pos[o * 3 + 1] = b.y - y; this.pos[o * 3 + 2] = b.z - x * b.s + 0.10 * b.c + 0.05 * Math.sin(y * 2 + x * 5);
         uv[o * 2] = rect[0] + (x / 1.3 + 0.5) * rect[2]; uv[o * 2 + 1] = rect[1] + y / 2.9 * rect[3];
         dat[o * 4] = 12; col[o * 4 + 3] = 0;
+        if (poor) { const p = Math.max(0, 1 - Math.abs(Math.abs(x) - Math.abs(y - 0.92) * 0.62) / 0.13) * (Math.abs(y - 0.92) < 0.62 ? 1 : 0), old = 0.86 + 0.14 * Math.sin(x * 7 + y * 3 + k); dat[o * 4] = 14; for (let c = 0; c < 3; c++) col[o * 4 + c] = Math.min(255, 128 * (([0.50, 0.42, 0.56][c] * (1 - p) + [1.15, 1.08, 0.98][c] * p) * old)); }
       }
       for (let j = 0; j < L; j++) for (let i = 0; i < W; i++) { const a = b.at + j * (W + 1) + i, d = a + W + 1; idx.push(a, d, d + 1, a, d + 1, a + 1); }
     });
@@ -475,7 +477,7 @@ export function createVillage(ctx) {
   const mats = {};
   const M = (kind) => { const low = tier === 'low'; return (mats[`${kind}${low ? 'Low' : ''}`] ??= own(villageMaterial({ low, cloth: kind === 'cloth' || kind === 'flag', still: kind === 'move' || kind === 'flag' }))); };
   const root = new THREE.Group(); root.name = 'real:village'; group?.add(root);
-  const store = own(new Store(things, M('solid'), 'real:buildings', true)), hung = cloths.length ? own(new Store(cloths, M('cloth'), 'real:cloths', true)) : null, flags = banners.length ? own(new Banners(banners, M('flag'), sheet.banner ?? [0, 0, 1, 1])) : null;
+  const store = own(new Store(things, M('solid'), 'real:buildings', true)), hung = cloths.length ? own(new Store(cloths, M('cloth'), 'real:cloths', true)) : null, flags = banners.length ? own(new Banners(banners, M('flag'), def.id === 'ch04' ? [0.53, 0.53, 0.38, 0.38] : sheet.banner ?? [0, 0, 1, 1], def.id === 'ch04')) : null;
   root.add(store.mesh, store.shade); if (hung) root.add(hung.mesh, hung.shade); if (flags) root.add(flags.mesh);
   for (const m of movers) { m.mesh.material = M('move'); root.add(m.mesh); }
 

@@ -211,11 +211,11 @@ export function landOf(level, given = null) {          // given: description of 
   const dense = (list, x, z) => { let k = 0; for (const [a, b, r, d] of list) k = Math.max(k, d * smooth(r, r * 0.6, Math.hypot(x - a, z - b))); return k; };
   const stubble = most(own.stubble), square = most(own.paving);
   return {
-    special: !!own.stubble || !!own.special, /** Height of one sheet of water over the whole country (chapter 3). */ sheet: own.sheet, /** Share of the loose stones. */ stony: own.stony ?? 1, turf: own.turf ?? null, reedy: own.reedy ?? null, /** Share of flowers in drifts and of nettles. */ herbs: own.herbs ?? 1, /** Chapter 2: how deep in the wood a point is, 0…1. */ deep: own.deep ?? null, pools, streams: own.streams ?? [], stubble, heather: most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept), arena: most(own.arena), puddles: own.puddles ?? [],
+    special: !!own.stubble || !!own.special, /** Height of one sheet of water over the whole country (chapter 3). */ sheet: own.sheet, /** Share of the loose stones. */ stony: own.stony ?? 1, turf: own.turf ?? null, reedy: own.reedy ?? null, /** Share of flowers in drifts and of nettles. */ herbs: own.herbs ?? 1, /** Chapter 2: how deep in the wood a point is, 0…1. */ deep: own.deep ?? null, pools, streams: own.streams ?? [], stubble, heather: typeof own.heather === 'function' ? own.heather : most(own.heather), orchard: most(own.orchard), pines: most(own.pines), reeds: most(own.reeds), swept: most(own.swept), arena: most(own.arena), puddles: own.puddles ?? [],
     flowers: (x, z) => dense(flowers, x, z), meadow: (x, z) => dense(fields, x, z), bushes: (x, z) => dense(bushes, x, z), graves,
     paving(x, z) {
       let k = square(x, z);
-      if (street && z > street.from[1] - 3 && z < street.to[1] + 3) k = Math.max(k, smooth(street.width + 0.9, street.width - 0.5, T.pathDistance(x, z)) * smooth(street.from[1] - 2, street.from[1] + 4, z) * smooth(street.to[1] + 3, street.to[1] - 6, z));
+      if (street && z > street.from[1] - 3 && z < street.to[1] + 3) k = Math.max(k, smooth(street.width + 0.9, street.width - 0.5, T.pathDistance(x, z)) * smooth(street.from[1] - 2, street.from[1] + 4, z) * smooth(street.to[1] + 3, street.to[1] - 6, z) * (street.worn?.(x, z) ?? 1));
       return k;
     },
     /** 1 where nothing may stand in the way of a view. */

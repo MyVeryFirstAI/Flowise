@@ -6,7 +6,7 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
-import { createPools } from './pools.js';
+import { createPools, createWaves } from './pools.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + (b - a) * Math.random(), clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -35,7 +35,7 @@ const POOLS = 26, STONES = 90;
 
 /** A stone: a ball knocked into shape. */
 function stoneShape() {
-  const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed(), p = g.attributes.position, v = new THREE.Vector3(), cuts = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, y = 1 - (i + 0.5) / 4.5, s = Math.sqrt(1 - y * y); cuts.push([new THREE.Vector3(Math.cos(a) * s, y, Math.sin(a) * s), 0.62 + 0.26 * ((i * 0.618) % 1)]); }
+  const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed(), p = g.attributes.position, v = new THREE.Vector3(), cuts = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, y = 1 - (i + 0.5) / 4.5, s = Math.sqrt(1 - y * y); cuts.push([new THREE.Vector3(Math.cos(a) * s, y, Math.sin(a) * s), 0.44 + 0.30 * ((i * 0.618) % 1)]); }
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); for (const [n, d] of cuts) { const o = v.dot(n) - d; if (o > 0) v.addScaledVector(n, -o); } p.setXYZ(i, v.x, v.y * 0.86, v.z * 1.12); }
   g.deleteAttribute('uv'); g.computeVertexNormals(); return g;
 }
@@ -46,9 +46,10 @@ export function createMineEffects(kit) {
 
   const U = { uTime: { value: 0 }, uFogDensity: { value: 0 }, uSky: { value: new THREE.Color(0.5, 0.5, 0.5) }, tNoise: { value: getNoiseTexture() } };
   const field = createPools({ max: POOLS, fragment: FRAG, uniforms: U, groundAt, name: 'molten' }), quads = field.mesh, pools = field.list;
+  const waves = createWaves({ uniforms: U, groundAt, name: 'wave', water: 0, high: 0.7 }); let rings = [];
 
   const heatOf = new THREE.InstancedBufferAttribute(new Float32Array(STONES), 1).setUsage(THREE.DynamicDrawUsage), sg = stoneShape(); sg.setAttribute('iHeat', heatOf);
-  const sm = new THREE.MeshStandardMaterial({ name: 'real:rubble', color: 0x5a534c, roughness: 0.9 });
+  const sm = new THREE.MeshStandardMaterial({ name: 'real:rubble', color: 0x37322e, roughness: 0.9 });
   sm.onBeforeCompile = (s) => {
     s.uniforms.tNoise = U.tNoise;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float iHeat; varying float vHeat; varying vec3 vOn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeat = iHeat; vOn = position + instanceMatrix[0].xyz * 7.0;');
@@ -103,7 +104,7 @@ export function createMineEffects(kit) {
   function archer(a, s, dt, near) {
     if (near > 22) return; const m = bone(a, 'head'); if (!m) return; const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), def = s.def, wind = def?.windup ?? 0.8, k = def?.kind === 'shot' ? clamp(s.at / wind, 0, 1) : 0;
     if ((s.breath -= dt * (1 + 3 * k)) < 0) { s.breath = rnd(0.16, 0.42); puff(m[12] + fx * 0.05, m[13] + 0.30, m[14] + fz * 0.05, rnd(-0.1, 0.1), rnd(0.4, 0.8), rnd(-0.1, 0.1), rnd(1, 1.8), 0.07, rnd(0.28, 0.5), SOOT, 0.34, { drag: 0.9, rise: 0.4 }); embers(m[12] + fx * 0.12, m[13] + 0.12, m[14] + fz * 0.12, 1.4, 0.05, 0.7, fx * 0.3, fz * 0.3, 0.9); }
-    if (k > 0.25) { const n = bone(a, 'sock_nock', 'w_bow_arrow', 'handL'); if (n && Math.random() < dt * 24) embers(n[12] + fx * 0.6, n[13], n[14] + fz * 0.6, 1, 0.02, 0.5); }
+    if (k > 0.25) { const n = bone(a, 'sock_nock', 'w_bow_arrow', 'handL'); if (n && Math.random() < dt * 9) embers(n[12] + fx * 0.6, n[13], n[14] + fz * 0.6, 1, 0.03, 0.6, 0, 0, 0.35); }
   }
   function keeper(a, s, dt, near) {
     const { x, z } = a.pos, y = groundAt(x, z, a.pos.y), fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), def = s.def, wind = def?.windup ?? 1, k = def && def.kind !== 'expose' ? clamp(s.at / wind, 0, 1) : 0, open = def?.kind === 'expose' || (a.exposed ?? 0) > 0, late = clamp((a.phase ?? 0) + (a.meter ?? 0) / 100, 0, 1.4), hot = Math.max(k, open ? 1 : 0, 0.35 * late);
@@ -132,7 +133,7 @@ export function createMineEffects(kit) {
   }
   /** Burning floor: slag that boils as long as it bites, then sets. */
   function ground(a, dt) {
-    const own = a.hazards.mesh; if (own) own.visible = a.hazards.rings.some((h) => h.active) || a.hazards.beams.some((h) => h.active);      // the game's flat discs
+    const own = a.hazards.mesh; if (own) own.visible = false; rings = a.hazards.rings;      // the game's flat discs
     for (const zn of a.hazards?.zones ?? []) {
       if (!zn.active) { if (zn.pool) { zn.pool.t = Math.max(zn.pool.t, zn.pool.life * 0.55); zn.pool = null; } continue; }
       if (!zn.pool || !pools.includes(zn.pool) || Math.hypot(zn.pool.x - zn.x, zn.pool.z - zn.z) > 0.3) { zn.pool = molten(zn.x, zn.z, zn.r * 1.28, (zn.left ?? 6) + 5, 1); zn.pool.keep = true; }
@@ -167,11 +168,28 @@ export function createMineEffects(kit) {
   function owner(p) { let best = null, near = 1.8; for (const a of G.actors ?? []) { const d = Math.hypot(a.pos.x - p.x, a.pos.z - p.z) - (a.radius ?? 0.4) * 0.5; if (d < near) { near = d; best = a; } } return best; }
   const boss = () => (G.enemies ?? []).find((e) => e.alive && e.visual?.id === 'schlackenwaechter') ?? null;
 
+  // ── what flies: clods of slag that fall in place of the game's bright balls, arrows with embers at the tip
+  const flying = [];
+  function shot(p, o) {
+    const kind = o.kind ?? 'arrow'; if (flying.length > 15) flying.shift();
+    if (kind === 'fireball' && o.visual) { p.scale = 0; p.trail?.stop?.(); p.trail = null; flying.push({ p, slag: true, t: 0, x: rnd(0, 6), y: rnd(0, 6), size: rnd(0.26, 0.38) }); }
+    else if (kind === 'arrow' && o.source?.visual?.id === 'aschenschuetze') flying.push({ p, slag: false, t: 0 });
+  }
+  function fly(dt, r) {
+    for (let i = flying.length - 1; i >= 0; i--) {
+      const f = flying[i], { p } = f; f.t += dt; if (!p.active || (p.age ?? 9) + 0.3 < f.t || f.t > 4) { flying.splice(i, 1); continue; }
+      if (!f.slag) { if (dt > 0) for (let k = count(dt * 70); k > 0; k--) { const q = Math.random() * dt; spark(p.pos.x - p.vel.x * q, p.pos.y - p.vel.y * q, p.pos.z - p.vel.z * q, rnd(-0.3, 0.3), rnd(-0.2, 0.4), rnd(-0.3, 0.3), rnd(0.25, 0.6), rnd(0.006, 0.012), EMBER, 0.6, true); } continue; }
+      _e.set(f.x + f.t * 5, f.y + f.t * 3, 0); rocks.setMatrixAt(r, _m.compose(_a.copy(p.pos), _q.setFromEuler(_e), _s.set(f.size, f.size * 1.25, f.size))); heatOf.setX(r++, 1.9);
+      if (dt > 0) { embers(p.pos.x, p.pos.y + 0.4, p.pos.z, dt * 45, 0.14, 1.2); smoke(p.pos.x, p.pos.y + 0.6, p.pos.z, dt * 16, 0.6, 1.5, 0.36); for (let k = count(dt * 22); k > 0; k--) blaze(p.pos.x, p.pos.y + 0.25, p.pos.z, rnd(-0.3, 0.3), rnd(1, 3), rnd(-0.3, 0.3), rnd(0.16, 0.3), 0.22, 0.5, 1, 0.4); }
+    }
+    return r;
+  }
+
   function write(dt) {
-    field.update(dt);
-    let r = 0;
+    field.update(dt); waves.draw(rings);
+    let r = fly(dt, 0);
     for (let i = stones.length - 1; i >= 0; i--) {
-      const s = stones[i]; s.t += dt; if (s.t >= s.life) { stones.splice(i, 1); continue; }
+      const s = stones[i]; s.t += dt; if (s.t >= s.life) { stones.splice(i, 1); continue; } if (r >= STONES) continue;
       if (!s.rest) {
         s.vy -= 13 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.rx += s.wx * dt; s.ry += s.wy * dt; const fl = floor(s.x, s.z, s.y) + s.size * 0.62;
         if (s.y < fl && s.vy < 0) { s.y = fl; if (s.vy < -1.2) { if (s.heat > 0.4) sparks(s.x, s.y, s.z, 2, 0, 0, 1.4); s.vy *= -0.32; } else s.vy = 0; s.vx *= 0.6; s.vz *= 0.6; s.wx = s.vz / s.size * 0.7; s.wy *= 0.5; if (Math.hypot(s.vx, s.vz) < 0.15 && !s.vy) s.rest = true; }
@@ -183,9 +201,9 @@ export function createMineEffects(kit) {
   }
 
   return {
-    quads, rocks, rubble, molten,
-    setActive(on) { if (on === active) return; active = on; if (on) root.add(quads, rocks); else { quads.removeFromParent(); rocks.removeFromParent(); } },
-    clear() { field.clear(); stones.length = later.length = 0; rocks.count = 0; rocks.visible = false; },
+    quads, rocks, rubble, molten, shot,
+    setActive(on) { if (on === active) return; active = on; if (on) root.add(quads, rocks, waves.mesh); else { quads.removeFromParent(); rocks.removeFromParent(); waves.mesh.removeFromParent(); } },
+    clear() { field.clear(); waves.clear(); stones.length = later.length = flying.length = 0; rocks.count = 0; rocks.visible = false; },
     burst(type, p, k, n) {
       const who = owner(p), id = who?.visual?.id, ours = DEEP.has(id);
       if (type === 'fire') {                                 // slag that falls from above, fists that burn: heavy, wet fire
@@ -212,6 +230,7 @@ export function createMineEffects(kit) {
       if (!active) return; time += dt; U.uTime.value = time;
       const sky = G.sky?.state, fog = G.scene?.fog; if (fog) U.uFogDensity.value = fog.density ?? 0; if (sky) U.uSky.value.copy(sky.ambientSky).multiplyScalar(sky.ambientIntensity * 1.2);
       if (dt > 0) {
+        rings = [];
         for (let i = later.length - 1; i >= 0; i--) if ((later[i][0] -= dt) <= 0) { const [, fn] = later[i]; later.splice(i, 1); fn(); }
         for (const a of G.actors ?? []) {
           const id = a.visual?.id; if (!DEEP.has(id) || !a.visual.real?.active || !a.group?.visible) continue;

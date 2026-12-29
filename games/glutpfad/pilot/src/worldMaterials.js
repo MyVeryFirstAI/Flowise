@@ -137,6 +137,9 @@ const GROUND_MAP = /* glsl */`
   w[3] = smoothstep(0.35, 0.75, mk.g + (mid - 0.5) * 0.4) * (1.0 - steep) * (1.0 - 0.75 * w[5]) * (1.0 - w[6]);
   w[7] = stub * (1.0 - w[2]) * (1.0 - w[5]);
   w[1] = smoothstep(0.32, 0.68, mk.b + (big - 0.5) * 0.7) * (1.0 - w[2]) * (1.0 - w[5]) * (1.0 - w[7]);
+  #ifdef REAL_HEATH
+  w[1] *= 0.22;                                                         // no wood, no leaves on the ground
+  #endif
   w[0] = (1.0 - w[1]) * (1.0 - w[2]) * (1.0 - w[5]) * (1.0 - w[7]);
   #ifdef REAL_WOOD
   float worn = w[2]; w[2] *= smoothstep(0.34, 0.56, mid * 0.45 + fine.r * 0.35 + mk.r * 0.32 - 0.06); w[1] += worn - w[2];       // leaves have blown over the way: trodden earth shows between them
@@ -213,6 +216,9 @@ const GROUND_MAP = /* glsl */`
     if (a != 4) ground = mix(ground, far * layerTint(a), clamp(0.22 + dist * 0.016, 0.0, 0.6) * (1.0 - tB));
   #endif
   ground *= mix(vec3(0.70, 0.74, 0.74), vec3(1.26, 1.20, 1.06), big) * (0.80 + 0.42 * mid);
+  #ifdef REAL_HEATH
+  if (heath > 0.0) ground *= mix(vec3(1.0), mix(vec3(1.10, 0.66, 0.98), vec3(0.98, 0.82, 0.66), smoothstep(0.40, 0.62, big)), heath * w[0] * smoothstep(3.0, 22.0, dist));          // from afar the bells give the hills their colour, brown where they are over
+  #endif
   if (heath > 0.0) ground *= mix(vec3(1.0), vec3(1.10, 0.86, 0.86), heath * w[0]);
   if (steep > 0.01) {                                                   // beds of different stone, streaks of rain, patches
     float layers = texture2D(tMask, vec2(vW.y * 0.115 + big * 0.35, 0.31 + (vW.x + vW.z) * 0.004)).r, rain = texture2D(tMask, vec2((vW.x - vW.z) * 0.075, vW.y * 0.010 + 0.4)).a;
@@ -358,6 +364,8 @@ uniform vec4 uMask; uniform float uGrassFar; uniform float uSkyTurn; uniform vec
 varying vec3 vW; varying vec3 vWN;
 #ifdef REAL_MARSH
 vec3 layerTint(int i) { return i == 0 ? vec3(0.52, 0.56, 0.36) : i == 1 ? vec3(0.62, 0.55, 0.44) : i == 2 ? vec3(0.42, 0.40, 0.37) : i == 3 ? vec3(0.44, 0.39, 0.33) : i == 5 ? vec3(0.6) : vec3(0.7, 0.66, 0.55); }
+#elif defined(REAL_HEATH)
+vec3 layerTint(int i) { return i == 0 ? vec3(0.60, 0.60, 0.40) : i == 1 ? vec3(0.62, 0.58, 0.50) : i == 2 ? vec3(0.62, 0.60, 0.56) : i == 3 ? vec3(0.52, 0.48, 0.42) : i == 4 ? vec3(0.80, 0.82, 0.84) : i == 5 ? vec3(0.78, 0.80, 0.82) : vec3(0.75); }
 #elif defined(REAL_WOOD)
 vec3 layerTint(int i) { return i == 0 ? vec3(0.31, 0.37, 0.24) : i == 1 ? vec3(0.62, 0.58, 0.52) : i == 2 ? vec3(0.235, 0.235, 0.225) : i == 3 ? vec3(0.62, 0.64, 0.64) : i == 4 ? vec3(0.80, 0.86, 0.90) : vec3(0.8); }
 #else
@@ -549,6 +557,9 @@ const vec2 WIND_DIR = vec2(0.86, -0.51);
 float gustAt(vec2 p) { float g = texture2D(tMask, p * 0.0105 - uTime * 0.052 * WIND_DIR).a; return smoothstep(0.34, 0.86, g); }
 vec3 blow(vec3 p, float k, float seed, float crooked) {
   float t = uTime, g = 0.30 + 1.25 * gustAt(p.xz);
+  #ifdef REAL_HEATH
+  g *= 1.45;                                                            // up here the wind owns everything
+  #endif
   vec2 sway = vec2(sin(t * 1.25 + p.x * 0.35 + seed * 6.0), cos(t * 1.05 + p.z * 0.31 + seed * 4.0)) * 0.075 * g;
   vec2 shake = vec2(sin(t * 4.3 + p.z * 2.1 + p.y * 1.7 + seed * 9.0), cos(t * 4.9 + p.x * 2.3 + p.y * 1.3)) * 0.024 * g;
   vec2 own = vec2(sin(seed * 41.0 + p.x * 0.9), cos(seed * 29.0 + p.z * 0.8)) * crooked;             // every tuft grows a little crooked, each its own way: else the meadow looks combed
@@ -607,6 +618,8 @@ varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; vary
       
 #ifdef REAL_WOOD
       vC *= vec3(0.62, 0.68, 0.66) * (vec3(1.0) + vec3(0.1, 1.1, 1.2) * lq.a);
+#elif defined(REAL_HEATH)
+      vC *= mix(vec3(1.0), vec3(1.10, 0.92, 1.22), smoothstep(0.10, 0.6, 1.0 - lq.a * 2.0));
 #else
       vC *= mix(vec3(1.0), vec3(0.84, 1.03, 0.98), smoothstep(0.10, 0.6, 1.0 - lq.a * 2.0));
 #endif
@@ -615,7 +628,7 @@ varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; vary
 const LEAF_UNI = ['uSoft', 'uFeet', 'uPress', 'uTime', 'uEye', 'uGrassFar', 'tMask', 'tLit', 'uMask', 'tPlants', 'uSight', 'uWarm', 'uFlick'];
 
 /** Colour of leaves and grass in the lands of single chapters. */
-const LEAF_TONE = { marsh: { grass: '0.98, 0.86, 0.62', tree: '0.88, 0.84, 0.70' }, heath: { grass: '1.12, 0.92, 0.60', tree: '0.86, 0.86, 0.74' } };
+const LEAF_TONE = { marsh: { grass: '0.98, 0.86, 0.62', tree: '0.88, 0.84, 0.70' }, heath: { grass: '1.02, 0.90, 0.72', tree: '0.86, 0.86, 0.74' } };
 /** kind: 'tree' (crowns), 'bush' (ferns, shrubs, weeds) or 'grass' (shrinks away with distance, coloured like the ground). */
 export function leafMaterial(kind, through = 0.6, tilt = false, pictures = null) {          // tilt: iU holds the slope of the ground instead of another picture
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -734,6 +747,10 @@ void main() {
   float hFar = ridge(a2, 3.0) * 0.115 + 0.055, hNear = ridge(a2, 11.0) * 0.085 + 0.022 + 0.006 * abs(fract(a2 * 55.0 + n1(a2 * 90.0)) * 2.0 - 1.0) * n1(a2 * 31.0);
 #ifdef REAL_MARSH
   hFar = hFar * 0.16 - 0.004; hNear = hNear * 0.20 - 0.006;                    // flat country
+#endif
+#ifdef REAL_HEATH
+  hFar = hFar * 0.62; hNear = hNear * 0.42;                                  // wide country: ridge behind ridge, far off; in the north the mountain of Tiefenhall
+  { float m = a + 0.40, crag = 0.034 * (n1(a * 17.0 + 4.0) - 0.5) + 0.020 * (n1(a * 43.0) - 0.5) + 0.009 * (n1(a * 131.0) - 0.5); hFar = max(hFar, max(0.158 - (m < 0.0 ? -m * 0.30 : m * 0.58), 0.112 - (m < 0.21 ? (0.21 - m) * 0.50 : (m - 0.21) * 0.26)) + crag); }
 #endif
 #ifdef REAL_MARSH
   c = mix(c, haze, min(exp(-max(up, 0.0) * 9.0) * uHaze * 0.75 * uSkyDeep[1].w, 1.0));

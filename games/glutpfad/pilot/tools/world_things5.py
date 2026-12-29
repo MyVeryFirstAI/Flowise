@@ -28,10 +28,10 @@ def flame_card(M, x, y, z, w=.05, h=.11, n=3):
 def coalheap(M, x, z, r, h, n, seed, y=0):
     """Black coal, broken small; a few larger lumps with bright faces."""
     rng = np.random.default_rng(seed)
-    lump(M, (x, y + h * .22, z), r * 1.02, STONE, tint=(.07, .07, .078), seed=seed, n=6, sq=(1, h / r * .92, 1), rough=.12)
-    for i in range(n):
-        a, d, s = rng.uniform(0, TAU), r * np.sqrt(rng.random()) * 1.02, rng.uniform(.045, .115)
-        lump(M, (x + np.sin(a) * d, y + max(0, h * (1 - (d / r) ** 1.7)) + s * .3, z + np.cos(a) * d), s, STONE, tint=np.array((.095, .095, .105)) * rng.uniform(.6, 1.7), seed=seed * 50 + i, n=3, rough=.5)
+    lump(M, (x, y, z), r * .98, PLASTER, tint=(.034, .034, .038), seed=seed, n=6, sq=(1, h / r, 1), rough=.10)
+    for i in range(n):                                                      # a sunflower's order covers the heap evenly; every piece lies on the heap's skin
+        d, a, s = np.sqrt((i + .5) / n) * .98, i * 2.39996 + rng.uniform(-.3, .3), r * rng.uniform(.75, 1.35) * 1.25 / np.sqrt(n)
+        lump(M, (x + np.sin(a) * d * r, y + h * np.sqrt(1 - d * d) + s * .12, z + np.cos(a) * d * r), s, PLASTER, tint=np.array((.052, .052, .060)) * rng.uniform(.55, 1.9), seed=seed * 50 + i, n=3, sq=(1, rng.uniform(.6, .9), 1), rough=.28)
 
 
 _block = block
@@ -125,7 +125,7 @@ def bucket_cart(load):
     if load == 1:
         M.push(0, 0, 0)
         M.parts.append
-        coalheap(M, 0, 0, .74, .26, 46, 5, 1.10)
+        coalheap(M, 0, 0, .74, .26, 60, 5, 1.10)
         M.pop()
     if load == 2:
         coalheap(M, 0, 0, .72, .20, 18, 7, 1.06)
@@ -169,8 +169,8 @@ def wagon():
                     M.beam([np.cos(a) * .07, 0, np.sin(a) * .07], [np.cos(a) * .31, 0, np.sin(a) * .31], .045, .035, METAL, tint=IRON, up=(0, 1, 0), seg=1)
                 M.pop()
         piece(M, n, axle)
-    coalheap(M, 0, -.55, .74, .30, 40, 5, 1.46)
-    coalheap(M, 0, .55, .74, .34, 40, 8, 1.45)
+    coalheap(M, 0, -.55, .74, .34, 110, 5, 1.46)
+    coalheap(M, 0, .55, .74, .38, 110, 8, 1.45)
     M.quad([-.84, 1.46, -1.28], [-.84, 1.46, 1.28], [.84, 1.46, 1.28], [.84, 1.46, -1.28], PLASTER, tint=COAL)
     return M
 

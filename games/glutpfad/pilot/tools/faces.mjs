@@ -6,7 +6,7 @@ import path from 'node:path';
 import { openPilot, outPath, parseArgs, ROOT } from './lib.mjs';
 
 const args = parseArgs(), dir = path.resolve(ROOT, args.out ?? 'pilot/assets/faces'), want = args.only?.split(',');
-const FACES = ['elf', 'dwarf', 'human', 'halfling', 'villager_elder', 'villager_eldress', 'villager_f', 'villager_m', 'haeuptling', 'ranger', 'varga', 'dwarf_smith'], HEROES = { elf: { turn: -0.35, zoom: 0.86 }, dwarf: { turn: -0.35, zoom: 0.8 }, human: { turn: -0.35, zoom: 0.86 } };
+const FACES = ['elf', 'dwarf', 'human', 'halfling', 'villager_elder', 'villager_eldress', 'villager_f', 'villager_m', 'haeuptling', 'ranger', 'moormutter', 'varga', 'dwarf_smith'], HEROES = { elf: { turn: -0.35, zoom: 0.86 }, dwarf: { turn: -0.35, zoom: 0.8 }, human: { turn: -0.35, zoom: 0.86 } };
 /** Certain people among those who share a body: picture → [body, name in the story]. */
 const PEOPLE = { gerda: ['villager_f', 'gerda'], arnt: ['ranger_m'], rupp: ['raeuber', 'rupp'], tamme: ['raeuber', 'tamme'], hanne: ['raeuber_schuetze', 'hanne'] };
 fs.mkdirSync(dir, { recursive: true });

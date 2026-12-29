@@ -141,7 +141,7 @@ def bent():
         for q in range(8, 14):
             for _ in range(7):
                 a = np.arctan2(P[q, 0] - P[q - 1, 0], P[q, 1] - P[q - 1, 1]) + r.normal(0, .7); L = r.uniform(.012, .05) * (1.4 - q / 14); e = P[q] + np.array([np.sin(a), np.cos(a)]) * L; k = r.uniform(.8, 1.25)
-                T.d.line([T.px(P[q]), T.px(e)], fill=(*col((.42, .32, .20), k), 255), width=3); T.dot(e[0], e[1], .0022, .0040, (.46, .32, .24), k)
+                T.d.line([T.px(P[q]), T.px(e)], fill=(*col((.36, .31, .22), k), 255), width=3); T.dot(e[0], e[1], .0022, .0040, (.33, .28, .22), k)
     return T.done()
 
 
