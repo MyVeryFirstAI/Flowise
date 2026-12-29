@@ -64,7 +64,7 @@ const ALL = [
   {
     id: 'ch05', name: 'Kapitel 5', title: 'Tiefenhall', place: 'Tiefenhall', loading: 'Der Berg und seine Bewohner werden geladen …', weather: ['none', 0],
     parts: [
-      { id: 'russling', from: 6, to: 96 }, { id: 'wicht', from: 17, to: 79 }, { id: 'steinling', from: 22, to: 28 }, { id: 'dwarf_smith', from: 55, to: 999 },
+      { id: 'russling', from: 6, to: 96 }, { id: 'wicht', from: 17, to: 96 }, { id: 'steinling', from: 22, to: 28 }, { id: 'dwarf_smith', from: 55, to: 999 },
       { id: 'aschenschuetze', from: 76, to: 96 }, { id: 'schlackenwaechter', from: 86, to: 95 },
     ],
     modules: { land: './worldMine.js', things: './worldThings5.js', fx: './effectsMine.js', village: false },

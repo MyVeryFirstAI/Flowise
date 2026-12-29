@@ -96,7 +96,7 @@ async function visit(chapter) {
       const P = window.__pilot, { prepareCharacter, BODIES } = await import('./pilot/src/realCharacter.js'), { heroPicture, faceOf } = await import('./pilot/src/faces.js');
       await P.everybody(200000);
       for (const id of ['human', 'elf', 'dwarf']) { await prepareCharacter(id); await heroPicture(id); await faceOf(id); }
-      for (const id of ['halfling', ...parts]) if (faces.includes(id)) await faceOf(id);          // creatures without a line have none
+      for (const id of ['halfling', ...parts, ...(chapter === 4 ? ['gerda', 'arnt', 'rupp', 'tamme', 'hanne'] : [])]) if (faces.includes(id)) await faceOf(id);          // creatures without a line have none; the people of chapter 4 share bodies, not faces
       for (const id of parts) await prepareCharacter(id);                // whoever comes in later steps
       await P.setQuality('ultra'); await P.step(1 / 30, 5);
       const { loadAsset } = await import('./pilot/src/glb.js');          // the finer figures of whoever does not stand there now

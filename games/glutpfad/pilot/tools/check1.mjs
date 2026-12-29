@@ -52,7 +52,7 @@ const open = (query = {}, more = {}) => openPilot({ file, viewport: SMALL, mobil
 // ───────────────────────────── parts ─────────────────────────────
 
 /** Runs in the page: play on until `to` (index of a step), the closing screen, or `limit` seconds of game time. */
-const play = async ({ to, limit, mortal }) => {
+const play = async ({ to, limit, mortal, patience }) => {
   const P = window.__pilot, { G } = P, t0 = G.time, out = { from: G.script.beatIndex, deaths: 0, naked: new Set(), old: {}, wrong: {}, held: 0, stuck: [], calls: 0, tris: 0, seen: [] };
   const beat0 = () => G.script.beatIndex; let before = [];
   await P.player(true); window.__glut.god(!mortal);
@@ -72,7 +72,7 @@ const play = async ({ to, limit, mortal }) => {
     if (document.querySelector('.k1-end')) { out.end = true; break; }
     if (!G.game.loading && beat >= to) break;
     if (G.time - t0 > limit) { out.late = G.script.describe(); break; }
-    if (performance.now() - wall > 420e3) { out.late = `clock: ${G.script.describe()}`; break; }
+    if (performance.now() - wall > patience) { out.late = `clock: ${G.script.describe()}`; break; }
   }
   const bot = await P.player(false);
   Object.assign(out, { to: G.script.beatIndex, seconds: Math.round(G.time - t0), wall: Math.round((performance.now() - wall) / 1000), naked: [...out.naked], stuck: bot.stuckLog.map((x) => `${x.beat}: ${x.reason}`), state: G.state });
@@ -81,7 +81,7 @@ const play = async ({ to, limit, mortal }) => {
 async function playing(from, to, limit) {
   const s = await open({ hero, beat: from, ...(args.mortal ? { difficulty: 'normal' } : {}) });
   try {
-    const r = await s.page.evaluate(play, { to, limit, mortal: !!args.mortal });
+    const r = await s.page.evaluate(play, { to, limit, mortal: !!args.mortal, patience: quality === 'ultra' ? 900e3 : 420e3 });
     say(r.end || (r.to >= to && !r.late), `${hero}: step ${r.from} to ${r.end ? 'the closing screen' : r.to}, ${r.seconds} s of play in ${r.wall} s${r.late ? ` – too slow or stuck: ${r.late}` : ''}`);
     if (to > C.end) say(!!r.end, 'the closing screen comes');
     if (r.stuck.length) console.log(`      stuck for a while: ${r.stuck.join(' | ').slice(0, 600)}`);

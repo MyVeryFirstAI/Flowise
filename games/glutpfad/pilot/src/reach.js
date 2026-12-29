@@ -11,7 +11,7 @@ const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK =
 export function createReach() {
   let parts = null, world = null, sees = null;
   const slim = new WeakSet();
-  /** Countries with many people far off (group.userData.crowd = metres, chapter 4) on high: there these lose their shadows (the soft spot under them stays); from a third of it on the shadows of hair and gear, which lie within that of the body, and the blended ends of the hair. */
+  /** Countries with many people far off (group.userData.crowd = metres, chapter 4; almost twice as far on ultra): there these lose their shadows (the soft spot under them stays); from a third of it on the shadows of hair and gear, which lie within that of the body, and the blended ends of the hair. */
   function folk(camera, lim) {
     for (const folks of [G.npcs, G.enemies]) for (const a of folks) {
       const b = a.visual?.real; if (!b?.meshes) continue;
@@ -41,7 +41,7 @@ export function createReach() {
       if (!root) return;
       if (root !== world) collect(root);
       const ultra = isUltra(), far = ultra ? FAR.ultra : FAR.high, me = camera.position, who = G.player?.pos ?? me, crowd = ultra ? 0 : root.userData.crowd ?? 0;
-      if (root.userData.crowd) folk(camera, (crowd || 1e9) * Math.max(1, 38 / (camera.fov || 38)));      // a long lens brings them near
+      if (root.userData.crowd) folk(camera, (crowd || root.userData.crowd * 1.8) * Math.max(1, 38 / (camera.fov || 38)));      // a long lens brings them near
       for (const c of parts) {
         c.at.copy(c.center).applyMatrix4(c.o.matrixWorld);
         const edge = (p) => Math.hypot(c.at.x - p.x, c.at.z - p.z) - c.r;
