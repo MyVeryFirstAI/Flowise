@@ -1145,7 +1145,7 @@ export function createEffects() {
     /** All pictures are here. */
     get loaded() { return shown; },
     /** The effects of this chapter are here and hang in the scene: the curtain waits for that, so that their shaders are built behind it. */
-    chapter() { if (active) wood(); return coming ?? Promise.resolve(); },
+    chapter() { if (active) wood(); return Promise.all([coming, foes.prepare(chapterInfo().id)]); },
     get active() { return active; },
     /** fill: area of all clouds and flames over each other, in pictures. */
     stats: { soft: 0, tiny: 0, draws: 0, ms: 0, fill: 0 },

@@ -93,7 +93,7 @@ export function createThings4(ctx) {
   // ── the shrine of the pass: its bowl takes the light when somebody asks for it
   for (const o of byId('shrine')) {
     const m = put('passshrine', o.x, o.z, o.yaw, { low: 0.6 }), y = m.elements[13]; soil(o.x + Math.sin(o.yaw), o.z + Math.cos(o.yaw), 2.6, 0.6); kit.block(o.x, o.z, 2.8, 1.6, o.yaw);
-    const lamp = { x: o.x + Math.sin(o.yaw) * 0.02, y, z: o.z + Math.cos(o.yaw) * 0.02, yaw: o.yaw, state: { get lit() { return !!o.state.active; } }, get _channels() { return o._channels; } }; kit.fire(lamp, null, 1.46, 0.52, [[0, 0, 1.25, 1, 0]], { catch: 1.2, smoke: 0.12, embers: 0.2 });
+    const lamp = { x: o.x + Math.sin(o.yaw) * 0.02, y, z: o.z + Math.cos(o.yaw) * 0.02, yaw: o.yaw, state: { get lit() { return !!o.state.active; } }, get _channels() { return o._channels; } }; kit.fire(lamp, null, 1.46, 0.86, [[0, 0, 1.25, 1, 0]], { catch: 1.2, smoke: 0.2, embers: 0.4 });
     const who = kit.signs.n++, front = frontOf(part('passshrine')), q = new THREE.Vector3(), skin = (x, u) => q.set(x, u, Math.max(front(x, u), 0) + 0.010).applyMatrix4(m).toArray();
     const flame = (r, turn) => kit.signs.line([[0, 0.52], [-0.10 * r, 0.60], [-0.12 * r, 0.72], [-0.02 * r, 0.72 + 0.12 * r], [0.01, 0.72 + 0.27 * r], [0.10 * r, 0.76], [0.11 * r, 0.62], [0, 0.52]], 0.011, turn, who, skin); flame(1, 0.1); flame(0.5, 0.5);
     let k = -1; steps.push((dt) => { const on = !!o.state.active; if (k < 0) k = on ? 1 : 0; k = on ? Math.min(1, k + dt / 2.2) : Math.max(0, k - dt); kit.signs.k.value[who] = 0.05 + 0.80 * k; });

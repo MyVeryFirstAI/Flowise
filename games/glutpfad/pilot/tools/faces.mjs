@@ -17,6 +17,7 @@ try {
     const url = await s.page.evaluate(async ([id, o, w, h, q]) => {
       const [{ realPortrait }, { prepareCharacter }, { vary }] = await Promise.all([import('./pilot/src/portrait.js'), import('./pilot/src/realCharacter.js'), import('./pilot/src/variety.js')]);
       if (!(await prepareCharacter(id))) return null;
+      realPortrait(id, { width: 96, height: 96, ...o }); await new Promise((r) => setTimeout(r, 2500));       // the programs of the hair are ready a moment later: the first picture would be bald
       const big = realPortrait(id, { width: w * 3, height: h * 3, ...o, vary: (hero) => vary(hero, o.who) });
       if (!big) return null;
       const mid = document.createElement('canvas'), c = document.createElement('canvas'), x = mid.getContext('2d'), y = c.getContext('2d');

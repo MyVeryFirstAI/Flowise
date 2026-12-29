@@ -217,12 +217,13 @@ async function spearShape() {
   return { geometry: g, material: m, reach: tip.distanceTo(at) };
 }
 function createSpears(root, kit) {
-  const list = []; let mesh = null, reach = 0.95, asked = false, rehearse = 0;      // rehearse: seconds one spear lies unseen under the ground, so that the first throw finds every shader ready (his shadow has one of its own)
+  const list = []; let mesh = null, reach = 0.95, asked = null, rehearse = 0;      // rehearse: seconds one spear lies unseen under the ground, so that the first throw finds every shader ready (his shadow has one of its own)
   const ask = () => {
-    if (asked) return; asked = true;
-    spearShape().then((s) => {
+    return asked ??= spearShape().then((s) => {
       if (!s) return; reach = s.reach;
-      mesh = new THREE.InstancedMesh(s.geometry, s.material, SPEARS); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'real:fx:spears'; root.add(mesh); Promise.resolve(kit.warm?.(mesh)).catch(() => {}).then(() => { rehearse = 1.2; });
+      mesh = new THREE.InstancedMesh(s.geometry, s.material, SPEARS); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.castShadow = true; mesh.name = 'real:fx:spears'; root.add(mesh);
+      if (G.player) { mesh.setMatrixAt(0, _m.makeTranslation(G.player.pos.x, G.player.pos.y - 3, G.player.pos.z)); mesh.count = 1; mesh.visible = true; }      // behind the curtain: drawn with everything else
+      Promise.resolve(kit.warm?.(mesh)).catch(() => {}).then(() => { rehearse = 1.2; });
     }).catch((err) => { console.warn(`[pilot] no spear: ${err?.message ?? err}`); });
   };
   return {
@@ -357,6 +358,8 @@ export function createFoeEffects(kit) {
   }
 
   const api = {
+    /** The spear that flies is made ready behind the curtain, where spears are thrown. */
+    prepare: (id) => (id === 'ch01' || id === 'ch02' ? spears.ask() : null),
     foes, slam, slabs, soil,
     /** Who else wants to draw what flies (effectsForest.js: curses). */ onShot: null,
     /** Is it Knochenknacker who strikes the ground here? Then slam() draws it, not the game's ring. */

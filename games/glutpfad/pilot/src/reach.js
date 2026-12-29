@@ -6,18 +6,18 @@
 import { G } from '../../src/core/ctx.js';
 import { isUltra } from './tier.js';
 
-const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK = 520, FOES = /^wicht/, SMALL = 0.22;
+const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK = 520, FOES = /^wicht/, SMALL = 0.22, LITTLE = /^m_(gear|own|hair)/;
 
 export function createReach() {
   let parts = null, world = null, sees = null;
   const slim = new WeakSet();
-  /** Countries with many people far off (group.userData.crowd = metres, chapter 4) on high: there these lose their shadows (the soft spot under them stays) and the blended ends of their hair. */
+  /** Countries with many people far off (group.userData.crowd = metres, chapter 4) on high: there these lose their shadows (the soft spot under them stays); from two fifths of it on the shadows of hair and gear, which lie within that of the body, and the blended ends of the hair. */
   function folk(camera, lim) {
     for (const a of G.npcs) {
       const b = a.visual?.real; if (!b?.meshes) continue;
-      const far = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z) > lim + (b.distant ? -1.5 : 1.5);
-      if (far) for (const m of b.meshes) m.castShadow = false; else if (b.distant) for (const m of b.meshes) m.castShadow = b.casting !== false && !!m.userData.solid;
-      if (far || b.distant) for (const m of b.meshes) for (const o of m.parent?.children ?? []) if (o.userData.soft) o.layers.mask = far ? 0 : m.layers.mask;       // made late, by the first picture: looked for each time
+      const d = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z), was = b.distant ?? 0, far = d > lim + (was > 1 ? -1.5 : 1.5) ? 2 : d > lim * 0.4 + (was ? -0.7 : 0.7) ? 1 : 0;
+      if (far || was) for (const m of b.meshes) m.castShadow = far < 2 && b.casting !== false && !!m.userData.solid && !(far && LITTLE.test(m.name));
+      if (far || was) for (const m of b.meshes) for (const o of m.parent?.children ?? []) if (o.userData.soft) o.layers.mask = far ? 0 : m.layers.mask;       // made late, by the first picture: looked for each time
       b.distant = far;
     }
   }

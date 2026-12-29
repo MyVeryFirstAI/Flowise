@@ -3287,6 +3287,9 @@ if SKIRT:
                   'stiff': .7, 'bend': .6, 'damp': .9, 'drag': .9, 'wind': .6, 'inertia': .5, 'thickness': .012, 'capsules':
                   [[a + s, b + s, limb_radius(legs_, a + s, b + s, *q, q=.9) + more, limb_radius(legs_, a + s, b + s, *q2, q=.9) + more] for s in 'LR' for a, b, q, q2, more in (('thigh', 'shin', (.15, .45), (.75, 1.0), .022), ('shin', 'foot', (.0, .3), (.6, .85), .020 if SHORT else .072))]     # (the pelvis tips forward when they stand: much room, or the boots come through in front)
                   + [['thighL', 'thighR', round(.124 * HK, 4), round(.124 * HK, 4)], ['hips', 'chest', round(.13 * HK, 4), round(.14 * HK, 4)]]})
+    if WHO == 'borgrim':                         # short thick legs: with full room the apron would ride up to the belt
+        for q_ in CLOTH[0]['capsules'][:4]:
+            q_[2:] = [round(q_[2] * .66, 4), round(q_[3] * .78, 4)]
     log('capsules', CLOTH[0]['capsules'])
 dims = {'height': HEIGHT, 'hipsY': float(P['hips'][1]), 'thighY': float(P['thighL'][1]), 'shinY': float(P['shinL'][1]), 'ankleY': float(P['footL'][1]), 'shoulderY': float(P['upperArmL'][1])}
 out = TMP + 'fast.glb' if FAST else OUT
