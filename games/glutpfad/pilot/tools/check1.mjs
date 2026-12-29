@@ -33,7 +33,7 @@ const C = {
   3: { places: ['start', 'torfstich', 'faehrhaus', 'dachspitze', 'damm', 'weidenhuegel', 'schleuse', 'turmufer', 'kahlinsel', 'notfeuerinsel'],
     play: [[0, 19], [19, 42], [42, 66], [66, 999]], end: 82, defeat: 4, again: 82, early: 5, shots: 10, look: 16, memory: [0, 4, 16, 28, 41, 59, 70, 82], change: 16, squeeze: [13, 'faehrhaus'], away: 4 },
   4: { places: ['start', 'karren', 'zollhaus', 'terrasse', 'steinkreis', 'aussicht', 'lager', 'hof', 'zolltor', 'schrein', 'zollstein', 'kinderhuette'],
-    play: [[0, 29], [29, 56], [56, 71], [71, 999]], end: 120, defeat: 27, again: 120, early: 6, shots: 21, look: 52, memory: [0, 12, 27, 41, 63, 70, 91, 105, 121], change: 27, squeeze: [12, 'zollhaus'], away: 12 },
+    play: [[0, 29], [29, 56], [56, 71], [71, 999]], end: 120, defeat: 27, again: 120, early: 6, shots: 21, look: 52, memory: [0, 12, 27, 41, 63, 70, 91, 105, 121], change: 27, squeeze: [100, 'schrein'], away: 12 },
   5: { places: ['start', 'weiche', 'gleisende', 'schmelze', 'tor', 'kaue', 'kaueNord', 'kammer', 'schacht', 'sperre', 'halle', 'grotte', 'nische'],
     play: [[0, 27], [27, 66], [66, 91], [91, 999]], end: 114, defeat: 26, again: 114, early: 7, shots: 48, look: 68, memory: [0, 8, 26, 48, 64, 79, 91, 96, 114], change: 26, squeeze: [11, 'weiche'], away: 8 },
 }[Number(args.chapter) || 1];

@@ -1,8 +1,9 @@
 // A quarter of the memory for pictures on phones: the graphics chip packs what lies uncompressed on it into ASTC 4×4 blocks (one
 // byte per point instead of four), once, behind the curtain. The three.js texture stays the same object, only the WebGL
-// texture inside is another one: no material, shader or format changes. Pictures without alpha only.
+// texture inside is another one: no material, shader or format changes. A picture with holes (hair, torn cloth, leaves)
+// takes a second way: colour and alpha on one line together.
 //   const press = createSqueezer(renderer);  press.ready → can this device do it (tried out with a small picture)
-//   press.squeeze([textures of one picture]) → bytes saved, 0 when it is left alone (alpha, odd size, not on the graphics card yet)
+//   press.squeeze([textures of one picture]) → bytes saved, 0 when it is left alone (odd size, not on the graphics card yet)
 //   press.squeezeSoftly([…])                 the same in small pieces while somebody plays
 //   press.gather(roots, more) → lists for squeeze(): every picture that materials below `roots` use, those of one source together
 // No chip is trusted: every packed picture is drawn next to the original and compared at 4096 points per layer and step before it
@@ -71,6 +72,51 @@ void main() {
   o = bits;
 }`;
 
+/** The same for a picture with holes and soft edges: the line runs through colour and alpha at once, with four places on it. A block without any hole goes the way above. */
+const FRAG_A = (array, srgb) => FRAG(array, srgb).replace('uvec4 bits;', `float alpha(ivec2 p) { return clamp(texelFetch(tSrc, ${array ? 'ivec3(min(p, uSize - 1), uLayer)' : 'min(p, uSize - 1)'}, uLevel).a, 0.0, 1.0); }
+uvec4 bits;`).replace('void main() {', `void holes(ivec2 at) {
+  vec4 c[16], mid = vec4(0.0);
+  for (int i = 0; i < 16; i++) { ivec2 p = at + ivec2(i & 3, i >> 2); c[i] = vec4(point(p), alpha(p)); mid += c[i]; }
+  mid /= 16.0;
+  mat4 co = mat4(0.0);
+  for (int i = 0; i < 16; i++) { vec4 d = c[i] - mid; co += outerProduct(d, d); }
+  vec4 axis = co[0]; for (int k = 1; k < 4; k++) if (co[k][k] > dot(axis, axis) / max(length(axis), 1e-9)) axis = co[k];
+  for (int i = 0; i < 8; i++) { float l = length(axis); axis = l > 1e-9 ? co * (axis / l) : vec4(0.5); }
+  float l = length(axis); axis = l > 1e-12 ? axis / l : vec4(0.5);
+  float lo = 9.0, hi = -9.0;
+  for (int i = 0; i < 16; i++) { float t = dot(c[i] - mid, axis); lo = min(lo, t); hi = max(hi, t); }
+  vec4 a = clamp(mid + axis * lo, 0.0, 1.0), b = clamp(mid + axis * hi, 0.0, 1.0);
+  for (int round_ = 0; round_ < 2; round_++) {
+    vec4 d = b - a; float dd = dot(d, d);
+    if (dd < 1e-7) break;
+    float aa = 0.0, ab = 0.0, bb = 0.0; vec4 ax = vec4(0.0), bx = vec4(0.0);
+    for (int i = 0; i < 16; i++) {
+      float w = floor(clamp(dot(c[i] - a, d) / dd, 0.0, 1.0) * 3.0 + 0.5) / 3.0, v = 1.0 - w;
+      aa += v * v; ab += v * w; bb += w * w; ax += c[i] * v; bx += c[i] * w;
+    }
+    float det = aa * bb - ab * ab;
+    if (abs(det) < 1e-5) break;
+    a = clamp((ax * bb - bx * ab) / det, 0.0, 1.0); b = clamp((bx * aa - ax * ab) / det, 0.0, 1.0);
+  }
+  uvec4 ea = uvec4(a * 255.0 + 0.5), eb = uvec4(b * 255.0 + 0.5);
+  if (ea.r + ea.g + ea.b > eb.r + eb.g + eb.b) { uvec4 t = ea; ea = eb; eb = t; }
+  a = vec4(ea) / 255.0; b = vec4(eb) / 255.0;
+  bits = uvec4(0u);
+  put(0x42u, 0, 11);                                                              // 4 × 4 places of 2 bits, one plane
+  put(12u, 13, 4);                                                                // one part; ends as plain RGBA
+  put(ea.r, 17, 8); put(eb.r, 25, 8); put(ea.g, 33, 8); put(eb.g, 41, 8); put(ea.b, 49, 8); put(eb.b, 57, 8); put(ea.a, 65, 8); put(eb.a, 73, 8);
+  vec4 d = b - a; float dd = max(dot(d, d), 1e-9);
+  for (int i = 0; i < 16; i++) {
+    uint w = uint(clamp(dot(c[i] - a, d) / dd, 0.0, 1.0) * 3.0 + 0.5);
+    for (int k = 0; k < 2; k++) { int p = 127 - (i * 2 + k); bits[p >> 5] |= ((w >> k) & 1u) << (p & 31); }
+  }
+  o = bits;
+}
+void main() {`).replace('* 4;\n  vec3 c[16]', `* 4;
+  float full = 1.0; for (int i = 0; i < 16; i++) full = min(full, alpha(at + ivec2(i & 3, i >> 2)));
+  if (full < 0.998) { holes(at); return; }
+  vec3 c[16]`);
+
 /** Same places of both pictures side by side: how far apart, 128 = equal (sRGB pictures are compared as the eye sees them). */
 const LOOK = 64;                       // points per side that are compared, per layer and step
 const JUDGE = (array, srgb) => `#version 300 es
@@ -82,6 +128,9 @@ void main() {
   ivec2 q = ivec2(gl_FragCoord.xy) - uFrom, p = min((q * uSize) / ${LOOK} + ((q.yx * 5) & 3), uSize - 1);
   o = vec4((eye(texelFetch(tNew, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel).rgb) - eye(texelFetch(tSrc, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel).rgb)) * 0.5 + 0.50196, texelFetch(tNew, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel).a);
 }`;
+/** With holes: a colour nobody sees counts half (in tables of numbers all count), and the holes themselves are compared (alpha of the result: 128 = equal). */
+const JUDGE_A = (array, srgb) => JUDGE(array, srgb).replace(/o = vec4\([^;]*;/, `vec4 a = texelFetch(tNew, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel), b = texelFetch(tSrc, ${array ? 'ivec3(p, uLayer)' : 'p'}, uLevel);
+  o = vec4((eye(a.rgb) - eye(b.rgb)) * ${srgb ? '(0.5 + 0.5 * b.a)' : '1.0'}, a.a - b.a) * 0.5 + 0.50196;`);
 /** What a block of four by four points may cost: mean of all differences, shift of one channel, share of points that are far off (out of 255). */
 const FINE = { mean: 7, shift: 2.5, far: 44, share: 0.03 };
 /** The smallest steps (up to 16 points wide) are a handful of blocks that mix everything; nobody sees them, only gross mistakes count. */
@@ -96,7 +145,7 @@ export function createSqueezer(renderer) {
     const key = `${kind}${array}${srgb}`;
     if (programs.has(key)) return programs.get(key);
     const p = gl.createProgram();
-    for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, (kind === 'judge' ? JUDGE : FRAG)(array, srgb)]]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); gl.deleteShader(s); }
+    for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, ({ judge: JUDGE, judgeA: JUDGE_A, packA: FRAG_A }[kind] ?? FRAG)(array, srgb)]]) { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(p, s); gl.deleteShader(s); }
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`squeeze: ${gl.getProgramInfoLog(p)}`);
     const u = Object.fromEntries(['tSrc', 'tNew', 'uLayer', 'uLevel', 'uSize', 'uFrom'].map((n) => [n, gl.getUniformLocation(p, n)]));
@@ -131,7 +180,7 @@ export function createSqueezer(renderer) {
   }
 
   /** WebGL texture with all its smaller steps → a packed one that was looked at again and found equal; throws when it is not. Every `yield` is a place to stop for a while. */
-  function* pack(from, { width, height, depth, levels, array, srgb }, soft = false) {
+  function* pack(from, { width, height, depth, levels, array, srgb }, soft = false, holes = false) {
     const target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, format = srgb ? ext.COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR : ext.COMPRESSED_RGBA_ASTC_4x4_KHR;
     const bw = Math.ceil(width / 4), bh = Math.ceil(height / 4);
     // all steps of one picture on one page: the first below, the smaller ones side by side above it; so it is read back once
@@ -145,7 +194,7 @@ export function createSqueezer(renderer) {
       to = gl.createTexture(); gl.bindTexture(target, to);
       if (array) gl.texStorage3D(target, levels, format, width, height, depth); else gl.texStorage2D(target, levels, format, width, height);
       for (let z = 0; z < depth; z++) {
-        const { p, u } = program('pack', array, srgb);
+        const { p, u } = program(holes ? 'packA' : 'pack', array, srgb);
         onto(page); gl.useProgram(p); gl.uniform1i(u.tSrc, 0);
         gl.bindTexture(target, from); gl.uniform1i(u.uLayer, z);
         for (const e of steps) { gl.viewport(e.x, e.y, e.nx, e.ny); gl.uniform1i(u.uLevel, e.level); gl.uniform2i(u.uSize, e.w, e.h); gl.uniform2i(u.uFrom, e.x, e.y); gl.drawArrays(gl.TRIANGLES, 0, 3); }
@@ -162,7 +211,7 @@ export function createSqueezer(renderer) {
       // Trust nobody: every layer and every step, compared with what it was (of many layers each step on some of them).
       const looks = []; for (let z = 0; z < depth; z++) for (let level = 0; level < levels; level++) if (!level || depth < 4 || (level + z) % 4 === 0) looks.push([z, level]);
       const cols = Math.min(16, looks.length), rows = Math.ceil(looks.length / cols), across = LOOK * cols * 4, part = new Uint8Array(LOOK * LOOK * 4);
-      const back = new Uint8Array(across * LOOK * rows), { p, u } = program('judge', array, srgb);
+      const back = new Uint8Array(across * LOOK * rows), { p, u } = program(holes ? 'judgeA' : 'judge', array, srgb);
       seen = sheet(gl.RGBA8, LOOK * cols, LOOK * rows); onto(seen); gl.useProgram(p); gl.uniform1i(u.tSrc, 0); gl.uniform1i(u.tNew, 1);
       gl.bindTexture(target, from); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(target, to);
       gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
@@ -171,22 +220,22 @@ export function createSqueezer(renderer) {
       for (let i = 0; i < looks.length; i++) {
         const from = Math.floor(i / cols) * LOOK * across + (i % cols) * LOOK * 4;
         for (let y = 0; y < LOOK; y++) part.set(back.subarray(from + y * across, from + y * across + LOOK * 4), y * LOOK * 4);
-        judge(part, looks[i], Math.max(width, height) >> looks[i][1] <= 16 ? TINY : FINE, Math.max(width, height) >> looks[i][1] <= 4);
+        judge(part, looks[i], Math.max(width, height) >> looks[i][1] <= 16 ? TINY : FINE, Math.max(width, height) >> looks[i][1] <= 4, holes);
       }
       const e = gl.getError(); if (e) throw new Error(`squeeze: WebGL error ${e}`);
       good = true;
       return to;
     } finally { gl.bindFramebuffer(gl.FRAMEBUFFER, null); for (const t of [page, seen, good ? null : to]) if (t) gl.deleteTexture(t); }
   }
-  function judge(d, where, most, single = false) {                  // single: all of a costume in one block, loud colours side by side; no fault of the chip
-    const n = d.length / 4, shift = [0, 0, 0]; let sum = 0, far = 0;
+  function judge(d, where, most, single = false, holes = false) {                  // single: all of a costume in one block, loud colours side by side; no fault of the chip
+    const n = d.length / 4, shift = [0, 0, 0], K = holes ? 4 : 3; let sum = 0, far = 0; if (holes) shift.push(0);
     for (let i = 0; i < d.length; i += 4) {
       let worst = 0;
-      for (let k = 0; k < 3; k++) { const e = (d[i + k] - 128) * 2; shift[k] += e; sum += Math.abs(e); worst = Math.max(worst, Math.abs(e)); }
+      for (let k = 0; k < K; k++) { const e = (d[i + k] - 128) * 2; shift[k] += e; sum += Math.abs(e); worst = Math.max(worst, Math.abs(e)); }
       if (worst > most.far) far++;
-      if (d[i + 3] < 254) throw new Error(`squeeze: holes at ${where}`);
+      if (!holes && d[i + 3] < 254) throw new Error(`squeeze: holes at ${where}`);
     }
-    const mean = sum / n / 3, off = Math.max(...shift.map((x) => Math.abs(x) / n));
+    const mean = sum / n / K, off = Math.max(...shift.map((x) => Math.abs(x) / n));
     if (mean > most.mean || off > most.shift || far / n > most.share) throw Object.assign(new Error(`squeeze: not the same picture (${mean.toFixed(1)}, ${off.toFixed(1)}, ${(far / n).toFixed(3)}) at ${where}`), { mild: single || mean < 24 && off < 8 });
     if (most === FINE) press.worst = { mean: Math.max(press.worst.mean, mean), shift: Math.max(press.worst.shift, off), share: Math.max(press.worst.share, far / n) };
   }
@@ -236,7 +285,8 @@ export function createSqueezer(renderer) {
         const x = i % n, y = (i / n) | 0, c = loud[(x >> 6) + 4 * ((y >> 6) & 1)];
         data.set(y < 128 ? [...c, 255] : [40 + x * 0.75, 200 - x / 2 + ((y >> 2) & 15), 30 + x / 2 + y / 4, 255], i * 4);
       }
-      for (const [array, srgb] of [[false, true], [false, false], [true, true]]) {
+      for (const [array, srgb, holes] of [[false, true], [false, false], [true, true], [false, true, true], [true, false, true]]) {
+        if (holes) for (let i = 0; i < n * n; i++) { const x = i % n, y = (i / n) | 0; data[i * 4 + 3] = y < 128 ? ((x >> 5) + (y >> 5)) % 2 ? 255 : 0 : Math.max(0, Math.min(255, (x - 40) * 2)); }
         const target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, src = gl.createTexture(), format = srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, levels = 5;                   // down to one block per colour
         tests.push(src);
         gl.activeTexture(gl.TEXTURE0); gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
@@ -245,7 +295,7 @@ export function createSqueezer(renderer) {
         gl.bindTexture(target, src);
         if (array) { gl.texStorage3D(target, levels, format, n, n, 2); for (const z of [0, 1]) gl.texSubImage3D(target, 0, 0, 0, z, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, data); } else { gl.texStorage2D(target, levels, format, n, n); gl.texSubImage2D(target, 0, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data); }
         gl.generateMipmap(target); gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        tests.push(atOnce(pack(src, { width: n, height: n, depth: array ? 2 : 1, levels, array, srgb })));
+        tests.push(atOnce(pack(src, { width: n, height: n, depth: array ? 2 : 1, levels, array, srgb }, false, holes)));
       }
       return gl.getError() === 0;
     } catch (err) { console.info(`[kapitel1] pictures stay as they are: ${err?.message ?? err}`); return false; } finally {
@@ -262,7 +312,7 @@ export function createSqueezer(renderer) {
     if (!list.some((t) => renderer.properties.get(t).__webglTexture)) return null;
     for (const t of list) if (!renderer.properties.get(t).__webglTexture) renderer.initTexture(t);      // three.js would hand the old storage to whoever comes later
     const [texture] = list, props = list.map((t) => renderer.properties.get(t)).filter((q) => q.__webglTexture), from = props[0]?.__webglTexture, { width, height, depth = 1 } = texture.image ?? {};
-    if (!from || left.has(from) || texture.format !== RGBA || texture.type !== BYTES || !width || width % 4 || height % 4 || width < 256) return null;
+    if (!from || left.has(from) || texture.format !== RGBA || texture.type !== BYTES || !width || width % 4 || height % 4 || width < 256 || texture.mipmaps?.length > 1) return null;
     if (props.some((q) => q.__webglTexture !== from)) { left.add(from); return null; }                  // the same picture lies there twice in two ways
     const array = !!texture.isDataArrayTexture, what = { width, height, depth: array ? depth : 1, array, srgb: texture.colorSpace === 'srgb', levels: texture.generateMipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1 };
     return { list, from, what };
@@ -305,7 +355,7 @@ export function createSqueezer(renderer) {
       const job = plan(list, upload);
       if (!job) return 0;
       let to;
-      try { if (!atOnce(solid(job.from, job.what, false))) { left.add(job.from); return 0; } to = atOnce(pack(job.from, job.what)); } catch (err) { return refuse(job, err); } finally { renderer.resetState(); }
+      try { to = atOnce(pack(job.from, job.what, false, !atOnce(solid(job.from, job.what, false)))); } catch (err) { return refuse(job, err); } finally { renderer.resetState(); }
       return swap(job, to);
     },
     /** The same while somebody plays: a little per picture of the game. */
@@ -316,8 +366,8 @@ export function createSqueezer(renderer) {
       busy = true;
       try {
         const whole = await between(solid(job.from, job.what, true), job);
-        if (!whole) { if (whole === false) left.add(job.from); return 0; }
-        const to = await between(pack(job.from, job.what, true), job); return to ? swap(job, to) : 0;
+        if (whole === null) return 0;
+        const to = await between(pack(job.from, job.what, true, !whole), job); return to ? swap(job, to) : 0;
       } catch (err) { return refuse(job, err); } finally { busy = false; }
     },
     gather(roots, more = []) {
