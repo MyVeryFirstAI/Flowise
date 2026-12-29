@@ -200,7 +200,7 @@ export async function createRealWorld(level, { renderer, scene, quality, tier: w
   if (laid) rocks.push(...laid.small);
   if (wood?.ravine) crag.cliffs.push(...wood.ravine(level, parts));
   const pieces = [...crag.cliffs.map(({ part, item: c }) => ({ part, matrix: place(c.x, c.y, c.z, Math.atan2(c.q, c.c), c.s), x: c.x, y: c.y + c.h / 2, z: c.z, r: c.r, h: Math.hypot(c.r, c.h / 2) + 1, tint: c.t })),
-    ...stony.boulders.map((b) => ({ part: `bould${b.k}`, matrix: b.matrix, x: b.x, y: H(b.x, b.z) + 1, z: b.z, r: b.r, h: b.r + 1.5, tint: 1, small: true }))];
+    ...stony.boulders.filter((b) => !footprints.some((o) => o.under && Math.hypot(b.x - o.x, b.z - o.z) < o.under)).map((b) => ({ part: `bould${b.k}`, matrix: b.matrix, x: b.x, y: H(b.x, b.z) + 1, z: b.z, r: b.r, h: b.r + 1.5, tint: 1, small: true }))];
   const quarry = new Quarry(pieces, parts, ['1', '2'], M().rock, 'cliffs', M().rock); group.add(quarry.mesh, quarry.shade); own(quarry);
   rocks.push(...crag.scree, ...stony.small);
   // steep ground that no scanned piece covers is broken up into beds and ledges itself (near ones only, see arrange)

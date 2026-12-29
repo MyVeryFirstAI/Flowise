@@ -167,12 +167,12 @@ const RAIN_FRAG = 'varying vec2 vQ; varying float vA; uniform vec3 uFog; void ma
 const LEAF_FLY_VERT = /* glsl */`
 attribute vec4 aHome; uniform float uTime; uniform vec3 uEye; uniform float uOn; uniform vec2 uWind; varying vec2 vQ; varying float vA; varying float vS; varying float vN;
 void main() {
-  vec3 box = vec3(24.0, 7.0, 24.0); float s = aHome.w * 6.2831853, t = uTime * (0.8 + 0.4 * fract(aHome.w * 9.0));
+  vec3 box = vec3(20.0, 6.0, 20.0); float s = aHome.w * 6.2831853, t = uTime * (0.8 + 0.4 * fract(aHome.w * 9.0));
   vec3 p = aHome.xyz * box + vec3(uWind.x, -0.55, uWind.y) * uTime * (0.6 + 0.8 * fract(aHome.w * 5.0)) + vec3(sin(t * 1.7 + s), 0.8 * sin(t * 2.3 + s * 2.0), cos(t * 1.3 + s)) * 0.7;
   p = mod(p - uEye, box) - box * 0.5 + uEye + vec3(0.0, 1.2, 0.0);
   float a = t * 5.0 + s, b = t * 3.1 + s * 3.0; vec3 u = vec3(cos(a), sin(a) * 0.6, sin(a) * 0.8), w = normalize(cross(u, vec3(sin(b), cos(b), 0.3)));
-  vec4 v = viewMatrix * vec4(p + (u * position.x + w * position.y * 0.6) * 0.095, 1.0); vQ = position.xy * 2.0; vS = aHome.w; vN = 0.6 + 0.4 * abs(cross(u, w).y);
-  vA = step(aHome.w, uOn) * smoothstep(1.0, 2.2, -v.z) * smoothstep(13.0, 9.0, -v.z); gl_Position = projectionMatrix * v; if (vA < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  vec4 v = viewMatrix * vec4(p + (u * position.x + w * position.y * 0.6) * 0.15, 1.0); vQ = position.xy * 2.0; vS = aHome.w; vN = 0.6 + 0.4 * abs(cross(u, w).y);
+  vA = step(aHome.w, uOn) * smoothstep(1.0, 2.2, -v.z) * smoothstep(10.0, 7.5, -v.z); gl_Position = projectionMatrix * v; if (vA < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 const LEAF_FLY_FRAG = 'varying vec2 vQ; varying float vA; varying float vS; varying float vN; uniform vec3 uFog; void main() { float r = abs(vQ.y) / max(0.001, 1.0 - vQ.x * vQ.x); if (r > 0.9 || vA < 0.5) discard; vec3 c = mix(vec3(0.17, 0.075, 0.02), vec3(0.25, 0.17, 0.05), fract(vS * 13.0)) * (0.7 + 0.5 * smoothstep(0.0, 0.2, r)); gl_FragColor = vec4(c * (uFog * 1.7 + 0.06) * vN, 1.0); }';
 
@@ -184,7 +184,7 @@ export function createAir({ H, own, group, veil = [15, 3.2, 12, 52], veils: many
     const m = own(new THREE.ShaderMaterial({ name: `real:${name}`, transparent: !solid, depthWrite: solid, side: THREE.DoubleSide, toneMapped: false, vertexShader, fragmentShader, uniforms: { ...pick('uTime', 'uEye', 'tMask'), ...tone, uOn: { value: 0 }, ...uniforms } })), mesh = new THREE.Mesh(g, m);
     mesh.name = `real:${name}`; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.renderOrder = order; group.add(mesh); return { mesh, at, u: m.uniforms, home: at.array.slice() };
   };
-  const fogs = make('veils', many, VEIL_VERT, VEIL_FRAG, { uGlow: { value: new THREE.Color() }, uSize: { value: new THREE.Vector4(...veil) } }, 1150), rain = make('rain', 3000, RAIN_VERT, RAIN_FRAG, {}, 1200), fly = leaves ? make('leaves', 260, LEAF_FLY_VERT, LEAF_FLY_FRAG, {}, 5, true) : null;
+  const fogs = make('veils', many, VEIL_VERT, VEIL_FRAG, { uGlow: { value: new THREE.Color() }, uSize: { value: new THREE.Vector4(...veil) } }, 1150), rain = make('rain', 3000, RAIN_VERT, RAIN_FRAG, {}, 1200), fly = leaves ? make('leaves', 420, LEAF_FLY_VERT, LEAF_FLY_FRAG, {}, 5, true) : null;
   const box = veil[3] * 1.7, go = (u, to, dt, rate) => { u.value += (to - u.value) * Math.min(1, dt * rate); if (Math.abs(to - u.value) < 0.002) u.value = to; };
   let first = true;
   return { update(dt, camera, fog, mist) {

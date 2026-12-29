@@ -7,7 +7,7 @@
 // rest: { who: step }   a fallen one who lies there with quiet eyes until this step of the script is over, instead of crumbling at once
 // modules: { land, things, fx, village }   files of its own (see modulesOf): its country, its things, its effects (one file or a list); village: false = no village.glb
 // firstViews: views of the land that open the first film, { from, look } like in shots.js, drawn once behind the curtain
-export const CHAPTERS = [
+const ALL = [
   {
     id: 'ch01', name: 'Kapitel 1', title: 'Asche über Distelgrund', place: 'Distelgrund', loading: 'Das Dorf und seine Leute werden geladen …', weather: ['ash', 0.6],
     parts: [
@@ -38,7 +38,7 @@ export const CHAPTERS = [
   {
     id: 'ch03', name: 'Kapitel 3', title: 'Die Sümpfe von Moorwacht', place: 'Das Moor', loading: 'Das Moor und seine Bewohner werden geladen …', weather: ['mist', 0.8],
     parts: [
-      { id: 'ranger', from: 0, to: 88 }, { id: 'moorkriecher', from: 4, to: 70 }, { id: 'irrlicht', from: 4, to: 70 }, { id: 'wicht_schamane', from: 16, to: 17 }, { id: 'wicht', from: 16, to: 17 },
+      { id: 'ranger', from: 0, to: 88 }, { id: 'moorkriecher', from: 4, to: 70 }, { id: 'irrlicht', from: 4, to: 70 }, { id: 'wicht_schamane', from: 16, to: 17, ahead: 9 }, { id: 'wicht', from: 16, to: 17, ahead: 9 },
       { id: 'schrat', from: 39, to: 42 }, { id: 'moormutter', from: 66, to: 73 },
     ],
     modules: { land: './worldMarsh.js', things: './worldThings3.js', fx: ['./effectsForest.js', './effectsMarsh.js'] },
@@ -75,6 +75,8 @@ export const CHAPTERS = [
     end: { title: 'Die Große Esse brennt', text: (hero) => `${hero} und Milo treten aus dem Nordstollen. Oben heult der Wind um den Sturmgrat.` },
   },
 ];
+const OPEN = 5;                                              // how many of them players get; publish.mjs --chapters n sets it in the copy
+export const CHAPTERS = ALL.slice(0, OPEN);
 /** Files a chapter brings along: { land, things, fx } (or undefined) and whether the village's models are needed. */
 export const modulesOf = (id) => ({ village: true, ...CHAPTERS.find((c) => c.id === id)?.modules });
 let current = 0;

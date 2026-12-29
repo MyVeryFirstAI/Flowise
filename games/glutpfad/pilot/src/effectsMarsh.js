@@ -243,8 +243,8 @@ export function createMarshEffects(kit) {
           const s = state(a), near = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z), act = a.act ? a._act : null, def = act?.def ?? null;
           s.vx = (a.pos.x - s.x) / dt; s.vz = (a.pos.z - s.z) / dt; s.speed = Math.min(16, Math.hypot(s.vx, s.vz)); s.x = a.pos.x; s.z = a.pos.z;
           s.fresh = !!def && (s.act !== def || act.t < s.t); s.was = s.fresh ? -1 : s.t; s.at = act?.t ?? 0; s.def = def; s.act = def; s.t = s.at;
-          if (near > 38) continue; if (!a.alive) { sink(a, s, dt); continue; } s.sunk = s.fell = false;
-          if (id === 'moorkriecher') crawler(a, s, dt, near); else if (id === 'schrat') schrat(a, s, dt); else { mother(a, s, dt, near); pools(a, dt); }
+          if (a.hazards) pools(a, dt); if (near > 38) continue; if (!a.alive) { sink(a, s, dt); continue; } s.sunk = s.fell = false;
+          if (id === 'moorkriecher') crawler(a, s, dt, near); else if (id === 'schrat') schrat(a, s, dt); else mother(a, s, dt, near);
           if ((s.drip -= dt) < 0 && near < 14) { s.drip = id === 'moormutter' ? rnd(0.08, 0.25) : rnd(0.3, 0.9); const m = bone(a, ...(Math.random() < 0.5 ? ['handL', 'body'] : ['chest', 'body'])); if (m) drops(m[12] + rnd(-0.25, 0.25), m[13] - 0.05, m[14] + rnd(-0.25, 0.25), 1, 0.05, 0.05); }        // they are never dry
         }
         breathe(dt, camera);

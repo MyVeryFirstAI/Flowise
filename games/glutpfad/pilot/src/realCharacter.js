@@ -46,7 +46,7 @@ export const BODIES = {
   grauzahn: { kind: 'beast', file: 'pilot/assets/grauzahn.glb', boss: true },
   irrlicht: { kind: 'wisp' },
   // chapters 3 and 5: creatures of bark, stone and slag; `look` names their surface in creatureLooks.js
-  schrat: { file: 'pilot/assets/schrat.glb', arms: 0, look: 'fen', tall: 2.7 },
+  schrat: { file: 'pilot/assets/schrat.glb', arms: 0, look: 'fen', tall: 2.7, dim: 0.74, glow: 3 },
   moorkriecher: { kind: 'crawler', file: 'pilot/assets/moorkriecher.glb', look: 'fen', tall: 0.75, spread: 0.10 },
   moormutter: { file: 'pilot/assets/moormutter.glb', arms: 0, look: 'fen', tall: 3.6, boss: true, fall: 'sink' },
   russling: { file: 'pilot/assets/russling.glb', arms: 0, look: 'slag', tall: .85, spread: .12, heart: [0, .5, 0], heat: 1 },

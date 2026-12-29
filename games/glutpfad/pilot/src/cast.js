@@ -102,7 +102,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
     }
   }
   /** Whoever appears soon and is not here yet gets in line. */
-  function coming(beat) { for (const p of parts()) if (p.to >= beat && p.from - beat <= AHEAD && !ready(p.id) && !gone.has(p.id) && job?.id !== p.id && !queue.includes(p.id) && !later.some((l) => l.id === p.id)) queue.push(p.id); }
+  function coming(beat) { for (const p of parts()) if (p.to >= beat && p.from - beat <= (p.ahead ?? AHEAD) && !ready(p.id) && !gone.has(p.id) && job?.id !== p.id && !queue.includes(p.id) && !later.some((l) => l.id === p.id)) queue.push(p.id); }
   let lookAt = 0;
   const cast = {
     /** Hear about a body that has just come (its shaders may need warming). */
@@ -121,7 +121,7 @@ export function createCast({ failed, spare = true, lenient = false }) {
     },
     /** Behind the curtain, nobody on the field: whoever played before makes room on the graphics card before the next hero comes. */
     free(hero, beat = 0) {
-      for (const p of [...HEROES.filter((h) => h.id !== hero), ...strangers(), ...parts().filter((p) => p.from > beat + AHEAD)]) {
+      for (const p of [...HEROES.filter((h) => h.id !== hero), ...strangers(), ...parts().filter((p) => p.from > beat + (p.ahead ?? AHEAD))]) {
         if (!ready(p.id)) continue;
         const f = spares.get(p.id);
         if (f) { f.group.removeFromParent(); f.dispose?.(); spares.delete(p.id); }

@@ -80,7 +80,11 @@ export function growKinds(parts, forest) {
 export const growFine = (more) => { more.dead_u = bentOf(dress(dead(), FINE, { tone: 1.3 }), 12, 0.20, 0.12); more.pineB_u = bentOf(more.pine_u, tall.pine, 0.24, 0.22); more.birchB_u = bentOf(more.birch_u, tall.birch, 0.30, 0.25); };
 export const things = scattered;
 const reaches = new Map();
-export const reach = (R) => { if (!reaches.has(R)) reaches.set(R, { ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }); return reaches.get(R); };
+/** Around the camp eleven people, four tents and the gate are in the picture at once: there the country turns coarse sooner. */
+export const reach = (R, { x, z } = { x: 0, z: 0 }) => {
+  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.6, mid: R.mid * 0.62, shade: R.shade * 0.55, grass: R.grass * 0.72, cover: R.cover * 0.76, rock: R.rock * 0.35, litter: R.litter * 0.7 }]);
+  return reaches.get(R)[z > 392 && z < 466 ? 1 : 0];
+};
 
 /** Trees that block the way stand where the level has them; of its thickets beyond the rim only a few remain, the heath is open. */
 export function plantWood(level, houses, land) {

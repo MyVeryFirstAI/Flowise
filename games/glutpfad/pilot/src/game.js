@@ -163,6 +163,8 @@ async function openPlace(chapter, say = noop) {
   say('Häuser, Bäume und Himmel …', 0.55);
   await sleep(0);
   const o = { quality: page.quality.state.tier, scene: G.scene, renderer: G.renderer };
+  page.packing = true;                                      // no frame while it is built: it would hand over every picture in full size at once
+  try {
   try { page.world = await worldModule.createRealWorld(level, o); } catch (err) {
     console.warn(`[kapitel1] world with every kind of house failed (${err?.message ?? err}), trying the plain ones`);
     const props = chapter.props.map((p) => (p.type === 'house' ? { ...p, variant: (p.variant ?? 0) % 2 } : p));
@@ -175,6 +177,7 @@ async function openPlace(chapter, say = noop) {
   linkFlames(level, page.world);
   page.eaves = createEaves(level);
   await page.press.all(true);                               // before the people come, or both lie there in full size for a moment
+  } finally { page.packing = false; }
   page.post.flames = page.world.flames ?? null;
   (page.finish ??= createFinish({ post: page.post })).setActive(true);
   page.post.setActive(true);
@@ -227,7 +230,7 @@ function wrapEngine() {
   setTier = set;
   R.setQuality = noop;                                                     // the settings menu speaks to frontdoor.js, not to the renderer
   const render = R.render;
-  R.render = (dt) => { if (page.frozen && !page.drawFrozen) return; render(dt); page.quality.frame(); };
+  R.render = (dt) => { if (page.packing || (page.frozen && !page.drawFrozen)) return; render(dt); page.quality.frame(); };
   G.events.on('actor:spawned', ({ actor }) => page.cast.dressActor(actor));
   let lostHidden = false;
   G.events.on('graphics:lost', () => { lostHidden = document.hidden || performance.now() - (page.shownAt ?? -1e9) < 3000; });       // phones take it from pages in the background
@@ -355,7 +358,8 @@ async function loadChapter(ref, { fromCheckpoint = false } = {}) {
   G.save.saveProfile();
   game.saveT = 0;
   G.cam.update(0);
-  await page.press.all(true);                                 // each picture of theirs is packed before the next one is handed over
+  page.packing = true;
+  try { await page.press.all(true); } finally { page.packing = false; }                 // each picture of theirs is packed before the next one is handed over
   if (gone()) return;
   game.warming = true;
   try {
@@ -450,7 +454,8 @@ async function warmScene(kind) {
   if (hat) { hat.position.copy((G.player ?? G.halfling).group.position).setY(hat.position.y + 2.2); G.scene.add(hat); }
   G.scene.updateMatrixWorld(true);
   const done = below(extras);
-  try { await page.press.all(true); await warmShaders(); if (kind === 'play' && (G.script?.beatIndex ?? 0) < 8) firstViews(); G.renderer.render(0); } finally { done(); hat?.removeFromParent(); held?.removeFromParent(); }
+  page.packing = true;
+  try { try { await page.press.all(true); } finally { page.packing = false; } await warmShaders(); if (kind === 'play' && (G.script?.beatIndex ?? 0) < 8) firstViews(); G.renderer.render(0); } finally { done(); hat?.removeFromParent(); held?.removeFromParent(); }
   if (page.finish) await Promise.race([page.finish.ready, sleep(8000)]);
   page.warmed.add(kind);
 }

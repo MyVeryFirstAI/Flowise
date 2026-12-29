@@ -46,7 +46,7 @@ for (const name of args.page ? [args.page] : Object.keys(PAGES)) {
   const mb = (l) => l.reduce((n, [, b]) => n + b, 0) / 1e6, isHero = (id) => ([f]) => f === `pilot/assets/${id}.glb` || f === `pilot/assets/ultra/${id}.glb`;
   if (args.plain) { console.log(files.map(([f]) => f).join('\n')); } else for (const [f, n] of files) console.log(`${String(n).padStart(9)}  ${f}`);
   const heroes = ['kael', 'sylwen', 'hilka'];
-  const parts = [[name === 'pilot' ? '' : 'chapter 1: ', asked.one ?? asked.all, asked.first, limit], ...Object.entries(limit.chapters ?? {}).map(([n, l]) => [`chapter ${n}: `, asked[n].all, asked[n].first, l])];
+  const parts = [[name === 'pilot' ? '' : 'chapter 1: ', asked.one ?? asked.all, asked.first, limit], ...Object.entries(limit.chapters ?? {}).filter(([n]) => asked[n]).map(([n, l]) => [`chapter ${n}: `, asked[n].all, asked[n].first, l])];
   const rules = [
     [files.length <= limit.files, `${files.length} files (at most ${limit.files})`], [!limit.all || mb(files) <= limit.all, `${mb(files).toFixed(2)} MB in all${limit.all ? ` (${limit.all})` : ''}`]];
   for (const [label, map, first, limit] of parts) {

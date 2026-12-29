@@ -78,10 +78,10 @@ export async function openPilot(o = {}) {
 export const GPU_LEDGER = (context) => context.addInitScript(() => {
   Object.defineProperty(navigator, 'deviceMemory', { value: 6 });          // a phone of the middle: only with 8 GB (or on a computer) every picture comes in full size
   const G2 = WebGL2RenderingContext.prototype, size = { [0x8814]: 16, [0x881a]: 8, [0x8058]: 4, [0x8c43]: 4, [0x822e]: 4, [0x8229]: 1, [0x81a6]: 4, [0x81a5]: 2, [0x8cac]: 4, [0x88f0]: 4, [0x8c3a]: 4, [0x822b]: 2, [0x822d]: 2, [0x93b0]: 1, [0x93d0]: 1 };
-  const kept = new WeakMap(), M = window.__gpu = { bytes: 0, peak: 0, log: [], live: new Map() };
+  const kept = new WeakMap(), M = window.__gpu = { bytes: 0, peak: 0, seen: 0, top: [], log: [], live: new Map() };
   let unit = 0; const bound = new Map();
   const wrap = (name, f) => { const old = G2[name]; G2[name] = function (...a) { const r = old.apply(this, a); try { f(this, a); } catch { /* only counting */ } return r; }; };
-  const set = (o, n, label = '') => { if (!o) return; if (n) M.live.set(o, [n, label]); else M.live.delete(o); M.bytes += n - (kept.get(o) ?? 0); if (M.bytes > M.peak) M.peak = M.bytes; M.log.push([n, kept.get(o) ?? 0]); kept.set(o, n); };
+  const set = (o, n, label = '') => { if (!o) return; if (n) M.live.set(o, [n, label]); else M.live.delete(o); M.bytes += n - (kept.get(o) ?? 0); if (M.bytes > M.peak) { if (M.bytes > M.seen + 2e6) { M.seen = M.bytes; M.top = [...M.live]; } M.peak = M.bytes; } M.log.push([n, kept.get(o) ?? 0]); kept.set(o, n); };
   const at = (target) => bound.get(`${unit}:${target >= 0x8515 && target <= 0x851a ? 0x8513 : target}`);
   wrap('activeTexture', (gl, [u]) => { unit = u; });
   wrap('bindTexture', (gl, [t, x]) => bound.set(`${unit}:${t}`, x));

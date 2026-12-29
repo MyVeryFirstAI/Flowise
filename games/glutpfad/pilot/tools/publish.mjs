@@ -3,6 +3,7 @@
 //   node pilot/tools/publish.mjs --out <folder>                the copy, with its tools: check THIS one, e.g.
 //       node <folder>/pilot/tools/check1.mjs --part player     (as a new phone sees it)        … --part play1 --url pack=1
 //   node pilot/tools/publish.mjs --out <folder> --site <folder>   also a second folder that holds only what a web server needs; the chapter is its index.html
+//   --chapters 3   only the first three chapters are open; the closing screen of the last one says that the rest is still to come
 //   --reuse   the copy is there already, only build the second folder
 // Starts a browser twice (files.mjs; through the queue on a shared machine). Both folders must be new, empty or made by this tool, and lie outside the game.
 import fs from 'node:fs';
@@ -31,6 +32,11 @@ const last = (text) => console.log(text.trim().split('\n').filter((l) => / · |�
 if (!args.reuse) {
   empty(out);
   fs.cpSync(ROOT, out, { recursive: true, filter: (f) => { const r = path.relative(ROOT, f); return !SKIP.test(r) && !/[?&=]/.test(r); } });
+  if (args.chapters) {
+    const f = path.join(out, 'pilot/src/chapters.js'), text = fs.readFileSync(f, 'utf8'), cut = text.replace(/^const OPEN = \d+;/m, `const OPEN = ${Number(args.chapters)};`);
+    if (!/^const OPEN = \d+;/m.test(text)) { console.error('chapters.js has no line "const OPEN = …"'); process.exit(1); }
+    fs.writeFileSync(f, cut);
+  }
   last(run('pack.mjs', '--write', '--single'));
   run('credits.mjs', '--write');
   last(run('files.mjs', '--write', '--text', '--page', 'kapitel1'));             // stops here when a limit is broken or a file is missing

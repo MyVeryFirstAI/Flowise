@@ -31,7 +31,16 @@ def coalheap(M, x, z, r, h, n, seed, y=0):
     lump(M, (x, y, z), r * .98, PLASTER, tint=(.034, .034, .038), seed=seed, n=6, sq=(1, h / r, 1), rough=.10)
     for i in range(n):                                                      # a sunflower's order covers the heap evenly; every piece lies on the heap's skin
         d, a, s = np.sqrt((i + .5) / n) * .98, i * 2.39996 + rng.uniform(-.3, .3), r * rng.uniform(.75, 1.35) * 1.25 / np.sqrt(n)
-        lump(M, (x + np.sin(a) * d * r, y + h * np.sqrt(1 - d * d) + s * .12, z + np.cos(a) * d * r), s, PLASTER, tint=np.array((.052, .052, .060)) * rng.uniform(.55, 1.9), seed=seed * 50 + i, n=3, sq=(1, rng.uniform(.6, .9), 1), rough=.28)
+        q, _ = np.linalg.qr(rng.normal(size=(3, 3)))                         # a broken cube, turned any way: flat faces that catch the light one by one
+        q = q * np.sign(np.linalg.det(q))
+        c = np.array((x + np.sin(a) * d * r, y + h * np.sqrt(1 - d * d) + s * .12, z + np.cos(a) * d * r))
+        p = lambda u, v, w: c + q @ (np.array((u, v, w)) * k[(u > 0) * 4 + (v > 0) * 2 + (w > 0)]) * s
+        k = rng.uniform(.42, .92, (8, 3))
+        col = np.array((.052, .052, .060)) * rng.uniform(.55, 1.9)
+        for ax in range(3):
+            for e in (1, -1):
+                ring = [np.roll((e, g, g2 * e), ax) for g, g2 in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                M.quad(*[p(*o) for o in ring], PLASTER, tint=col * rng.uniform(.8, 1.3), uv=((0, 0), (s, 0), (s, s), (0, s)))
 
 
 _block = block
@@ -125,10 +134,10 @@ def bucket_cart(load):
     if load == 1:
         M.push(0, 0, 0)
         M.parts.append
-        coalheap(M, 0, 0, .74, .26, 60, 5, 1.10)
+        coalheap(M, 0, 0, .74, .26, 100, 5, 1.10)
         M.pop()
     if load == 2:
-        coalheap(M, 0, 0, .72, .20, 18, 7, 1.06)
+        coalheap(M, 0, 0, .72, .20, 40, 7, 1.06)
         for k in range(9):
             a = k * 2.4
             lump(M, [np.sin(a) * .15 * (k % 4), 1.22 + .05 * (k % 3), np.cos(a) * .2 * (k % 3)], .17 + .05 * (k % 3), ROCKS, (.9, .86, .84), seed=k, n=6)
@@ -169,8 +178,8 @@ def wagon():
                     M.beam([np.cos(a) * .07, 0, np.sin(a) * .07], [np.cos(a) * .31, 0, np.sin(a) * .31], .045, .035, METAL, tint=IRON, up=(0, 1, 0), seg=1)
                 M.pop()
         piece(M, n, axle)
-    coalheap(M, 0, -.55, .74, .34, 110, 5, 1.46)
-    coalheap(M, 0, .55, .74, .38, 110, 8, 1.45)
+    coalheap(M, 0, -.55, .74, .34, 190, 5, 1.46)
+    coalheap(M, 0, .55, .74, .38, 190, 8, 1.45)
     M.quad([-.84, 1.46, -1.28], [-.84, 1.46, 1.28], [.84, 1.46, 1.28], [.84, 1.46, -1.28], PLASTER, tint=COAL)
     return M
 

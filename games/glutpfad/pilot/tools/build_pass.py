@@ -1507,7 +1507,7 @@ for name, fs, zone, right in (('head', head_f, 'head', False), ('mouth', mouth_f
     elif zone == 'mouth':
         p = mouth_lining(p, body, mouth_f, head_f, HS)
     elif zone == 'hand':
-        p = decimate_part(p, .14 if LEAN else sg(.40, .20), np.maximum(rim_[p.src], .5 * smoothstep(2.25, 2.7, arm_param(p.pos, name[-1])[0])))
+        p = decimate_part(p, .14 if LEAN or WHO == 'borgrim' and not ULTRA else sg(.40, .20), np.maximum(rim_[p.src], .5 * smoothstep(2.25, 2.7, arm_param(p.pos, name[-1])[0])))
     else:
         p = decimate_part(p, .45, rim_[p.src].astype(float))
     p.zone = name
@@ -1659,7 +1659,8 @@ def layer(radius, length, lift, width, lanes, depth, start=.003, share=None, flo
     for q in c:
         q['from'] = .15
     rc = [lane_rect(LANES[lanes[int(r_.integers(len(lanes)))]]['cell'], r_) for _ in c]
-    ok = [clear_of_ear(q) and not in_face(q['p']) for q in c]
+    far_ = lambda q: ((np.linalg.norm(q['p'] - HC, axis=1) > .172 * HS) & (q['p'][:, 1] > EY + .02 * HS)).any()        # a lock that stands off alone
+    ok = [clear_of_ear(q) and not in_face(q['p']) and not far_(q) for q in c]
     return round_off([q for q, o in zip(c, ok) if o], HC, .35, .45), [q for q, o in zip(rc, ok) if o]
 
 
@@ -1751,7 +1752,7 @@ if WEAR('beard'):                                # a full moustache in rows that
         if LEAN and ly_ == 1.0:
             continue
         first = ly_ < .4
-        i_ = poisson(bcand, rad * HS * ((1.24 if first else 1.42) if LEAN else sg(.85, 1.36 if WHO == 'borgrim' else 1)))
+        i_ = poisson(bcand, rad * HS * ((1.24 if first else 1.42) if LEAN else sg(.85, 1.52 if WHO == 'borgrim' else 1)))
         wd *= (1.35 if first else 1.25) if LEAN else sg(1, 1.2)
         if LEAN:                                 # fewer but longer tufts that cover each other
             L0, L1 = L0 * (1.55 if first else 1.3), L1 * (1.45 if first else 1.25)
@@ -2561,9 +2562,12 @@ def cloth_parts():
             q = Part.from_faces(nm, 'cloth_pass', V_, ff, fu, uvg.reshape(-1, 2)[I.ravel()], ck_w, normals=N_)
             q.kind, q.param, q.edge = nm, ck_m[q.src].copy(), np.minimum((1 - ck_m[q.src, 1]) * LEN_, np.minimum(ck_m[q.src, 0], 1 - ck_m[q.src, 0]) * uvg[..., 0].max())
             out.append(q)
-    c = tr_v[tr_f].mean(1)
-    lab = np.where(c[:, 0] > 0, 0, 2) + (vertex_normals(tr_v, tr_f)[tr_f].mean(1)[:, 2] < 0)
-    out.append(piece_part('trousers', tr_v, tr_f, lab, {k: (0, -1, 0) for k in range(4)}, tr_w, sg(.8, .37 if LEAN else .45)))
+    c, f_ = tr_v[tr_f].mean(1), tr_f
+    if SKIRT and WHO != 'varga':                 # the seat under a closed skirt is never seen, but would come through it in a crouch
+        f_ = tr_f[c[:, 1] < lerp(J['thighL'][1], J['shinL'][1], .34)]
+        c = tr_v[f_].mean(1)
+    lab = np.where(c[:, 0] > 0, 0, 2) + (vertex_normals(tr_v, tr_f)[f_].mean(1)[:, 2] < 0)
+    out.append(piece_part('trousers', tr_v, f_, lab, {k: (0, -1, 0) for k in range(4)}, tr_w, sg(.8, .37 if LEAN else .45)))
     return out + [p for p in parts.values() if p.material == 'cloth_pass']
 
 
@@ -3251,8 +3255,8 @@ if SKIRT:
     legs_ = legs_[legs_[:, 1] < HIP]
     CLOTH.append({'name': 'skirt', 'cols': GC, 'rows': GR, 'closed': True, 'anchor': 'hips', 'bones': GRID, 'replaces': [b for c in rig.chains for b in c['bones'] if b.startswith('skirt')],
                   'stiff': .7, 'bend': .6, 'damp': .9, 'drag': .9, 'wind': .6, 'inertia': .5, 'thickness': .012, 'capsules':
-                  [[a + s, b + s, limb_radius(legs_, a + s, b + s, *q, q=.9) + more, limb_radius(legs_, a + s, b + s, *q2, q=.9) + more] for s in 'LR' for a, b, q, q2, more in (('thigh', 'shin', (.15, .45), (.75, 1.0), .016 if SHORT else .010), ('shin', 'foot', (.0, .3), (.6, .85), .020 if SHORT else .072))]     # (the pelvis tips forward when they stand: much room, or the boots come through in front)
-                  + [['thighL', 'thighR', round(.115 * HK, 4), round(.115 * HK, 4)], ['hips', 'chest', round(.13 * HK, 4), round(.14 * HK, 4)]]})
+                  [[a + s, b + s, limb_radius(legs_, a + s, b + s, *q, q=.9) + more, limb_radius(legs_, a + s, b + s, *q2, q=.9) + more] for s in 'LR' for a, b, q, q2, more in (('thigh', 'shin', (.15, .45), (.75, 1.0), .022), ('shin', 'foot', (.0, .3), (.6, .85), .020 if SHORT else .072))]     # (the pelvis tips forward when they stand: much room, or the boots come through in front)
+                  + [['thighL', 'thighR', round(.124 * HK, 4), round(.124 * HK, 4)], ['hips', 'chest', round(.13 * HK, 4), round(.14 * HK, 4)]]})
     log('capsules', CLOTH[0]['capsules'])
 dims = {'height': HEIGHT, 'hipsY': float(P['hips'][1]), 'thighY': float(P['thighL'][1]), 'shinY': float(P['shinL'][1]), 'ankleY': float(P['footL'][1]), 'shoulderY': float(P['upperArmL'][1])}
 out = TMP + 'fast.glb' if FAST else OUT

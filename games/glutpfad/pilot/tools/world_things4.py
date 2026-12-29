@@ -149,7 +149,7 @@ def tollboard():
 
 
 def tolltrim():
-    """What makes the long house the toll: painted corner boards, door frame and shutters, a counter with its hatch, the sign, the tariff. Front z 2.6."""
+    """What makes the long house the toll: painted corner boards, door frame and shutters, a counter with its hatch hanging down, the sign, the tariff. Front z 2.6."""
     M = Mesh(506)
     z, b = 2.66, .55
     for x in (-4.47, 4.47):
@@ -157,27 +157,31 @@ def tolltrim():
     for s in (-1, 1):
         striped(M, [-1.6 + s * .66, b, z + .02], [-1.6 + s * .66, b + 2.06, z + .02], .15, .09, n=7, first=s > 0, up=(0, 0, 1), seed=s + 20)
     striped(M, [-2.45, b + 2.14, z + .02], [-.75, b + 2.15, z + .02], .17, .09, n=6, up=(0, 0, 1), seed=22)
-    # the counter over which the coins went, with a hatch that has lost a hinge
+    # the counter over which the coins went, its hatch hangs down from it
     for i in range(2):
         M.beam([1.95, b + .78, z + .14 + i * .25], [4.10, b + .79, z + .14 + i * .25], .24, .06, WOOD, tint=np.array(GREY) * (1 - .1 * i), wob=.01, seg=.6)
     for x in (2.1, 3.95):
         M.beam([x, b + .74, z + .42], [x, b + .22, z + .02], .08, .08, WOOD, tint=GREY)
     for i in range(3):
         c = np.array(WHITE if i % 2 else RED) * .85
-        M.push(2.62, b + 1.92, z + .06, 0, -.95, .10)
-        M.beam([0, -.02, .10 + i * .20], [1.18, -.02, .10 + i * .20], .195, .035, WOOD, tint=c, seg=.6, wob=.006)
+        M.push(2.46, b + .72, z + .55, 0, .10, -.07)
+        M.beam([0, -.12 - i * .20, 0], [1.18, -.12 - i * .20, 0], .195, .035, WOOD, up=(0, 0, 1), tint=c, seg=.6, wob=.006)
         M.pop()
-    M.beam([3.62, b + 1.05, z + .10], [3.68, b + 1.72, z + .46], .035, .035, WOOD, tint=SPLINT)
     tariff(M, -3.35, b + .72, z + .05, .92, 1.30, 4)
-    # the sign over the door swings no more
-    iron(M, [V(-.35, b + 2.52, z - .05), V(-.35, b + 2.58, z + .75)], .05, .03, tint=RUSTY)
-    M.push(-.35, b + 2.10, z + .48, np.pi / 2, 0, .12)
-    M.beam([-.40, 0, 0], [.40, 0, 0], .05, .62, WOOD, tint=np.array(WHITE) * .72, seg=.4)
+    # the sign of the toll on its own pole, askew
+    x, q = .55, z + 1.75
+    striped(M, [x, -.7, q], [x + .05, 3.05, q + .03], .17, n=8, seed=24)
+    M.beam([x - .10, 2.86, q + .03], [x + 1.12, 2.94, q + .03], .09, .10, WOOD, tint=GREY)
+    M.beam([x + .06, 2.36, q + .03], [x + .56, 2.88, q + .03], .06, .07, WOOD, tint=GREY)
+    M.push(x + .66, 2.36, q + .03, 0, 0, .10)
+    M.beam([-.38, 0, 0], [.38, 0, 0], .62, .05, WOOD, up=(0, 0, 1), tint=np.array(WHITE) * .72, seg=.4)
     scales(M, 0, .04, .045, .52)
-    scales(M, 0, .04, -.045, .52)
+    M.push(0, 0, 0, np.pi)
+    scales(M, 0, .04, .045, .52)
     M.pop()
-    for e in (.20, .74):
-        chain(M, [-.35, b + 2.54, z + e], [-.35, b + 2.40, z + e], .022, .007)
+    M.pop()
+    for e in (.38, .94):
+        chain(M, [x + e, 2.90, q + .03], [x + e, 2.62, q + .03], .022, .007)
     M.beam([-2.62, b - .34, z + 1.0], [-3.9, b - .34, z + 1.05], .32, .055, WOOD, tint=GREY, wob=.01)      # a bench without anybody
     for x in (-2.8, -3.7):
         M.beam([x, -.3, z + 1.02], [x, b - .36, z + 1.02], .26, .07, WOOD, up=(1, 0, 0), tint=GREY)
@@ -305,7 +309,7 @@ def gate_camp():
     limb(M, [[-2.95, 4.62, 0], [-1.0, 4.80, .03], [1.0, 4.76, -.02], [2.98, 4.66, 0]], [.12, .125, .12, .10], 9, BARK, (.88, .82, .74), .8, .08, seed=3, seg=.6, cut=True)
     for s in (-1, 1):
         ringed(M, 4.63, .20, s * 2.45, 0, 4)
-    M.push(0, 4.72, .16, 0, np.pi / 2)                                            # an old wheel is their coat of arms
+    M.push(0, 4.72, .16)                                            # an old wheel is their coat of arms
     n0 = len(M.parts)
     M.push(0, 0, 0, 0, 0, np.pi / 2)
     wo.w_wheel(M)
@@ -344,8 +348,8 @@ def leaf_camp():
         if not (1.95 < y < 2.75 and k % 5):
             z = .034 * np.cos(np.arange(13) * np.pi / 1.0 + k * np.pi) * (np.arange(13) % 2 == 1) * 1.0
             z = .036 * np.sin((xs - .30) / (stakes[1] - stakes[0]) * np.pi + np.pi / 2 + k * np.pi)
-            tube(M, np.stack([xs, y + .012 * np.sin(xs * 5 + k) + rng.uniform(-.008, .008), z], 1), rng.uniform(.016, .022), 4, WOOD, np.array([.80, .66, .50]) * rng.uniform(.65, 1.15))
-        y, k = y + .052, k + 1
+            tube(M, np.stack([xs, y + .012 * np.sin(xs * 5 + k) + rng.uniform(-.008, .008), z], 1), rng.uniform(.021, .028), 4, WOOD, np.array([.80, .66, .50]) * rng.uniform(.65, 1.15))
+        y, k = y + .068, k + 1
     rag(M, lambda u, v: np.stack([.24 + u * (W - .5) + .02 * np.sin(v * 7), 2.86 - v * 1.05, .065 + .03 * np.sin(u * 7 + v * 3)], 1), 8, 6, RAG[0], .8)
     M.beam([.10, .40, -.06], [W - .12, H - .25, -.06], .09, .05, WOOD, up=(0, 0, 1), tint=GREY, seg=1)
     return M
@@ -394,9 +398,12 @@ def gate_toll():
             for i, j in ((0, 1), (2, 3)):
                 a, b, e, f = face[i], back[i], back[j], face[j]
                 M.quad(*[a, b, e, f][::q], CUT, uv=np.array([[0, 0], [0, .5], [.4, .5], [.4, 0]])[::q] + off, tint=c * .85)
-    # the scales over the way, in a sunk field
-    M.push(0, 0, .02)
-    scales(M, 0, 5.05, .82, .92, tint=(.70, .62, .50))
+    for s in (-1, 1):                                                             # the wall on which the arch leans
+        block(M, 1.42, .48, 1.50, s * 3.46, 4.44, 0, .92, cham=.07)
+        block(M, 1.42, .52, 1.50, s * 3.46, 4.92, 0, 1.04, cham=.07)
+    # the scales over the way
+    M.push(0, 0, .06)
+    scales(M, 0, 4.98, .84, 1.05, tint=np.array(RUSTY) * .75)
     M.pop()
     for i, x in enumerate(np.arange(-3.9, 4.0, .60)):                             # course over it and what is left of the merlons
         block(M, .585, .26, 1.78, x, 5.44, 0, rng.uniform(.78, 1.02), cham=.16)
@@ -544,6 +551,7 @@ def table():
     n0 = len(M.parts)
     boulderish(M, 2.95, .34, 1.52, 44, n=(20, 6, 12), disp=.035, y0=0, edge=5.0, tint=(1.0, 1.0, .96), tex=1.6)
     for q in M.parts[n0:]:
+        q['p'][:, [0, 2]] *= (1 - .10 * np.clip((.20 - q['p'][:, 1:2]) / .20, 0, 1) ** 1.5)          # hollow below its edge
         q['p'][:, 1] += 1.06
         r = np.hypot(q['p'][:, 0] * .9, q['p'][:, 2])
         q['p'][:, 1] -= .09 * np.clip(1 - r / .34, 0, 1) ** .6 * (q['p'][:, 1] > 1.25)
@@ -588,10 +596,10 @@ def tent4(v):
             return P
         return f
     for s in (-1, 1):
-        rag(M, side(s), 40 if v == 2 else 18, 10, base, 1.6)
+        rag(M, side(s), 30 if v == 2 else 14, 8, base, 1.6)
         if v == 2:
             for flip in (False, True):
-                M.grid(lambda a, b, s=s: side(s, .014 if flip == (s < 0) else -.010)(a, .90 + .085 * b), 40, 1, THATCH, lambda a, b: (a * 12, b * .3), tint=(1.5, 1.05, .35), flip=flip)
+                M.grid(lambda a, b, s=s: side(s, .014 if flip == (s < 0) else -.010)(a, .90 + .085 * b), 30, 1, THATCH, lambda a, b: (a * 12, b * .3), tint=(1.5, 1.05, .35), flip=flip)
             continue
         for k in range(5 if v else 6):                                            # patches, sewn on from whatever there was
             u0, x0, du, dx = rng.uniform(.08, .75), rng.uniform(.10, .66), rng.uniform(.09, .20), rng.uniform(.12, .26)
@@ -614,7 +622,7 @@ def tent4(v):
             e = (1 - x) * w / 2 * .98
             q = e * (1 - u * (.42 if o < .8 else .16) * (1 - .5 * x))
             return np.stack([s * q, h * x * .95 + .02, L / 2 + .03 + np.sin(u * 3) * .10 * o * (1 - x) + .04 * np.sin(u * 13 + x * 5) * (1 - x)], 1)
-        rag(M, flap, 7, 7, np.array(base if v == 2 else RAG[(v * 2 + (s > 0)) % 6]) * .95, 1.1)
+        rag(M, flap, 6, 5, np.array(base if v == 2 else RAG[(v * 2 + (s > 0)) % 6]) * .95, 1.1)
     for z in (-L / 2 - .02, L / 2 + .10):
         limb(M, [[.05, -.3, z], [.02, 1.0, z + .02], [0, h - .04, z]], [.05, .045, .04], 7, PINEBARK, GREY, .6, .1, cut=True)
         for s in (-1, 1):
@@ -637,7 +645,7 @@ def tent4(v):
         M.pop()
     sack(M, w * .34, .02, L * .28, .22, 3 + v, (.55, .48, .40), .4)
     for s in (-1, 1):                                                              # shoes one takes off: there are none, only foot cloths
-        stones(M, [(s * (w / 2 + .12), .02, z, .11) for z in np.linspace(-L * .4, L * .4, 4)], (.7, .7, .66), seed=5 + v)
+        stones(M, [(s * (w / 2 + .12), .02, z, .11) for z in (np.linspace(-L * .4, L * .4, 3) if s > 0 else (-L * .3, L * .25))], (.7, .7, .66), seed=5 + v)
     return M
 
 
@@ -655,7 +663,7 @@ def stall4():
         x, z = (u - .5) * 3.4, -1.05 + v * 2.25
         y = 2.50 - .42 * v + .03 - .16 * np.sin(np.clip((v - .08) / .80, 0, 1) * np.pi) * (.6 + .4 * np.sin(u * np.pi)) - .28 * np.clip(v - .90, 0, 1) * 4 * (.7 + .3 * np.sin(u * 22))
         return np.stack([x, y, z], 1)
-    rag(M, sail, 18, 9, (.66, .60, .48), 1.8)
+    rag(M, sail, 14, 8, (.66, .60, .48), 1.8)
     for u0, v0, du, dv, t in ((.12, .3, .16, .25, RAG[1]), (.55, .45, .20, .22, (.60, .13, .10)), (.78, .15, .12, .2, RAG[3])):
         M.grid(lambda a, b: sail(u0 + a * du, v0 + b * dv) + V(0, .015, 0), 4, 4, SCAN, lambda a, b: (.52 + .4 * a, .52 + .4 * b), tint=t)
         q = M.parts[-1]
@@ -892,7 +900,7 @@ def passshrine():
         y += h
     block(M, 1.08, .12, .94, 0, y, 0, 1.0, LICHEN, cham=.25)
     y0 = y + .12                                                                   # 1.33
-    block(M, .92, .98, .16, 0, y0, -.30, .72, LICHEN, cham=.10)
+    M.box(.92, .98, .14, 0, y0, -.30, LICHEN, wob=.004, cham=.05, seg=.3, tint=np.ones(3) * .72, tex=1.5)
     for s in (-1, 1):
         for k in range(3):
             block(M, .17, .32, .74, s * .385, y0 + k * .325, 0, rng.uniform(.86, 1.06), LICHEN, cham=.12)

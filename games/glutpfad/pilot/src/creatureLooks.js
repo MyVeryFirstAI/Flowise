@@ -96,12 +96,12 @@ export const looks = {
   fen: {
     dress: dresser('fen', FEN, shared(tall, () => [0, 1, 0])),
     wear(a, body, dt) {
-      const s = known(a, body, body.tpl.def.spread ?? 0.07, body.tpl.def.boss ? [[1, 1, 1]] : FEN_TONES, body.tpl.def.boss ? 0.72 : 0.58), u = s.own?.uState?.value; if (!u) return; ends(a, body);
+      const s = known(a, body, body.tpl.def.spread ?? 0.07, body.tpl.def.boss ? [[1, 1, 1]] : FEN_TONES, body.tpl.def.dim ?? (body.tpl.def.boss ? 0.72 : 0.58)), u = s.own?.uState?.value; if (!u) return; ends(a, body);
       const w = windup(a), boss = body.tpl.def.boss, wild = boss && a.phase >= 1 ? 1 : 0;
       s.hot = Math.max(w * 0.9, damp(s.hot, 0, 3.5, dt)); s.pulse += dt * (boss ? 1.5 + 1.6 * wild : 2.1);
       const beat = boss ? 0.62 + 0.38 * Math.pow(0.5 + 0.5 * Math.sin(s.pulse), 3) + 0.14 * Math.pow(0.5 + 0.5 * Math.sin(s.pulse - 0.9), 6) : 0.85 + 0.15 * Math.sin(s.pulse) * Math.sin(s.pulse * 0.37 + 1);          // hers beats like a tired heart
       s.quiet = damp(s.quiet, a.alive ? 0 : 1, 0.9, dt);
-      u.x = s.bright * beat * (1 + (boss ? 1.1 : 1.8) * s.hot + 0.45 * wild) * (1 - (boss ? 0.55 : 0.9) * s.quiet);
+      u.x = (body.tpl.def.glow ?? 1) * s.bright * beat * (1 + (boss ? 1.1 : 1.8) * s.hot + 0.45 * wild) * (1 - (boss ? 0.55 : 0.9) * s.quiet);
       const at = a.corpseTime ?? 1.6;
       u.y = a.alive ? 0 : boss ? smooth(at - 0.2, at + 0.9, a.deadT ?? 0) : smooth(0.35, at + 0.5, a.deadT ?? 0);
     },

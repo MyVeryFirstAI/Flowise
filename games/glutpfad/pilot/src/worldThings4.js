@@ -68,12 +68,12 @@ export function createThings4(ctx) {
     const who = kit.signs.n++, front = frontOf(part(`singer${v}`)), keep = new Map(), q = new THREE.Vector3();
     const skin = (x, y) => { const key = `${Math.round(x * 40)},${Math.round(y * 40)}`; if (!keep.has(key)) keep.set(key, front(x, y)); return q.set(x, y, Math.max(keep.get(key), 0) + 0.016).applyMatrix4(m).toArray(); };
     const [y0, y1, h] = CUT[v], n = Math.round((y1 - y0) / (h * 1.25)), lean = [0, 0.012, 0.055][v];
-    for (let j = 0; j < n; j++) { const y = y0 + (j + 0.5) * (y1 - y0) / n, t = j / n; kit.signs.sign(i * 5 + j * 3, lean * y + (hash(i + j * 2.7) - 0.5) * 0.10, y - h / 2, h, 0.020, t * 0.8, who, skin); if (j) kit.signs.line([[lean * y - 0.10, y - h * 0.66], [lean * y + 0.10, y - h * 0.66]], 0.013, t * 0.8, who, skin); }
+    for (let j = 0; j < n; j++) { const y = y0 + (j + 0.5) * (y1 - y0) / n, t = j / n; kit.signs.sign(i * 5 + j * 3, lean * y + (hash(i + j * 2.7) - 0.5) * 0.10, y - h / 2, h, 0.026, t * 0.8, who, skin); if (j) kit.signs.line([[lean * y - 0.10, y - h * 0.66], [lean * y + 0.10, y - h * 0.66]], 0.013, t * 0.8, who, skin); }
     let glow = -1; steps.push((dt) => { const d = Math.hypot((G.player?.pos.x ?? 1e9) - p.x, (G.player?.pos.z ?? 1e9) - p.z), to = 0.10 + 0.05 * Math.sin(U.uTime.value * 0.6 + i * 1.7) + 0.62 * smooth(13, 3.5, d); glow = glow < 0 ? to : glow + (to - glow) * Math.min(1, dt * 1.6); kit.signs.k.value[who] = glow; });
   });
 
   // ── the camp
-  of('tent').forEach((p, i) => { put(`tent4${p.v % 3}`, p.x, p.z, p.yaw, { s: p.s, drape: 0.5, tint: [0.96, 1.06, 0.84, 1, 1.10][i % 5] }); soil(p.x + Math.sin(p.yaw) * 1.6, p.z + Math.cos(p.yaw) * 1.6, 3.4, 0.85); kit.block(p.x, p.z, 3.6, 4.4, p.yaw); });
+  of('tent').forEach((p, i) => { put(`tent4${p.v % 3}`, p.x, p.z, p.yaw, { s: p.s, drape: 0.5, tint: [0.96, 1.06, 0.84, 1, 1.10][i % 5] }); soil(p.x + Math.sin(p.yaw) * 1.6, p.z + Math.cos(p.yaw) * 1.6, 3.4, 0.85); kit.block(p.x, p.z, 3.6, 4.4, p.yaw, 2.6); });
   for (const p of of('market_stall')) { put('stall4', p.x, p.z, p.yaw, { drape: 0.2 }); soil(p.x, p.z, 3.2, 0.85); kit.block(p.x, p.z, 3.6, 2.6, p.yaw); }
   for (const p of of('anvil')) { put('anvil4', p.x, p.z, p.yaw); soil(p.x, p.z, 1.8, 0.7); }
   const cook = byId('campfire').find((o) => o.id === 'kochfeuer');

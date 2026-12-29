@@ -77,6 +77,15 @@ def moss_mats(size=(1024, 1024), **kw):
     return {'cloth_moss': dict(color=a, alphaMode='MASK', alphaCutoff=.42, doubleSided=True, roughness=.85, quality=74)}
 
 
+def dark_moss():
+    m = moss_mats()
+    a = np.array(m['cloth_moss']['color'], dtype=np.float32)
+    top = 255. if a.max() > 1.5 else 1.
+    a[..., :3] = np.clip(a[..., :3] * [.50, .56, .50], 0, top)
+    m['cloth_moss']['color'] = a.astype(np.asarray(moss_mats()['cloth_moss']['color']).dtype)
+    return m
+
+
 def on_surface(S, spots, pull=.6):
     """Move points onto the surface along the gradient."""
     p = np.array([V(*s) for s in spots])
@@ -213,20 +222,29 @@ def schrat():
         t = P.tag
         inside = np.clip(t('in'), 0, 1)
         w = wood(P)
-        col = mixed(bark(P), (wood(P, C(.62, .50, .36), .6), t('root', 'fist')), (wood(P, C(1.15, .88, .58), .5), t('split')), (wood(P, C(.16, .11, .07)), inside), (wood(P, C(1.5, 1.35, 1.0), .3), t('tooth')))
+        # one old trunk: dark wet bark, moss only where rain falls on it, raw wood where he strikes
+        fist = np.clip(t('fist') * 1.2, 0, 1)
+        raw = wood(P, C(1.50, 1.20, .84), .6)
+        grey = lerp(C(.55, .47, .39), C(.72, .62, .51), smoothstep(.3, .7, P.noise(2.2, 2, 98))[:, None])
+        old = bark(P)
+        old = (old[0] * grey, old[1], old[2])
+        col = mixed(old, (wood(P, C(.50, .39, .28), .6), t('root')), (raw, fist), (wood(P, C(1.15, .88, .58), .5), t('split')), (wood(P, C(.16, .11, .07)), inside), (wood(P, C(1.5, 1.35, 1.0), .3), t('tooth')))
         fu = P.noise(40, 2, 91)
         rings = .5 + .5 * np.sin(np.linalg.norm(P.p * [1, 0, 1] - [.55, 0, 0], axis=1) * 330)
         col = mixed(col, ((lerp(C(.30, .19, .09), C(.50, .40, .26), (rings * .6 + fu * .4)[:, None]), .001 * rings, np.full(len(fu), .8)), t('fungus')))
         solid = 1 - np.clip(t('eye', 'tooth', 'in', 'fungus') * 1.5, 0, 1)
-        col = mixed(col, (lichen(P), lichen_mask(P, .55) * solid * t('bark', 'plate', 'split')), (moss(P), moss_mask(P, solid, .60) * np.clip(t('bark', 'plate', 'hump') + .5 * t('root', 'fist'), 0, 1)), (moss(P), t('hump') * .85))
+        rain = smoothstep(.34, .74, P.up + (P.noise(4, 3, 31) - .5) * .55 + (P.noise(17, 2, 32) - .5) * .30) * smoothstep(1.0, 1.35, P.p[:, 1])
+        m = moss(P)
+        green = (lerp(C(.017, .026, .006), C(.070, .094, .020), (P.noise(150, 2, 41) * .7 + P.noise(30, 2, 42) * .3)[:, None] ** 1.4), m[1], m[2])
+        col = mixed(col, (lichen(P), lichen_mask(P, .16) * solid * t('bark', 'plate') * .75), (green, rain * solid * (1 - fist)), (green, t('hump') * smoothstep(-.1, .5, P.up) * .85))
         low = smoothstep(.62, .05, P.p[:, 1] + (P.noise(6, 3, 95) - .5) * .55)
-        col = mixed(col, (mud(P), low * .92 * solid), (mud(P), t('fist') * smoothstep(.72, .50, P.p[:, 1] + (P.noise(9, 2, 96) - .5) * .2) * .7))
+        col = mixed(col, (mud(P), low * .92 * solid), (mud(P), fist * smoothstep(.62, .46, P.p[:, 1] + (P.noise(9, 2, 96) - .5) * .2) * .35))
         c, h, r = col
         wet = smoothstep(.45, .7, P.noise(3.5, 2, 97)) * .35 + low * .3                          # the fen drips from him
         r = np.clip(r - wet * .45, .16, 1)
-        c = c * (1 - .35 * wet)[:, None]
+        c = c * (1 - .35 * wet * (1 - .7 * fist))[:, None]
         e = t('eye')
-        glow = (C(.95, .80, .32)[None] * (e * smoothstep(.0, .5, e))[:, None]) + C(.10, .075, .02) * (inside * smoothstep(2.22, 2.12, P.p[:, 1]) * smoothstep(2.0, 2.1, P.p[:, 1]) * (P.p[:, 2] > .2))[:, None]
+        glow = (C(.95, .80, .32)[None] * (e * smoothstep(.0, .5, e))[:, None]) + C(.42, .43, .13) * (inside * (.30 + .70 * smoothstep(1.98, 2.06, P.p[:, 1])) * smoothstep(2.26, 2.14, P.p[:, 1]) * smoothstep(1.78, 1.90, P.p[:, 1]) * (P.p[:, 2] > .02) * (.35 + .65 * smoothstep(.35, .65, P.noise(13, 2, 99))))[:, None]
         return lerp(c, C(.30, .25, .12), e[:, None]), h, r, glow
 
     cards = Cards(rig, 3)
@@ -239,8 +257,8 @@ def schrat():
             bones.append(b + ('L' if s > 0 else 'R') if b in ('upperArm', 'foreArm') else b)
     ps, ns = on_surface(S, pts)
     for i, (p, n, b) in enumerate(zip(ps, ns, bones)):
-        lane = (0, 0, 1, 0, 2)[i % 5]
-        for k in range(2):
+        lane = (0, 0, 1, 0, 1)[i % 5]
+        for k in range(2 if b.startswith('upper') or b == 'chest' else i % 2):
             cards.add(p - n * .02 + g.normal(size=3) * .02 + V(0, .02, 0), (n[0] * .15 + g.uniform(-.1, .1), -1, n[2] * .15 + g.uniform(-.1, .1)), g.uniform(.26, .50), g.uniform(.16, .28), lane, b, n + g.normal(size=3) * .3, 3, bow=.05)
     for x in np.linspace(-.18, .18, 6):                                 # beard under the mouth
         cards.add((x, 1.86, .36 - x * x * 3), (x * .3, -1, .10), g.uniform(.26, .46), .15, (1, 0, 1, 1, 0, 1)[int((x + .18) / .073)], 'head', (x * 2, .1, 1), 3, bow=.04)
@@ -249,7 +267,7 @@ def schrat():
         cards.add((g.uniform(-.24, .30), 2.04, -.22 + g.uniform(-.10, .06)), (math.cos(a) * .35, 1, math.sin(a) * .3 - .1), g.uniform(.34, .58), g.uniform(.14, .22), 3, 'chest', (math.sin(a), .2, math.cos(a)), 3, bow=.10, part=(0, 1))
     dens = lambda p: 1 + .8 * ((p[:, 1] > 1.84) & (p[:, 2] > .16) & (np.abs(p[:, 0]) < .30))
     prot = lambda v: .55 * ((v[:, 1] > 1.80) & (v[:, 2] > .14) & (np.abs(v[:, 0]) < .30)) + .25 * (v[:, 1] < .9) * (np.abs(v[:, 0]) > .32)
-    finish(S, OUT, box, (.0130, .0070), 10800, relief, paint, [cards.part()], moss_mats(), density=dens, protect=prot, rounds=9, soft=.016, extras={'mire': 1}, debug=OUT.replace('.glb', ''))
+    finish(S, OUT, box, (.0130, .0070), 10800, relief, paint, [cards.part()], dark_moss(), density=dens, protect=prot, rounds=9, soft=.016, extras={'mire': 1}, debug=OUT.replace('.glb', ''))
 
 
 # ---- Moorkriecher -----------------------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 //     play1     an automatic player from the first step to the lamp house (real script, real controls, story difficulty)
 //     play2     … from there to the orchard           play3  … to the hill          play4  … the chief, the fire, the gate, closing screen
 //     defeat    the hero falls, gets up at the checkpoint, twice; nothing is left behind
+//     travel    from the end of the chapter before over the camp into this one, there and back
 //     again     closing screen → "Noch einmal", then "Anderer Held": two runs, same memory
 //     shots     budgets, old figures and faces in every shot of every cutscene; --slice 1/3 … 3/3 splits it
 //     places    budgets and traces of the old look at 14 places in 2 directions
@@ -166,21 +167,19 @@ const PARTS = {
       say(await press(s, 'Anderer Held') && await until(s, "document.querySelector('#ui .gp-select')", 9000), '"Anderer Held" leads to the choice'); quiet(s);
     } finally { await s.close(); }
   },
-  /** From the end of chapter 1 over the camp into chapter 2 and back to chapter 1: the journey goes on, nothing of the other land stays behind. */
+  /** From the end of the chapter before (--chapter 3: of chapter 2) over the camp into this one, back and here again: the journey goes on, nothing of the other land stays behind. */
   async travel() {
-    const s = await open({ hero, beat: 104, chapter: 1 }), G = (js) => s.page.evaluate(`(() => { const G = window.__pilot.G; return ${js}; })()`), trail = [];
+    const N = Math.max(2, Number(args.chapter) || 2), s = await open({ hero, beat: { 2: 104, 3: 81, 4: 82, 5: 120 }[N], chapter: N - 1 }), G = (js) => s.page.evaluate(`(() => { const G = window.__pilot.G; return ${js}; })()`), trail = [];
     const settle = () => s.page.evaluate(async () => { const P = window.__pilot; P.skip(); await P.everybody(); await P.step(1 / 30, 30); P.follow(); P.draw(2); });
     try {
       await settle(); trail.push(await s.page.evaluate(mem));
-      const r = await s.page.evaluate(play, { to: 999, limit: 240 }); say(!!r.end, `chapter 1 ends after ${r.seconds} s`);
+      const r = await s.page.evaluate(play, { to: 999, limit: 240 }); say(!!r.end, `chapter ${N - 1} ends after ${r.seconds} s`);
       const level = await G('G.profile.level');
-      say(await press(s, 'Weiter: Kapitel 2') && await until(s, "document.querySelector('#ui .gp-camp') || /camp/.test(G.state)", 60000), 'the way on leads to the camp');
-      say(await s.page.evaluate(() => { const b = [...document.querySelectorAll('#ui button')].filter((x) => x.offsetParent && /Weiterreisen|Aufbrechen|Weiter/.test(x.textContent)).pop(); b?.click(); return !!b; }) && await until(s, "!G.game.loading && G.chapter?.id === 'ch02' && G.script.running", 150000), 'and from there into chapter 2');
-      say(await G("G.profile.chapterIndex === 1 && G.profile.completed.includes(0) && !G.profile.flags.finished") && (await G('G.profile.level')) >= level, `the hero is the same, level ${level}`);
+      say(await press(s, `Weiter: Kapitel ${N}`) && await until(s, "document.querySelector('#ui .gp-camp') || /camp/.test(G.state)", 60000), 'the way on leads to the camp');
+      say(await s.page.evaluate(() => { const b = [...document.querySelectorAll('#ui button')].filter((x) => x.offsetParent && /Weiterreisen|Aufbrechen|Weiter/.test(x.textContent)).pop(); b?.click(); return !!b; }) && await until(s, "!G.game.loading && G.chapter?.id === 'ch0" + N + "' && G.script.running", 150000), `and from there into chapter ${N}`);
+      say(await G(`G.profile.chapterIndex === ${N - 1} && G.profile.completed.includes(${N - 2}) && !G.profile.flags.finished`) && (await G('G.profile.level')) >= level, `the hero is the same, level ${level}`);
       await settle(); const a = await s.page.evaluate(() => window.__pilot.audit()); say(!Object.keys(a.old).length, `no old thing${Object.keys(a.old).length ? `: ${JSON.stringify(a.old).slice(0, 300)}` : ''}`); trail.push(await s.page.evaluate(mem));
-      await s.page.evaluate(async () => { const P = window.__pilot; await P.G.game.playChapter(0); }); await settle(); trail.push(await s.page.evaluate(mem));
-      await s.page.evaluate(async () => { const P = window.__pilot; await P.G.game.playChapter(1); }); await settle(); trail.push(await s.page.evaluate(mem));
-      for (const n of [0, 1]) { await s.page.evaluate(async (n) => { const P = window.__pilot; await P.G.game.playChapter(n); }, n); await settle(); trail.push(await s.page.evaluate(mem)); }        // what stays once is kept for later; what stays every time is lost
+      for (const n of [N - 2, N - 1, N - 2, N - 1]) { await s.page.evaluate(async (n) => { const P = window.__pilot; await P.G.game.playChapter(n); }, n); await settle(); trail.push(await s.page.evaluate(mem)); }        // what stays once is kept for later; what stays every time is lost
       say(trail[5].t <= trail[3].t + 3 && trail[5].g <= trail[3].g + 6 && Math.abs(trail[5].objects - trail[3].objects) < 60, `there and back leaves nothing behind: ${trail.map(text).join(' → ')}`); quiet(s);
     } finally { await s.close(); }
   },

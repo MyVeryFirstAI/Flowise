@@ -63,8 +63,8 @@ export function createKit(ctx, more = {}) {
     lowest(x, z, r) { let y = bed(x, z); for (let a = 0; a < 6.2; a += 0.785) y = Math.min(y, bed(x + Math.cos(a) * r, z + Math.sin(a) * r)); return y; },
     /** Light on the ground and warm light for people from something that burns here. */
     shine(x, y, z, strength = 0.5, r = 4.4, k = 0.42, lit = () => true) { lamps.push({ x, z, r, k, nx: 0, nz: 0 }); flames.push({ x, y, z, strength, lit }); },
-    /** Keeps plants and stones out. */
-    block(x, z, w, d, yaw = 0) { blockers.push(item(x, H(x, z), z, yaw, 1, 1, { yaw, w, d })); },
+    /** Keeps plants and stones out. under: no boulder of the old world is drawn this near (inside a tent). */
+    block(x, z, w, d, yaw = 0, under = 0) { blockers.push(item(x, H(x, z), z, yaw, 1, 1, { yaw, w, d, under })); },
   };
 
   /** Planks along a deck of the level ({ from, to, y(t) }, see openGround): their upper side is where feet stand. wide: metres; each 0.38 m one board. */
