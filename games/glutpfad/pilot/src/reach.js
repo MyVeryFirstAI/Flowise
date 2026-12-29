@@ -11,11 +11,11 @@ const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK =
 export function createReach() {
   let parts = null, world = null, sees = null;
   const slim = new WeakSet();
-  /** Countries with many people far off (group.userData.crowd = metres, chapter 4) on high: there these lose their shadows (the soft spot under them stays); from two fifths of it on the shadows of hair and gear, which lie within that of the body, and the blended ends of the hair. */
+  /** Countries with many people far off (group.userData.crowd = metres, chapter 4) on high: there these lose their shadows (the soft spot under them stays); from a third of it on the shadows of hair and gear, which lie within that of the body, and the blended ends of the hair. */
   function folk(camera, lim) {
-    for (const a of G.npcs) {
+    for (const folks of [G.npcs, G.enemies]) for (const a of folks) {
       const b = a.visual?.real; if (!b?.meshes) continue;
-      const d = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z), was = b.distant ?? 0, far = d > lim + (was > 1 ? -1.5 : 1.5) ? 2 : d > lim * 0.4 + (was ? -0.7 : 0.7) ? 1 : 0;
+      const d = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z), was = b.distant ?? 0, far = d > lim + (was > 1 ? -1.5 : 1.5) ? 2 : d > lim * 0.32 + (was ? -0.6 : 0.6) ? 1 : 0;
       if (far || was) for (const m of b.meshes) m.castShadow = far < 2 && b.casting !== false && !!m.userData.solid && !(far && LITTLE.test(m.name));
       if (far || was) for (const m of b.meshes) for (const o of m.parent?.children ?? []) if (o.userData.soft) o.layers.mask = far ? 0 : m.layers.mask;       // made late, by the first picture: looked for each time
       b.distant = far;

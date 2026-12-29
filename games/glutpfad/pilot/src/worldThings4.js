@@ -36,7 +36,7 @@ export function createThings4(ctx) {
     kit.flames.push({ x, y: y + 1.1, z, strength: 0.12, lit: () => !!item && !taken });
     steps.push((dt) => {
       const now = G.script?.beatIndex ?? 0;
-      if (Math.abs(now - step) <= 1) for (const q of Object.values(level.objects ?? {})) if (q !== item && q.type === 'pickup' && q.kind === 'schlüssel' && !q.state.taken && Math.hypot(q.x - x, q.z - z) < 1) { item = q; taken = false; q.group?.traverse((c) => c.layers.disableAll()); }      // the old lump that floats
+      if (Math.abs(now - step) <= 1) for (const q of Object.values(level.objects ?? {})) if (q !== item && q.type === 'pickup' && q.kind === 'schlüssel' && (!q.state.taken || !item) && Math.hypot(q.x - x, q.z - z) < 1) { item = q; taken = false; q.group?.traverse((c) => c.layers.disableAll()); }      // the old lump that floats
       if (item?.state.taken) taken = true; else if (!item) taken = now > step; else if (now < step) item = null;
       gone = taken ? (!item || far(o) > NEAR_SNAP ? 1 : Math.min(1, gone + dt / 0.35)) : 0; m.gone = gone >= 1; if (m.gone || (!m.mesh.visible && shown >= 0)) return; shown = 1;
       const t = U.uTime.value, q = at(0, 0.10 * gone, 0.12 * gone, 0.25 * Math.sin(t * 0.9) * Math.sin(t * 0.37), 0, 0.10 * Math.sin(t * 2.1) * Math.sin(t * 0.41) + 0.02, 1 - 0.7 * gone); m.pose(() => q);

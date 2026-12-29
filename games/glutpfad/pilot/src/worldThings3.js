@@ -189,7 +189,7 @@ export function createThings3(ctx) {
     let item0 = null, taken = false, k = -1, shown = -1, gone = 0;
     steps.push((dt) => {
       const now = G.script?.beatIndex ?? 0;
-      if (Math.abs(now - r.step) <= 1) for (const q of Object.values(level.objects ?? {})) if (q !== item0 && q.type === 'pickup' && q.kind === 'glutmoos' && !q.state.taken && Math.hypot(q.x - r.x, q.z - r.z) < 0.8) { item0 = q; taken = false; q.group?.traverse((c) => c.layers.disableAll()); }      // the old lump that floats; after a defeat there is a new one
+      if (Math.abs(now - r.step) <= 1) for (const q of Object.values(level.objects ?? {})) if (q !== item0 && q.type === 'pickup' && q.kind === 'glutmoos' && (!q.state.taken || !item0) && Math.hypot(q.x - r.x, q.z - r.z) < 0.8) { item0 = q; taken = false; q.group?.traverse((c) => c.layers.disableAll()); }      // the old lump that floats; after a defeat there is a new one
       if (item0?.state.taken) taken = true; else if (!item0) taken = now > r.step; else if (now < r.step) item0 = null;
       const bright = item0 && !taken ? 0.86 + 0.14 * Math.sin(U.uTime.value * 1.7 + i * 2) : 0.42;
       k = k < 0 ? bright : k + (bright - k) * Math.min(1, dt * 2.5); gone = taken ? (far(o) > NEAR_SNAP || !item0 ? 1 : Math.min(1, gone + dt / 0.9)) : 0;

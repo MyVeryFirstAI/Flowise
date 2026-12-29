@@ -267,7 +267,7 @@ export async function createThings5(ctx) {
       let item0 = null, taken = false, gone = 0; const lit = { k: 1 }; glows.push({ x, y: H(x, z) + 0.7, z, r: 6, k: 1.5, c: BLUE, on: () => lit.k });
       steps.push((dt) => {
         const now = G.script?.beatIndex ?? 0;
-        if (Math.abs(now - step) <= 1) for (const q of Object.values(objects)) if (q !== item0 && q.type === 'pickup' && q.kind === 'runenstein' && !q.state.taken && Math.hypot(q.x - x, q.z - z) < 0.8) { item0 = q; taken = false; q.group?.traverse((c) => c.layers.disableAll()); }
+        if (Math.abs(now - step) <= 1) for (const q of Object.values(objects)) if (q !== item0 && q.type === 'pickup' && q.kind === 'runenstein' && (!q.state.taken || !item0) && Math.hypot(q.x - x, q.z - z) < 0.8) { item0 = q; taken = false; q.group?.traverse((c) => c.layers.disableAll()); }
         if (item0?.state.taken) taken = true; else if (!item0) taken = now > step; else if (now < step) item0 = null;
         gone = taken ? Math.min(1, gone + dt / 0.5) : 0; lit.k = 1 - gone; m.gone = gone >= 1; sign.visible = !m.gone && far(o) < 60; if (m.gone || far(o) > 60) return;
         const t = U.uTime.value, e = Math.max(0.02, 1 - gone); m.pose(() => _m.makeTranslation(0, 0.30 + 0.035 * Math.sin(t * 1.8 + i) + 0.3 * gone, 0).multiply(_n.makeRotationY(t * 0.7)).multiply(new THREE.Matrix4().makeScale(e, e, e))); sign.matrix.copy(m.base).multiply(_m); sign.matrixWorldNeedsUpdate = true;
