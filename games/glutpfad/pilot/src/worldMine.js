@@ -122,16 +122,16 @@ const ROCK = /* glsl */`
     float rime = smoothstep(0.05, 0.6, gN.y + (mids.a - 0.5) * 0.9 + (1.0 - under * 0.12) * 0.15) * smoothstep(9.0, 1.0, over) + 0.5 * smoothstep(0.62, 0.78, mids.r); stone = mix(stone, mix(slate, vec3(0.36, 0.41, 0.48), clamp(rime, 0.0, 0.85)), pit);
   }
   if (glass > 0.01) {                                               // the grotto: dark blue glass, smooth, with pale veins
-    float vein2 = smoothstep(0.045, 0.0, abs(mids.a - 0.52)) * smoothstep(0.35, 0.65, soft.r); stone = mix(stone, mix(vec3(0.022, 0.036, 0.075), vec3(0.075, 0.095, 0.17), smoothstep(0.3, 0.75, soft.a * 0.5 + mids.g * 0.5)) * (0.7 + 2.2 * grey) + vec3(0.10, 0.15, 0.26) * vein2, glass * 0.92); nq *= 1.0 - 0.6 * glass;
+    float vein2 = smoothstep(0.045, 0.0, abs(mids.a - 0.52)) * smoothstep(0.35, 0.65, soft.r); stone = mix(stone, mix(vec3(0.007, 0.030, 0.072), vec3(0.022, 0.090, 0.19), smoothstep(0.3, 0.75, soft.a * 0.5 + mids.g * 0.5)) * (0.7 + 2.2 * grey) + vec3(0.06, 0.15, 0.26) * vein2, glass * 0.98); nq *= 1.0 + 0.5 * glass;
   }
   stone = mix(stone, vec3(0.017, 0.018, 0.021) + grey * 0.09, seam);
   stone *= mix(1.0, 0.62, smoothstep(1.6, 0.1, over + (mids.a - 0.5) * 1.3));                       // coal dust and tread
   stone *= mix(1.0, 0.72, smoothstep(1.7, 0.2, under + (soft.a - 0.5) * 2.0));                      // soot
   stone *= 1.0 - 0.45 * clamp(wet, 0.0, 1.0);
-  gWet = max(max(wet * (1.0 - 0.5 * hall), seam * 0.8), glass * 0.95);
+  gWet = max(max(wet * (1.0 - 0.5 * hall), seam * 0.8), glass * 0.5);
   float ao = vK.x;
   diffuseColor.rgb = stone * ao;
-  vec3 bent = normalize(gN * 0.50 + flatN * (0.72 - 0.42 * hall) + nq * (0.85 - 0.3 * gWet) + vec3(cw, sw, cw) * cos(line) * stroke * 0.10);
+  vec3 bent = normalize(gN * 0.50 + flatN * (0.72 - 0.42 * hall - 0.62 * glass) + nq * (0.85 - 0.3 * gWet) + vec3(cw, sw, cw) * cos(line) * stroke * 0.10);
 `;
 /** The floor: trodden grit, slabs of the rock itself, pebbles at the walls and under the rails, coal dust, water in the low spots, snow where it falls in. */
 const FLOOR = /* glsl */`

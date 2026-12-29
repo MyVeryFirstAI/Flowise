@@ -171,14 +171,14 @@ export function createSqueezer(renderer) {
       for (let i = 0; i < looks.length; i++) {
         const from = Math.floor(i / cols) * LOOK * across + (i % cols) * LOOK * 4;
         for (let y = 0; y < LOOK; y++) part.set(back.subarray(from + y * across, from + y * across + LOOK * 4), y * LOOK * 4);
-        judge(part, looks[i], Math.max(width, height) >> looks[i][1] <= 16 ? TINY : FINE);
+        judge(part, looks[i], Math.max(width, height) >> looks[i][1] <= 16 ? TINY : FINE, Math.max(width, height) >> looks[i][1] <= 4);
       }
       const e = gl.getError(); if (e) throw new Error(`squeeze: WebGL error ${e}`);
       good = true;
       return to;
     } finally { gl.bindFramebuffer(gl.FRAMEBUFFER, null); for (const t of [page, seen, good ? null : to]) if (t) gl.deleteTexture(t); }
   }
-  function judge(d, where, most) {
+  function judge(d, where, most, single = false) {                  // single: all of a costume in one block, loud colours side by side; no fault of the chip
     const n = d.length / 4, shift = [0, 0, 0]; let sum = 0, far = 0;
     for (let i = 0; i < d.length; i += 4) {
       let worst = 0;
@@ -187,7 +187,7 @@ export function createSqueezer(renderer) {
       if (d[i + 3] < 254) throw new Error(`squeeze: holes at ${where}`);
     }
     const mean = sum / n / 3, off = Math.max(...shift.map((x) => Math.abs(x) / n));
-    if (mean > most.mean || off > most.shift || far / n > most.share) throw Object.assign(new Error(`squeeze: not the same picture (${mean.toFixed(1)}, ${off.toFixed(1)}, ${(far / n).toFixed(3)}) at ${where}`), { mild: mean < 24 && off < 8 });
+    if (mean > most.mean || off > most.shift || far / n > most.share) throw Object.assign(new Error(`squeeze: not the same picture (${mean.toFixed(1)}, ${off.toFixed(1)}, ${(far / n).toFixed(3)}) at ${where}`), { mild: single || mean < 24 && off < 8 });
     if (most === FINE) press.worst = { mean: Math.max(press.worst.mean, mean), shift: Math.max(press.worst.shift, off), share: Math.max(press.worst.share, far / n) };
   }
   const atOnce = (work) => { for (;;) { const r = work.next(); if (r.done) return r.value; } };

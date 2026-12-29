@@ -29,7 +29,7 @@ export const SCENES = {
   } },
   106: { faces: { hero: 'milo' }, shots: {
     0: { on: 'hero', of: 'milo', ang: 24, H: 0.72, fov: 28, up: -0.06, x: -0.1, y: 0.28, push: 0.98 },
-    1: { on: 'milo', of: 'hero', two: 'hero', share: 0.45, ang: 72, H: 1.8, fov: 32, up: 0.0, x: 0, y: 0.12, push: 0.95, focus: 'hero', lantern: 0.4 },
+    1: { on: 'milo', turn: 26, ang: 0, H: 1.9, fov: 32, up: 0.3, x: -0.32, y: -0.02, push: 0.93, focus: 'hero', lantern: 0.4 },
     2: { on: 'milo', turn: 26, ang: 0, H: 0.62, fov: 28, up: -0.06, x: 0.1, y: 0.28, push: 0.95, mood: { milo: 'tender' }, lantern: 0.5 },
     3: { on: 'milo', turn: 30, ang: 0, H: 2.4, fov: 34, up: 0.2, x: -0.08, y: 0.06, push: 1.1, focus: 'milo', lantern: 0.4 },
   } },

@@ -11,6 +11,16 @@ const FAR = { high: 130, ultra: 160 }, SHADE = 34, SHADE_THINGS = 45, LANDMARK =
 export function createReach() {
   let parts = null, world = null, sees = null;
   const slim = new WeakSet();
+  /** Countries with many people far off (group.userData.crowd = metres, chapter 4) on high: there these lose their shadows (the soft spot under them stays) and the blended ends of their hair. */
+  function folk(camera, lim) {
+    for (const a of G.npcs) {
+      const b = a.visual?.real; if (!b?.meshes) continue;
+      const far = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z) > lim + (b.distant ? -1.5 : 1.5);
+      if (far) for (const m of b.meshes) m.castShadow = false; else if (b.distant) for (const m of b.meshes) m.castShadow = b.casting !== false && !!m.userData.solid;
+      if (far || b.distant) for (const m of b.meshes) for (const o of m.parent?.children ?? []) if (o.userData.soft) o.layers.mask = far ? 0 : m.layers.mask;       // made late, by the first picture: looked for each time
+      b.distant = far;
+    }
+  }
   const collect = (root) => {
     parts = []; world = root; sees = root.userData.sees ?? null;          // chapter 5: rock hides whole tunnels
     root.traverse((o) => {
@@ -30,12 +40,13 @@ export function createReach() {
     update(camera, root) {
       if (!root) return;
       if (root !== world) collect(root);
-      const ultra = isUltra(), far = ultra ? FAR.ultra : FAR.high, me = camera.position, who = G.player?.pos ?? me;
+      const ultra = isUltra(), far = ultra ? FAR.ultra : FAR.high, me = camera.position, who = G.player?.pos ?? me, crowd = ultra ? 0 : root.userData.crowd ?? 0;
+      if (root.userData.crowd) folk(camera, (crowd || 1e9) * Math.max(1, 38 / (camera.fov || 38)));      // a long lens brings them near
       for (const c of parts) {
         c.at.copy(c.center).applyMatrix4(c.o.matrixWorld);
         const edge = (p) => Math.hypot(c.at.x - p.x, c.at.z - p.z) - c.r;
         if (sees) c.o.visible = edge(me) < far && sees(c.at.x, c.at.z, c.r); else if (c.cell) c.o.visible = edge(me) < far || c.at.z > LANDMARK;
-        c.o.castShadow = ultra && !c.cell || Math.min(edge(me), edge(who)) < (ultra ? SHADE_THINGS : SHADE);
+        c.o.castShadow = ultra && !c.cell || Math.min(edge(me), edge(who)) < (ultra ? SHADE_THINGS : crowd ? crowd + 6 : SHADE);
       }
       if (!ultra) for (const a of G.enemies) { const b = a.visual?.real; if (b?.meshes && !slim.has(b) && FOES.test(a.visual.id)) plain(b); }
     },

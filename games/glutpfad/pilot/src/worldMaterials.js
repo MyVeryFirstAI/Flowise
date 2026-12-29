@@ -628,7 +628,7 @@ varying vec2 vU; varying vec3 vC; varying float vFade; varying float vWarm; vary
 const LEAF_UNI = ['uSoft', 'uFeet', 'uPress', 'uTime', 'uEye', 'uGrassFar', 'tMask', 'tLit', 'uMask', 'tPlants', 'uSight', 'uWarm', 'uFlick'];
 
 /** Colour of leaves and grass in the lands of single chapters. */
-const LEAF_TONE = { marsh: { grass: '0.98, 0.86, 0.62', tree: '0.88, 0.84, 0.70' }, heath: { grass: '1.02, 0.90, 0.72', tree: '0.86, 0.86, 0.74' } };
+const LEAF_TONE = { marsh: { grass: '0.98, 0.86, 0.62', tree: '0.88, 0.84, 0.70' }, heath: { grass: '1.02, 0.90, 0.72', tree: '0.68, 0.67, 0.84' } };
 /** kind: 'tree' (crowns), 'bush' (ferns, shrubs, weeds) or 'grass' (shrinks away with distance, coloured like the ground). */
 export function leafMaterial(kind, through = 0.6, tilt = false, pictures = null) {          // tilt: iU holds the slope of the ground instead of another picture
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });

@@ -89,7 +89,7 @@ T = {
                  hood='down', bracers=True, quiver='arrows', bow=True, hair='back', beard='short', left='grip', right='half'),
     'raeuber': dict(woman=False, rig='raeuber', h=1.77, belt=.110, hem=None, sleeve='cuff', cuff=1.86, wide=.105, vest='open', cape=dict(open=.52, top=.012, len=lambda a: .34 + .035 * np.sin(a * 4 + 1) + .025 * np.cos(a * 9), pleats=9, deep=.019, slope=.12, off=.012),
                     scarf=True, hood='up', pauldron='L', hair='short', beard='full', left='half', right='grip', sword=True),
-    'schuetze': dict(woman=True, rig='raeuber_schuetze', h=1.70, belt=.155, hem='knee', hemup=.13, sleeve='cuff', cuff=1.86, wide=.080, scarf=True, bracers=True, quiver='bolts', hair='tail', band=True, left='half', right='grip', crossbow=True),
+    'schuetze': dict(woman=True, rig='raeuber_schuetze', h=1.70, belt=.155, hem='knee', hemup=.13, sleeve='cuff', cuff=1.86, wide=.080, vest='laced', scarf=True, bracers=True, quiver='bolts', hair='tail', band=True, left='half', right='grip', crossbow=True),
     'schlaeger': dict(woman=False, rig='raeuber_schlaeger', h=1.99, belt=.100, hem=None, sleeve='bare', cuff=.30, wide=.02, vest='open', scarf=True, pauldron='L', door=True, club=True, hair='crest', beard='short', left='grip', right='grip'),
     'prisoner': dict(woman=False, rig='prisoner', h=1.72, belt=.100, hem=None, sleeve='rolled', cuff=1.30, wide=.10, wraps=True, hair='wild', beard='full', rope=True, left='half', right='half'),
     'varga': dict(woman=True, rig='varga', h=1.85, belt=.150, hem='shin', hemup=-.10, split=True, sleeve='cuff', cuff=1.86, wide=.075, vest='plate', cape=dict(open=.80, behind=1.05, top=.012, len=lambda a: .98 + .05 * np.sin(a * 3 + 1) - .25 * np.exp(-((np.abs(a) - .8) / .35) ** 2), pleats=11, deep=.024, slope=.10, off=.010, rows=15, to=1.25),
@@ -2183,7 +2183,7 @@ SKINS_ = {
                      eye=((.44, .49, .52), (.21, .27, .31)), eyered=.60),
     'varga': dict(mix=(.58, .34, .08), tone=(.610, .400, .305), hand=.93, nose=.75, cheek=.70, freckles=.55, tired=.50, folds=.95, brow=.48, lines=.32, lips=(.575, .300, .260), lip=.60, scalp=(.50, .95), stubble=None, browc=.72, fine=1.7, age=.18, grime=.8, deep=.00092,
                   eye=((.40, .52, .46), (.18, .30, .25)), eyered=.40),
-    'borgrim': dict(mix=(.36, .60, .04), tone=(.475, .335, .255), hand=.90, nose=.75, cheek=.40, freckles=.15, tired=.80, folds=1.25, brow=.70, lines=.42, lips=(.560, .320, .275), lip=.45, scalp=(.55, .95), stubble=(.36, .25, .18), shade=(.88, .86, .85), browc=.80, fine=2.5, age=.55, grime=1.7, deep=.00130,
+    'borgrim': dict(mix=(.36, .60, .04), tone=(.440, .335, .262), hand=.92, nose=.60, cheek=.25, freckles=.15, tired=.80, folds=1.25, brow=.70, lines=.42, lips=(.560, .320, .275), lip=.45, scalp=(.55, .95), stubble=(.36, .25, .18), shade=(.88, .86, .85), browc=.80, fine=2.5, age=.55, grime=1.7, deep=.00130,
                     eye=((.50, .42, .26), (.27, .20, .11)), eyered=.60)}
 K = SKINS_[WHO]
 K.update(nose=K['nose'] * .55, cheek=K['cheek'] * .65)
@@ -2373,7 +2373,7 @@ def paint_skin(size, ao=None):
     dirt = np.where(head, dirt * .20 * (1 - lips), np.where(hand, dirt * .7 + .12 + K['grime'] * np.clip(lines, 0, .06) * 14 + K['grime'] * .3 * smoothstep(2.35, 2.75, tW), dirt * .3))
     col = lerp(col, col * np.array([.50, .43, .37]), np.clip(dirt * .62, 0, .85)[..., None])
     if WHO == 'borgrim':                         # soot in every fold
-        so_ = head * smoothstep(.50, .74, fbm(q * 21 + 2, 4, 71).reshape(size, size)) * .42 + (head | hand) * np.clip(lines, 0, .06) * 8
+        so_ = head * smoothstep(.50, .74, fbm(q * 21 + 2, 4, 71).reshape(size, size)) * .55 + (head | hand) * np.clip(lines, 0, .06) * 8
         rub = fbm(np.stack([q[:, 0] * 9 + 4, q[:, 1] * 24, q[:, 2] * 12], 1), 4, 77).reshape(size, size)          # wiped across brow and cheeks with the back of a hand
         so_ = so_ + smoothstep(.47, .66, rub) * (g(.030, .042, .080, .034) + g(-.042, -.030, .070, .030) * .9 + g(.046, -.022, .064, .022) * .7) * .75
         so_ = so_ + hand * smoothstep(.50, .74, rub) * .40
@@ -2526,7 +2526,8 @@ def cloth_parts():
         lab = np.where(m, np.where((c - ax) @ hinge > 0, k, k + 1), lab)
         down[k] = down[k + 1] = J['hand' + s] - J['upperArm' + s]
         if CAPE:                                 # under the cloak; when the arm goes up nothing can come through
-            hidden |= m & (t < .33)
+            top = V(sd * .75, .65, 0) - norm(J['foreArm' + s] - J['upperArm' + s]) * np.dot(V(sd * .75, .65, 0), norm(J['foreArm' + s] - J['upperArm' + s]))
+            hidden |= m & (t < .33) & ((c - ax) @ norm(top) > -.012)      # its underside shows when the bow is raised
         if WEAR('bracers'):
             hidden |= m & (t > 1.47)
         hidden |= m & (t > T_CUFF + .01) & (np.linalg.norm(c - ax, axis=1) < .12)
@@ -2672,7 +2673,7 @@ LEATHER, SCUFF = Textile('brown_leather', .20), Textile('fabric_leather_02', .40
 COL = {'irla': dict(shirt=(.560, .520, .430), vest=(.170, .205, .245), skirt=(.245, .272, .295), cape=(.360, .182, .118), scarf=(.560, .400, .155), trousers=(.225, .200, .165)),
        'arnt': dict(shirt=(.430, .405, .340), vest=(.245, .165, .105), cape=(.205, .225, .155), hood=(.190, .205, .145), trousers=(.250, .215, .165)),
        'raeuber': dict(shirt=(.480, .430, .340), vest=(.265, .175, .112), cape=(.420, .335, .195), hood=(.375, .300, .180), scarf=(.500, .165, .115), trousers=(.235, .205, .165)),
-       'schuetze': dict(shirt=(.250, .340, .330), skirt=(.250, .340, .330), scarf=(.480, .160, .110), trousers=(.270, .230, .175)),
+       'schuetze': dict(shirt=(.315, .325, .310), vest=(.225, .152, .102), skirt=(.255, .270, .262), scarf=(.330, .135, .098), trousers=(.255, .220, .170)),
        'schlaeger': dict(shirt=(.400, .350, .265), vest=(.250, .160, .100), scarf=(.470, .155, .110), trousers=(.215, .200, .180)),
        'prisoner': dict(shirt=(.420, .385, .310), trousers=(.260, .235, .190), wraps=(.400, .365, .295)),
        'varga': dict(shirt=(.300, .260, .220), vest=(.40, .40, .41), skirt=(.330, .090, .070), cape=(.355, .085, .065), scarf=(.560, .400, .160), trousers=(.170, .150, .135)),
@@ -2681,7 +2682,7 @@ COL = {'irla': dict(shirt=(.560, .520, .430), vest=(.170, .205, .245), skirt=(.2
 PATCH = {'irla': [('cape', .30, .55, .046, .040, .15, (.30, .215, .13), SACK, 0), ('skirt', .115, .45, .046, .050, -.12, (.300, .325, .350), HERR, 1)],
          'arnt': [('cape', .24, .60, .052, .046, .2, (.27, .20, .12), SACK, 0), ('trousers', .115, KNEE + .02, .048, .060, .08, (.300, .245, .165), LEATHER, 1), ('trousers', -.115, KNEE + .02, .048, .060, -.05, (.300, .245, .165), LEATHER, 1)],
          'raeuber': [('cape', .20, .58, .055, .048, .2, (.470, .150, .110), HERR, 0), ('cape', .52, .40, .050, .062, -.12, (.190, .310, .310), WOOL, 0), ('cape', .80, .66, .048, .044, .1, (.32, .26, .17), SACK, 0), ('trousers', .125, KNEE + .03, .050, .062, .08, (.30, .24, .17), SACK, 1), ('trousers', -.09, HIP - .16, .045, .055, -.1, (.185, .195, .200), WOOL, 1)],
-         'schuetze': [('skirt', .110, .50, .044, .052, .1, (.420, .335, .200), SACK, 1), ('trousers', -.10, KNEE + .02, .044, .055, -.1, (.20, .19, .18), WOOL, 1), ('skirt', -.05, .55, .050, .050, .2, (.400, .150, .110), HERR, -1)],
+         'schuetze': [('skirt', .110, .50, .044, .052, .1, (.420, .335, .200), SACK, 1), ('trousers', -.10, KNEE + .02, .044, .055, -.1, (.20, .19, .18), WOOL, 1), ('skirt', -.05, .55, .050, .050, .2, (.300, .140, .105), HERR, -1)],
          'schlaeger': [('trousers', .150, KNEE + .03, .058, .070, .08, (.33, .26, .17), SACK, 1), ('trousers', -.11, HIP - .18, .052, .062, -.1, (.400, .150, .110), HERR, 1), ('vest', .10, Y_NECK - .24, .050, .055, .1, (.330, .235, .150), LEATHER, -1)],
          'prisoner': [('trousers', .11, KNEE + .04, .046, .055, .1, (.34, .29, .21), SACK, 1), ('trousers', -.10, HIP - .15, .046, .056, -.1, (.19, .20, .21), WOOL, 1)],
          'varga': [('cape', .30, .80, .070, .060, .15, (.250, .075, .060), WOOL, 0), ('cape', .62, .55, .055, .070, -.1, (.420, .335, .200), SACK, 0)],
@@ -2739,8 +2740,11 @@ def paint_cloth(k, L):
         L.h += (n2 - .5) * .0009
     if k in ('shirt', 'collar', 'cuff', 'roll'):
         body_ = COL['shirt']
-        wool = WHO == 'schuetze'
-        base(WOOL if wool else LINEN, body_, .8 if wool else 1.0, k_=.75 if WHO in ('raeuber', 'prisoner', 'schlaeger') else .5)
+        guard = WHO == 'schuetze'
+        base(LINEN, body_, 1.0, k_=.8 if WHO in ('raeuber', 'prisoner', 'schlaeger', 'schuetze') else .5)
+        if guard:                                # weeks behind a barricade: earth and sweat
+            L.tint((.60, .52, .42), smoothstep(.44, .72, L.noise(8, 4, 91)) * .7)
+            L.cover((.200, .165, .125), smoothstep(.58, .80, L.noise(15, 4, 92)) * .45)
         if WHO == 'borgrim':                     # sweat, coal dust and holes of sparks
             L.tint((.46, .39, .33), smoothstep(.42, .70, L.noise(7, 4, 91)) * .85)
             L.cover((.075, .062, .054), smoothstep(.54, .80, L.noise(13, 4, 92)) * .60)
@@ -2831,10 +2835,13 @@ def paint_cloth(k, L):
                 L.cover((.500, .365, .150), np.exp(-((fe - e_) / w_) ** 6) * .80 * smoothstep(.25, .45, n1))
         if WHO in ('schuetze', 'varga'):         # the border of the toll house: brass-coloured braid, half torn off
             on_ = smoothstep(.40, .52, L.noise(5, 3, 77))
-            L.cover((.520, .385, .180), np.exp(-((fe - .060) / .010) ** 6) * .85 * on_)
+            L.cover((.520, .385, .180) if WHO == 'varga' else (.340, .265, .150), np.exp(-((fe - .060) / .010) ** 6) * .85 * on_)
             L.h += .0010 * np.exp(-((fe - .060) / .010) ** 6) * on_
         dust = (1 - smoothstep(.0, .26, fe + (n1 - .5) * .22))
-        L.cover((.270, .220, .165), np.clip(dust * .60, 0, .62))
+        L.cover((.270, .220, .165), np.clip(dust * (.85 if WHO == 'schuetze' else .60), 0, .75))
+        if WHO == 'schuetze':
+            L.tint((.55, .47, .38), smoothstep(.46, .74, L.noise(8, 4, 91)) * .7)
+            L.cover((.42, .39, .33), np.exp(-(fe / .006) ** 2) * n1 * .7)
         if WHO == 'borgrim':
             L.cover((.055, .038, .028), smoothstep(.780, .800, L.noise(80, 2, 41)) * .9)
     if k == 'apron':                             # forge leather: scorched, greasy, bright where the anvil rubs
@@ -2874,7 +2881,9 @@ def paint_cloth(k, L):
         L.h += .0009 * np.sin(v * 24 + 7 * n1)
         ash(L, 1.0)
     if k in ('scarf', 'scarf_end'):
-        base(HERR, COL['scarf'], .9, .40)
+        base(HERR, COL['scarf'], 1.3 if WHO == 'schuetze' else .9, .40)
+        if WHO == 'schuetze':
+            L.tint((.56, .50, .44), smoothstep(.42, .72, L.noise(12, 4, 91)) * .7)
         L.h += .0009 * np.sin(v * 34 + 9 * n1)
         L.tint((.55, .47, .40), smoothstep(.45, .75, n1) * .5)
         ash(L, .5)

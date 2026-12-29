@@ -64,28 +64,38 @@ const [, , , , , , BIRCH, , , PINE] = KINDS.keys(), DEAD = KINDS.length, PINE_B 
 export const MORE_KINDS = ['dead', 'pineB', 'birchB'];
 let bones = null; const dead = () => (bones ??= growDead(23));
 /** A tree the wind has pushed over for eighty years: leans the further the higher, its lee side longer than its windward side, lower than its sisters. */
-function bend(part, H, lean, low) {
+function bend(part, H, lean, low, wide = 0.45) {
   if (!part) return part;
   const pos = part.pos.slice();
-  for (let i = 0; i < pos.length; i += 3) { const t = Math.max(0, pos[i + 1]) / H, x = pos[i], y = pos[i + 1]; pos[i] = (x > 0 ? x * (1 + 0.45 * Math.min(1, t)) : x * (1 - 0.42 * Math.min(1, t))) + lean * H * t * t; pos[i + 1] = y * (1 - low * Math.min(1, t)) - 0.10 * lean * Math.max(0, x) * t; }
+  for (let i = 0; i < pos.length; i += 3) { const t = Math.max(0, pos[i + 1]) / H, x = pos[i], y = pos[i + 1]; pos[i] = (x > 0 ? x * (1 + wide * Math.min(1, t)) : x * (1 - 0.42 * Math.min(1, t))) + lean * H * t * t; pos[i + 1] = y * (1 - low * Math.min(1, t)) - 0.10 * lean * Math.max(0, x) * t; }
   return { ...part, pos };
 }
-const bentOf = (p, H, lean, low) => ({ ...p, leaf: bend(p.leaf, H, lean, low), solid: bend(p.solid, H, lean, low) }), topOf = (p) => { let h = 1; for (const o of [p.leaf, p.solid]) if (o) for (let i = 1; i < o.pos.length; i += 3) h = Math.max(h, o.pos[i]); return h; };
+/** Holes in a crown: whole clumps of leaves are missing, more on the windward side. */
+function airy(leaf, share) {
+  const { pos, index } = leaf, keep = [];
+  for (let i = 0; i < index.length; i += 6) {
+    let x = 0, y = 0, z = 0; const n = Math.min(6, index.length - i); for (let k = 0; k < n; k++) { const v = index[i + k] * 3; x += pos[v] / n; y += pos[v + 1] / n; z += pos[v + 2] / n; }
+    if (noise(x * 1.15 + y * 0.83, z * 1.15 - y * 0.71, 103) > share + (x < 0 ? 0.07 : -0.03)) for (let k = 0; k < n; k++) keep.push(index[i + k]);
+  }
+  return { ...leaf, index: new index.constructor(keep), tris: keep.length / 3 };
+}
+const birchOf = (p) => { const o = bentOf(p, tall.birch, 0.26, 0.08, 0.10); return { ...o, leaf: airy(o.leaf, 0.46) }; };
+const bentOf = (p, H, lean, low, wide) => ({ ...p, leaf: bend(p.leaf, H, lean, low, wide), solid: bend(p.solid, H, lean, low, wide) }), topOf = (p) => { let h = 1; for (const o of [p.leaf, p.solid]) if (o) for (let i = 1; i < o.pos.length; i += 3) h = Math.max(h, o.pos[i]); return h; };
 let tall = null;
 export function growKinds(parts, forest) {
   tall = { pine: topOf(parts.pine_0), birch: topOf(parts.birch_0), dead: 12 };
-  for (const [l, look] of [['_0', FULL], ['_1', { ...HALF, leaves: 1, size: 1 }]]) { parts[`dead${l}`] = bentOf(dress(dead(), look, { tone: 1.3 }), 12, 0.20, 0.12); parts[`pineB${l}`] = bentOf(parts[`pine${l}`], tall.pine, 0.24, 0.22); parts[`birchB${l}`] = bentOf(parts[`birch${l}`], tall.birch, 0.30, 0.25); }
+  for (const [l, look] of [['_0', FULL], ['_1', { ...HALF, leaves: 1, size: 1 }]]) { parts[`dead${l}`] = bentOf(dress(dead(), look, { tone: 1.3 }), 12, 0.20, 0.12); parts[`pineB${l}`] = bentOf(parts[`pine${l}`], tall.pine, 0.24, 0.22); parts[`birchB${l}`] = birchOf(parts[`birch${l}`]); }
   forest.dead ??= forest.fir_c.map((f) => ({ ...f, size: [f.size[0] * 0.7, f.size[1] * 0.75], off: f.off * 0.7 }));
-  forest.pineB ??= forest.pine.map((f) => ({ ...f, size: [f.size[0] * 1.05, f.size[1] * 0.80] })); forest.birchB ??= forest.birch.map((f) => ({ ...f, size: [f.size[0] * 1.05, f.size[1] * 0.78] }));
+  forest.pineB ??= forest.pine.map((f) => ({ ...f, size: [f.size[0] * 1.05, f.size[1] * 0.80] })); forest.birchB ??= forest.birch.map((f) => ({ ...f, size: [f.size[0] * 0.82, f.size[1] * 0.92] }));
 }
-export const growFine = (more) => { more.dead_u = bentOf(dress(dead(), FINE, { tone: 1.3 }), 12, 0.20, 0.12); more.pineB_u = bentOf(more.pine_u, tall.pine, 0.24, 0.22); more.birchB_u = bentOf(more.birch_u, tall.birch, 0.30, 0.25); };
+export const growFine = (more) => { more.dead_u = bentOf(dress(dead(), FINE, { tone: 1.3 }), 12, 0.20, 0.12); more.pineB_u = bentOf(more.pine_u, tall.pine, 0.24, 0.22); more.birchB_u = birchOf(more.birch_u); };
 export const things = scattered;
 const reaches = new Map();
-const camp = (z) => z > 392 && z < 466;
-/** Around the camp eleven people, four tents and the gate are in the picture at once: there the country turns coarse sooner. */
+const camp = (z) => z > 392 && z < 512;
+/** Around the camp and in the court eleven people, four tents, the gates and a fight are in the picture at once: there the country turns coarse sooner. */
 export const reach = (R, { x, z } = { x: 0, z: 0 }) => {
-  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.3, mid: R.mid * 0.45, shade: R.shade * 0.42, grass: R.grass * 0.56, cover: R.cover * 0.60, rock: 0, litter: 0 }]);
-  return reaches.get(R)[camp(z) ? 1 : 0];
+  if (!reaches.has(R)) reaches.set(R, [{ ...R, mid: R.mid * 0.95, shade: R.shade * 0.9, grass: R.grass * 0.92 }, { ...R, near: R.near * 0.3, mid: R.mid * 0.45, shade: R.shade * 0.42, grass: R.grass * 0.56, cover: R.cover * 0.60, rock: 0, litter: 0 }, { ...R, near: R.near * 0.45, mid: R.mid * 0.55, shade: R.shade * 0.50, grass: R.grass * 0.62, cover: R.cover * 0.66, rock: 0, litter: 0 }]);
+  return reaches.get(R)[!camp(z) ? 0 : z < 466 ? 1 : 2];
 };
 
 /** Trees that block the way stand where the level has them; of its thickets beyond the rim only a few remain, the heath is open. */
@@ -115,6 +125,7 @@ export function plantWood(level, houses, land) {
 export function createForest(c) {
   const { level, group, own, parts, clear, land } = c, T = level.terrain, H = (x, z) => T.heightAt(x, z), mat = fenMaterial(own, 0.25), crowds = [], woods = [];
   const K = (part, cap, name) => { const o = plantCrowd(own, group, part, mat, cap, name); crowds.push(o); return o; }, wood = (part, cap, name) => { const o = plantCrowd(own, group, part, c.solidI(), cap, name); crowds.push(o); woods.push(o); return o; };
+  group.userData.crowd = 22;                                   // reach.js: people and things farther off throw no shadow on high
   const kinds = {
     bent: { near: K(tuft(7, 0.80, 0.62, 4, { rows: 2, out: 0.20, wind: 1.0, tint: [0.95, 0.98, 0.95] }), 520, 'bent'), far: K(tuft(7, 0.95, 0.62, 1, { rows: 1, out: 0, wind: 0.9, tint: [0.90, 0.94, 0.92], foot: 0.8 }), 2200, 'bentFar'), reach: 0.8, turn: 12, rare: true },
     gorse: { near: K(tuft(5, 1.55, 1.25, 5, { rows: 3, out: 0.10, wind: 0.22, tint: [1.65, 1.6, 1.4], foot: 0.6 }), 90, 'gorse'), far: K(tuft(5, 1.7, 1.25, 2, { rows: 1, out: 0, wind: 0.2, tint: [1.65, 1.6, 1.4], foot: 0.7 }), 420, 'gorseFar'), reach: 2.2, turn: 18 },

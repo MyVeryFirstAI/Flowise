@@ -32,10 +32,32 @@ const LOOKS = {
     hanne: {}, schuetze: {},
     any: [{ other: 1, cloth: [1.05, 0.92, 0.80], hair: [0.65, 0.62, 0.62], size: 1.02 }, { other: 0.45, cloth: [0.88, 0.90, 1.06], hair: [1.4, 1.0, 0.7], size: 0.98 }],
   },
-  villager_f: { gerda: { cloth: [0.80, 1.02, 0.86], hair: [2.3, 2.2, 1.9], size: 1.02 } },                     // chapter 4: not Grete, though she wears her dress
+  villager_f: { gerda: { cloth: [0.70, 0.74, 0.68], stains: 1, hair: [2.3, 2.2, 1.9], size: 1.02 } },          // chapter 4: not Grete, though she wears her dress
   raeuber_schlaeger: { any: [{}, { cloth: [0.88, 0.94, 1.02], hair: [1.6, 1.25, 0.9], skin: [0.95, 0.93, 0.92], size: 0.98 }] },
   prisoner: { any: [{}, { cloth: [0.86, 0.94, 1.04], hair: [0.65, 0.6, 0.6] }, { cloth: [1.05, 0.93, 0.84], hair: [1.3, 1.2, 1.1] }] },
 };
+
+/** Old kitchen stains and washed-out dye on the cloth of one person; same draw call, one more small program. */
+function stain(m) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = function (shader, r) {
+    before.call(this, shader, r);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', /* glsl */`
+        float stH(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+        float stN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 e = vec2(0.0, 1.0);
+          return mix(mix(mix(stH(i), stH(i + e.yxx), f.x), mix(stH(i + e.xyx), stH(i + e.yyx), f.x), f.y), mix(mix(stH(i + e.xxy), stH(i + e.yxy), f.x), mix(stH(i + e.xyy), stH(i + e.yyy), f.x), f.y), f.z); }
+        void main() {`)
+      .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
+        { vec3 c = diffuseColor.rgb, p = vRest + 7.0; float a = stN(p * 9.0) * 0.6 + stN(p * 23.0) * 0.4, b = stN(p * 34.0) * 0.65 + stN(p * 80.0) * 0.35;
+          c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), 0.52);
+          c *= mix(vec3(1.0), vec3(0.60, 0.51, 0.40), smoothstep(0.32, 0.80, a) * 0.95);
+          c *= mix(vec3(1.0), vec3(0.46, 0.36, 0.26), smoothstep(0.52, 0.86, b) * 0.55);
+          diffuseColor.rgb = c; }`);
+  };
+  m.customProgramCacheKey = function () { return `${key.call(this)}-stain`; };
+  m.needsUpdate = true;
+}
 const done = new WeakSet(), turns = {};
 
 /** @param {object} visual the figure (actor.visual), dressed already  @param {string} [who] his name in the story  @param {object} [keep] where his turn is remembered, so that he looks the same when he is dressed again */
@@ -52,6 +74,7 @@ export function vary(visual, who, keep = {}) {
   for (const m of real.materials) {
     const t = /_own/.test(m.name) ? o.own : /^cloth/.test(m.name) ? o.cloth : /^hair/.test(m.name) ? o.hair : /^skin/.test(m.name) ? o.skin : null;
     if (t) { m.color.r *= t[0]; m.color.g *= t[1]; m.color.b *= t[2]; }
+    if (o.stains && /^cloth/.test(m.name)) stain(m);
   }
   if (o.size !== 1 && !visual.userSized) { visual.userSized = true; real.rig.group.scale.multiplyScalar(o.size); }
 }

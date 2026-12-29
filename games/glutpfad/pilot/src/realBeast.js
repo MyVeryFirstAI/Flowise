@@ -127,6 +127,7 @@ const FUR_VERT = /* glsl */`
 /** Whose dark rim belongs to a standing man of 1.75 m fades from the feet up: a wolf is lower. */
 const lower = (f, high) => f.replace('vRest.y / 1.75', `vRest.y / ${high.toFixed(2)}`);
 
+const keptFur = new Map();
 function beastMaterial(src, effects, own, soft = false) {
   const mat = createRealMaterial(src, effects, { ash: true, cold: true, soft }), hair = mat.userData.kind === 'hair', u = mat.userData.uniforms, compile = mat.onBeforeCompile, key = mat.customProgramCacheKey;
   Object.assign(u, own);
@@ -191,6 +192,7 @@ export class BeastBody {
       o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.6, 0), 2.2);
     });
     this.materials = [...made.values()]; this.skeletons = [skeleton];
+    for (const m of this.meshes) if (m.material.userData.softMaterial) m.material.onBeforeRender(null, null, null, null, m);      // the thin ends join now, not with the first picture: the curtain (or post.warm) links their shader, too
     this.faces = this.meshes.filter((m) => m.morphTargetDictionary);
     this.joints = JOINTS.map((n) => this.bones[n]);
     // names that cameras, shade and dust ask for
@@ -639,7 +641,13 @@ export class BeastBody {
   dispose() {
     if (this.active) this.setActive(false);
     bodies.delete(this);
-    for (const m of this.materials) { m.userData.softMaterial?.dispose(); m.dispose(); }
+    // the thin ends of the fur get their material with the first picture that shows them: one of a kind stays, or its shader would go with the
+    // last wolf seen and be built anew for the next one, in the middle of the fight
+    for (const m of this.materials) {
+      const soft = m.userData.softMaterial;
+      if (soft && !keptFur.has(this.tpl.id) && this.group.getObjectByProperty('material', soft)) { keptFur.set(this.tpl.id, soft); soft.dispose = () => {}; }
+      soft?.dispose(); m.dispose();
+    }
     for (const s of this.skeletons) s.dispose();
   }
 }
