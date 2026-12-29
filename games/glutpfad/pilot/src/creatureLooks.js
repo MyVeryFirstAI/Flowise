@@ -15,7 +15,7 @@ const FEN = /* glsl */`
           float rPeat = smoothstep(0.0, 0.22, uState.y * 1.5 - rUp - 0.30 * rN);
           diffuseColor.rgb *= uTone;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.016, 0.012, 0.0085) * (0.6 + 0.9 * rN), rPeat * 0.94);
-          roughnessFactor = mix(roughnessFactor, 0.16 + 0.25 * rN, rPeat);
+          roughnessFactor = mix(max(roughnessFactor, 0.55), 0.62 + 0.25 * rN, rPeat); rWet = 1.0 - 0.75 * rPeat;
           totalEmissiveRadiance *= uState.x * (1.0 - rPeat);
         }`;
 const SLAG = /* glsl */`
@@ -38,8 +38,9 @@ function dresser(name, code, extra) {
     mat.onBeforeCompile = (shader, renderer) => {
       compile(shader, renderer); Object.assign(shader.uniforms, u);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec4 uState;                                  // strength of the light, how far gone, height, time\nuniform vec3 uTone, uHeart; uniform float uAmber;')
+        .replace('#include <common>', '#include <common>\nuniform vec4 uState;                                  // strength of the light, how far gone, height, time\nuniform vec3 uTone, uHeart; uniform float uAmber; float rWet = 1.0;')
         .replace(/float rCut = (?!uDead)([^;]+);/, 'float rCut = uFade < 0.22 ? ($1) * 0.22 : 0.0;')                                            // they sink as a whole, nothing dissolves
+        .replace('#include <lights_fragment_begin>', 'float rSheen = 0.55 * rWet; material.specularColor *= rSheen; material.specularColorBlended *= rSheen; material.specularF90 *= rSheen;       // the open sky must not lie on them like frost\n#include <lights_fragment_begin>')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${code}`);
       if (soft) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal *= faceDirection;                       // hanging moss is lit like the body behind it')
         .replace('#include <alphatest_fragment>', `{
@@ -48,7 +49,7 @@ function dresser(name, code, extra) {
         }
         #include <alphatest_fragment>`);
     };
-    mat.customProgramCacheKey = () => `${name}-1-${soft ? 's' : ''}${key()}`;
+    mat.customProgramCacheKey = () => `${name}-2-${soft ? 's' : ''}${key()}`;
     return mat;
   };
 }
@@ -58,15 +59,15 @@ const tall = (tpl) => tpl.def.tall ?? tpl.rest[4].y * 1.15;
 
 /** What differs between figures of one kind: size, shade, and how bright they glow. */
 const born = new Map();
-function meet(actor, body, spread, tones) {
+function meet(actor, body, spread, tones, dim) {
   const id = body.tpl.id, n = born.get(id) ?? 0, a = frac(n * 0.618034 + 0.37), b = frac(n * 0.414214 + 0.61), t = tones[n % tones.length]; born.set(id, n + 1);
   const own = body.materials[0]?.userData.uniforms, s = { own, body, seed: a, pulse: b * 6, hot: 0, tone: t, quiet: 0, bright: 0.8 + 0.4 * b };
-  if (own?.uTone) own.uTone.value.setRGB(...t).multiplyScalar(0.90 + 0.20 * b);
+  if (own?.uTone) own.uTone.value.setRGB(...t).multiplyScalar((0.90 + 0.20 * b) * dim);
   if (!body.tpl.def.boss) body.vary ? body.vary({ size: 1 + spread * (a - 0.5) * 2, seed: a }) : body.rig.group.scale.multiplyScalar(1 + spread * (a - 0.5) * 2);
   return s;
 }
 const seen = new WeakMap();
-const known = (actor, body, spread, tones) => { let s = seen.get(actor); if (!s || s.body !== body) seen.set(actor, s = meet(actor, body, spread, tones)); return s; };
+const known = (actor, body, spread, tones, dim = 1) => { let s = seen.get(actor); if (!s || s.body !== body) seen.set(actor, s = meet(actor, body, spread, tones, dim)); return s; };
 /** 0 … 1 while he winds up for a blow. */
 const windup = (a) => { const act = a.act ? a._act : null, up = act?.def?.windup ?? 0; return a.alive && up && act.t < up ? clamp(act.t / up, 0, 1) : 0; };
 
@@ -94,7 +95,7 @@ export const looks = {
   fen: {
     dress: dresser('fen', FEN, shared(tall, () => [0, 1, 0])),
     wear(a, body, dt) {
-      const s = known(a, body, body.tpl.def.spread ?? 0.07, body.tpl.def.boss ? [[1, 1, 1]] : FEN_TONES), u = s.own?.uState?.value; if (!u) return; ends(a, body);
+      const s = known(a, body, body.tpl.def.spread ?? 0.07, body.tpl.def.boss ? [[1, 1, 1]] : FEN_TONES, body.tpl.def.boss ? 0.72 : 0.58), u = s.own?.uState?.value; if (!u) return; ends(a, body);
       const w = windup(a), boss = body.tpl.def.boss, wild = boss && a.phase >= 1 ? 1 : 0;
       s.hot = Math.max(w * 0.9, damp(s.hot, 0, 3.5, dt)); s.pulse += dt * (boss ? 1.5 + 1.6 * wild : 2.1);
       const beat = boss ? 0.62 + 0.38 * Math.pow(0.5 + 0.5 * Math.sin(s.pulse), 3) + 0.14 * Math.pow(0.5 + 0.5 * Math.sin(s.pulse - 0.9), 6) : 0.85 + 0.15 * Math.sin(s.pulse) * Math.sin(s.pulse * 0.37 + 1);          // hers beats like a tired heart

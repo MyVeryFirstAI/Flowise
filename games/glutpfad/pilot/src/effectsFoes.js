@@ -24,7 +24,7 @@ void main() { vAt = uv; vWorld = position; vRise = aRise; gl_Position = projecti
 const WARN_FRAG = /* glsl */`
 layout(location = 1) out highp vec4 fxExtra;                 // second output of post.js, see effects.js
 #define FX_MAIN main
-uniform sampler2D uGrain; uniform vec3 uColor; uniform vec4 uDim; uniform float uShape, uGrow, uShow, uTime, uSeed, uFriend;
+uniform sampler2D uGrain; uniform vec3 uColor; uniform vec4 uDim; uniform float uShape, uGrow, uShow, uTime, uSeed, uFriend; uniform vec4 uTone;
 varying vec2 vAt; varying vec3 vWorld; varying float vRise;
 /** What stands over the rim, so that tall grass cannot hide it: low licks of heat (metres along, height 0..1). */
 void skirt() {
@@ -32,6 +32,7 @@ void skirt() {
   float n = texture2D(uGrain, vec2(s * 0.42 + uSeed, h * 0.16 - t * 0.42)).r, m = texture2D(uGrain, vec2(s * 1.15 - uSeed, h * 0.38 - t * 0.85)).g;
   float tall = 0.28 + 0.62 * uGrow, k = n * 0.62 + m * 0.38 + 0.10 - (h / tall) * 0.52, lick = smoothstep(0.30, 0.62, k) * smoothstep(1.0, 0.7, h), veil = exp(-h * 5.0) * 0.10;
   vec3 c = mix(uColor * 0.9, vec3(1.0, 0.50, 0.14), 0.55 * lick) * lick * lick * 1.5 + uColor * veil * 1.2;
+  if (uTone.w > 0.5) { float w = smoothstep(0.42, 0.80, n * 0.7 + m * 0.4 - h * 0.45); gl_FragColor = vec4(uTone.rgb * (w * 0.34 + veil * 2.6) * uShow * smoothstep(0.0, 0.05, h + 0.02), w * 0.22 * uShow); fxExtra = vec4(0.0); return; }      // no ash, no fire: mist or dust
   c = mix(c, uColor * (veil * 1.4 + 0.10 * smoothstep(0.35, 0.8, n) * exp(-h * 3.0)), uFriend);
   gl_FragColor = vec4(c * uShow * smoothstep(0.0, 0.05, h + 0.02), 0.0); fxExtra = vec4(lick > 0.5 ? 6.0 * (1.0 - uFriend) : 0.0, 0.0, 0.0, 0.0);
 }
@@ -58,6 +59,11 @@ void FX_MAIN() {
     float line = exp(-pow(max(abs(d - 0.06) - 0.004, 0.0) / 0.022, 2.0)) * (0.35 + 0.8 * smoothstep(0.35, 0.65, n2));
     gl_FragColor = vec4(uColor * (line * 0.85 + halo * 0.05 + inside * 0.012 * (0.5 + n2)) * uShow, 0.0); fxExtra = vec4(0.0); return;
   }
+  if (uTone.w > 0.5) {                                     // the fen (1): foam and rising water; people (2): dust and trodden grass
+    float foam = exp(-pow(max(abs(d - 0.07) - 0.030, 0.0) / 0.045, 2.0)) * (0.55 + 0.9 * smoothstep(0.30, 0.62, n3)), ring = uTone.w < 1.5 ? smoothstep(0.05, 0.0, abs(fract(along * uDim.x * 1.3 - uTime * 0.9 + n2 * 0.35) - 0.5) - 0.02) * 0.22 : 0.10 * smoothstep(0.45, 0.8, n3);
+    float lit = foam + inside * (front * (0.55 + 0.6 * n3) + reach * (ring + (uTone.w < 1.5 ? crack * 0.30 : 0.10 * n2))) + halo * 0.10, sh = clamp((inside * (0.18 + 0.34 * reach) * (0.6 + 0.8 * n2) + edge * 0.25) * (uTone.w < 1.5 ? 1.0 : 0.75), 0.0, 0.7);
+    gl_FragColor = vec4(uTone.rgb * lit * pulse * uShow, (sh + foam * 0.25) * uShow); fxExtra = vec4(0.0, 0.0, 0.0, sh * uShow); return;
+  }
   float dark = inside * (0.16 + 0.44 * reach) * (0.65 + 0.7 * n2) + edge * 0.45;
   vec3 light = uColor * (heat * 1.5 + halo * 0.05 + inside * reach * 0.004) + mix(uColor, vec3(1.0, 0.55, 0.16), 0.62) * heat * heat * 1.5;
   float a = clamp(dark, 0.0, 0.78) * uShow;
@@ -66,7 +72,8 @@ void FX_MAIN() {
 }`;
 
 const PATCHES = 10, N = 15, EDGE = 56, SKIRT = 0.62;
-function createWarnings({ root, groundAt, spark, count }) {
+function createWarnings({ root, groundAt, spark, count, puff }) {
+  const tone = new THREE.Vector4();                       // light and kind of the warnings of this chapter: 0 = ash and embers
   const list = [], grain = getNoiseTexture();
   function patch() {
     const g = new THREE.BufferGeometry(), index = [];
@@ -74,7 +81,7 @@ function createWarnings({ root, groundAt, spark, count }) {
     const all = N * N + (EDGE + 1) * 2, high = new Float32Array(all).fill(-1);
     for (let i = 0; i <= EDGE; i++) { const a = N * N + i * 2; high[a] = 0; high[a + 1] = 1; if (i < EDGE) index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     g.setIndex(index); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(all * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(all * 2), 2)); g.setAttribute('aRise', new THREE.BufferAttribute(high, 1));
-    const uniforms = { uGrain: { value: grain }, uColor: { value: new THREE.Color() }, uDim: { value: new THREE.Vector4() }, uShape: { value: 0 }, uGrow: { value: 0 }, uShow: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uFriend: { value: 0 } };
+    const uniforms = { uGrain: { value: grain }, uColor: { value: new THREE.Color() }, uDim: { value: new THREE.Vector4() }, uShape: { value: 0 }, uGrow: { value: 0 }, uShow: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uFriend: { value: 0 }, uTone: { value: tone } };
     const m = new THREE.ShaderMaterial({ uniforms, vertexShader: WARN_VERT, fragmentShader: WARN_FRAG, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.visible = false; mesh.name = 'real:fx:warning'; mesh.matrixAutoUpdate = false; root.add(mesh);
@@ -82,6 +89,8 @@ function createWarnings({ root, groundAt, spark, count }) {
   }
   for (let i = 0; i < 4; i++) list.push(patch());          // so that their shader is there before the first blow
   return {
+    /** Chapters whose foes are not made of ash: tone([r, g, b], 1 water | 2 dust), tone() = as before. */
+    tone(c, kind = 0) { tone.set(...(c ?? [0, 0, 0]), kind); },
     show({ x, z, r = 2, dur = 1, shape = 'circle', yaw = 0, arc = Math.PI / 2, width = 1.5, length, color = 0xff5a2a }) {
       let p = list.find((e) => !e.live);
       if (!p) { if (list.length < PATCHES) list.push(p = patch()); else p = list.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b)); }
@@ -124,6 +133,8 @@ function createWarnings({ root, groundAt, spark, count }) {
         if (p.live && !p.friend && lies < 4) { flat[lies * 2].fromArray(p.press); flat[lies * 2 + 1].set(p.press[4], smooth(0, 0.18, p.t) * (1 - smooth(0.05, 0.22, p.out)), 0, 0); lies++; }
         if (p.live && !p.out && dt > 0 && !p.friend) for (let i = count(dt * p.size * (2.2 + 4 * u.uGrow.value)); i > 0; i--) {                // embers rise from the rim: seen in tall grass as well
           const [a, b] = p.rim(Math.random()), wx = p.x + p.co * a + p.si * b, wz = p.z - p.si * a + p.co * b;
+          if (tone.w > 1.5) { if (i % 3 === 0) puff(wx, groundAt(wx, wz, 0) + 0.05, wz, rnd(-0.2, 0.2), rnd(0.2, 0.7), rnd(-0.2, 0.2), rnd(0.5, 1.0), 0.08, rnd(0.25, 0.5), [0.42, 0.37, 0.29], 0.30); continue; }
+          if (tone.w > 0.5) { spark(wx, groundAt(wx, wz, 0) + 0.04, wz, rnd(-0.3, 0.3), rnd(0.8, 2.2), rnd(-0.3, 0.3), rnd(0.35, 0.7), rnd(0.005, 0.011), [tone.x * 2.4, tone.y * 2.4, tone.z * 2.4], 1, true); continue; }
           spark(wx, groundAt(wx, wz, 0) + 0.05, wz, rnd(-0.15, 0.15), rnd(0.5, 1.5), rnd(-0.15, 0.15), rnd(0.45, 0.95), rnd(0.006, 0.013), p.tone, 1, false);
         }
       }
@@ -351,7 +362,7 @@ export function createFoeEffects(kit) {
     /** Is it Knochenknacker who strikes the ground here? Then slam() draws it, not the game's ring. */
     breaks: (p) => (G.enemies ?? []).some((a) => a.visual?.real?.active && a.visual.real.tpl.id === 'haeuptling' && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 6),
     /** The game lets him step out of a cloud: he rises out of ash instead (true = nobody has seen him yet). */
-    raise(a) { if (seen.has(a) || !a.visual?.real?.active) return false; fresh.add(a); return true; }, warn: (o) => warnings.show(o),
+    raise(a) { if (seen.has(a) || !a.visual?.real?.active) return false; fresh.add(a); return true; }, warn: (o) => warnings.show(o), tone: (c, kind) => warnings.tone(c, kind),
     setActive(on) {
       if (on === active) return; active = on;
       const fx = G.fx, shots = G.projectiles;

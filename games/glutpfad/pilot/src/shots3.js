@@ -14,17 +14,17 @@ export const SCENES = {
   // The tower across the lake: near, and not to be reached
   10: { faces: { milo: [232, 283], irla: [232, 283], hero: [232, 283] }, shots: {
     0: [{ from: [203.2, 2.6, 211.5], look: [231, 7.5, 283], to: [205.6, 2.9, 216], lookTo: [232, 8.5, 283], fov: 40, flow: 'on' },
-      { at: 3.6, on: 'irla', of: 'milo', ang: 40, H: 0.86, fov: 30, up: -0.06, x: 0.14, y: 0.3, push: 0.95 }],
+      { at: 3.6, on: 'irla', turn: 34, ang: 0, H: 0.86, fov: 30, up: -0.06, x: 0.14, y: 0.3, push: 0.95 }],
   } },
   // The drowned village, from the raft: chimneys, a mill, nobody
   24: { shots: {
     0: { from: [190, 5.5, 248], look: [180, 6, 266], to: [173, 7.2, 256], lookTo: [164, 6, 274], fov: 42, flow: 'on' },
     1: { from: [176, 9.5, 270], look: [172, 10, 300], to: [166, 10, 284], lookTo: [178, 10, 318], fov: 42, flow: 'on' },
-    2: { from: [150, 4.6, 290], look: [128, 3, 298], to: [138, 3.6, 293], lookTo: [116, 1.6, 298], fov: 42, flow: 'on' },
+    2: { from: [168, 3.6, 252], look: [180, 7.4, 266], to: [165, 3.4, 256.5], lookTo: [178, 7.6, 268], fov: 46, flow: 'on' },
   } },
   // On the willow hill: the fog opens
   55: { faces: { milo: [232, 283], hero: [232, 283] }, shots: {
-    0: [{ from: [254.4, 1.7, 366], look: [236, 8.5, 300], to: [253, 1.9, 361.5], lookTo: [232, 11, 283], fov: 40, flow: 'on', focus: 'milo' },
+    0: [{ on: 'milo', turn: 168, ang: 0, H: 3.0, fov: 40, up: 0.35, x: 0.34, y: -0.1, push: 0.84 },
       { at: 4.6, on: 'milo', turn: -28, ang: 0, H: 0.74, fov: 28, up: -0.1, x: 0.1, y: 0.3, push: 0.92, mood: { milo: 'awe' }, lantern: 0.5 }],
   } },
   // At its foot: the door is under water

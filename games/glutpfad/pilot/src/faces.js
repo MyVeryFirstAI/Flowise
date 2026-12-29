@@ -7,7 +7,10 @@ import { realPortrait } from './portrait.js';
 
 const DIR = new URL('../assets/faces/', import.meta.url);
 /** Who speaks under which name in the script. */
-const BODY = { milo: 'halfling', veit: 'villager_elder', henna: 'villager_eldress', grete: 'villager_f', jost: 'villager_m', haeuptling: 'haeuptling' };
+const BODY = { milo: 'halfling', veit: 'villager_elder', henna: 'villager_eldress', grete: 'villager_f', jost: 'villager_m', haeuptling: 'haeuptling',
+  irla: 'ranger', gerda: 'gerda', faehrtensucher: 'arnt', rupp: 'rupp', tamme: 'tamme', hanne: 'hanne', varga: 'varga', borgrim: 'dwarf_smith' };
+/** People with a picture of their own who share a body (variety.js): the body that is photographed when the file is missing. */
+const WEARS = { gerda: 'villager_f', arnt: 'ranger_m', rupp: 'raeuber', tamme: 'raeuber', hanne: 'raeuber_schuetze' };
 export const bodyOf = (who) => (who === 'hero' ? G.profile?.classId ?? 'human' : BODY[who] ?? null);
 const cache = new Map();
 
@@ -17,6 +20,7 @@ function file(name) {
 async function take(id, kind) {
   const img = await file(kind === 'hero' ? `hero_${id}` : id);
   if (img) return img;
+  id = WEARS[id] ?? id;
   if (!hasBody(id)) return null;
   return kind === 'hero' ? realPortrait(id, { width: 340, height: 440, turn: -0.35, zoom: 0.86, clear: true }) : realPortrait(id);
 }

@@ -125,7 +125,40 @@ Object.assign(STYLE, {
     shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.02 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
     archer: true, left: { rest: 'bow', guard: 'bowGuard', run: 'bowRun' }, breath: 1, lean: 0.9, run: 0.14, bow: [9, 15, 10], waits: { every: 2.4, wide: 1.3, down: 0.2 },
   },
+  raeuber: {
+    gaits: ['walk0', 'walk1', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', idles: ['shift', 'idle', 'stout'], guard: 'ready', crouch: 'cower', sneak: 'walk0',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.024 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.027 }, attack3: { clip: 'strike3', legs: 0.8, pull: 0.5 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 },
+      throw: { clip: 'throw', legs: 0.5, pull: 0.3 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
+    right: 'sword', breath: 1.15, lean: 0.9, run: 0.18, bow: [14, 20, 14], waits: { every: 1.8, wide: 1.2, down: 0.25 },
+  },
+  raeuber_schuetze: {
+    gaits: ['stroll', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'shift', idles: ['shift', 'idle', 'folded'], guard: 'ready', crouch: 'cower', sneak: 'stroll',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'crumple', free: true } },
+    breath: 1.05, lean: 0.9, run: 0.14, bow: [10, 16, 12], waits: { every: 1.8, wide: 1.3, down: 0.2 },
+  },
+  raeuber_schlaeger: {
+    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', guard: 'stout', crouch: 'stout', sneak: 'trudge',
+    shots: { attack1: { clip: 'heavy', legs: 0.8, pull: 0.55 }, attack2: { clip: 'strike3', legs: 0.7, pull: 0.55 }, attack3: { clip: 'chop', legs: 0.95, pull: 0.55, bend: 0.9 }, roar: { clip: 'roar', legs: 0.5 }, death: { clip: 'fall', free: true } },
+    right: { rest: 'club', guard: 'clubGuard', run: 'clubRun' }, left: { rest: 'shield', guard: 'shieldGuard', run: 'shield' }, breath: 1.7, lean: 0.6, sway: 1.1, bow: [14, 20, 16], waits: { every: 2.4, wide: 0.9, down: 0.2 },
+  },
+  prisoner: {
+    gaits: ['trudge', 'amble', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'folded', 'ease'], hug: 0.12, guard: 'cower', crouch: 'cower', sneak: 'trudge', shots: { death: { clip: 'crumple', free: true } },
+    breath: 1.3, lean: 0.6, bow: [20, 20, 18], waits: { every: 2.2, wide: 1.0, down: 0.35 },
+  },
+  varga: {
+    gaits: ['walk0', 'walk1', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'idle', idles: ['idle', 'stout'], guard: 'ready', crouch: 'cower', sneak: 'walk0',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.45, lag: 0.024 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.45, lag: 0.027 }, attack3: { clip: 'strike3', legs: 0.8, pull: 0.5 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.5 },
+      throw: { clip: 'throw', legs: 0.5, pull: 0.3 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
+    right: 'sword', left: { rest: 'sword', guard: 'guard', run: 'run' }, breath: 1.2, lean: 1, run: 0.15, bow: [8, 14, 9], waits: { every: 2.6, wide: 1.0, down: 0.1 },
+  },
+  dwarf_smith: {
+    gaits: ['trudge', 'stomp', 'jog', 'run'], back: 'back', side: ['sideL', 'sideR'], idle: 'stout', idles: ['stout', 'idle'], easy: 0.34, guard: 'ready', crouch: 'cower', sneak: 'trudge',
+    shots: { attack1: { clip: 'strike1', legs: 0.6, pull: 0.5, lag: 0.02 }, attack2: { clip: 'strike2', legs: 0.6, pull: 0.5, lag: 0.02 }, attack3: { clip: 'chop', legs: 0.9, pull: 0.55, bend: 0.85 }, heavy: { clip: 'heavy', legs: 0.9, pull: 0.55 },
+      throw: { clip: 'throw', legs: 0.6, pull: 0.3 }, dodge_roll: { clip: 'roll', back: 'rollback', free: true }, death: { clip: 'fall', free: true } },
+    right: { rest: 'axe', guard: 'axeGuard', run: 'axeRun' }, breath: 1.4, lean: 0.6, run: 0.1, short: 0.82, sway: 1, bow: [16, 20, 16], hunch: 10, waits: { every: 3.6, wide: 0.7, down: 0.25 },
+  },
 });
+STYLE.ranger_m = { ...STYLE.ranger, gaits: ['walk0', 'amble', 'jog', 'run'], idle: 'idle', idles: ['idle', 'shift', 'stout'], bow: [14, 18, 14], waits: { every: 2, wide: 1.3, down: 0.45 } };      // Arnt reads the ground
 
 /**
  * Deeds the game has no clip for. clip: data; dur: seconds; loop; upper: only the upper half (the legs live on), arms: 'R' or 'L' when the other hand is busy;

@@ -100,7 +100,7 @@ export function createHeathEffects(kit) {
     if (!s.lost) { s.lost = true; s.hold = a.corpseTime; a.corpseTime = Infinity; s.stay = rnd(1.7, 2.9); s.gone = 0; s.v = 0; beaten.push(a); if (id !== 'varga' && beaten.length > 6) { const o = beaten.find((b) => b.visual?.id !== 'varga'); if (o) seen.get(o).hurry = true; } const p = a.pos; later.push([0.55, () => { dust(p.x, groundAt(p.x, p.z, p.y), p.z, 4, 0, 0, 0.9, 0.36); grass(p.x, groundAt(p.x, p.z, p.y), p.z, 6, 0, 0, 1.8); }]); }
     const t = a.deadT ?? 0;
     if (id === 'varga') {
-      const body = a.visual.real; if (!body.fallen) { body.fallen = { t: 0, pose: kneel }; const p = a.pos; later.push([0.8, () => dust(p.x, groundAt(p.x, p.z, p.y), p.z, 4, 0, 0, 0.8)]); }
+      const body = a.visual.real; if (body && !body.fallen) { body.fallen = { t: 0, pose: kneel }; const p = a.pos; later.push([0.8, () => dust(p.x, groundAt(p.x, p.z, p.y), p.z, 4, 0, 0, 0.8)]); }
       if ((G.npcs ?? []).some((n) => n.visual?.id === 'varga') || t > 30) leave(a); return;      // behind the black picture somebody else takes her place
     }
     if (t < s.stay) return;
@@ -126,7 +126,7 @@ export function createHeathEffects(kit) {
 
   return {
     quads: null, bolts, impact, cloud, beaten,
-    setActive(on) { if (on === active) return; active = on; if (on) root.add(bolts); else { bolts.removeFromParent(); beaten.length = flying.length = stuck.length = later.length = 0; } },
+    setActive(on) { if (on === active) return; active = on; kit.foes?.tone(on ? [0.86, 0.66, 0.42] : null, on ? 2 : 0); if (on) root.add(bolts); else { bolts.removeFromParent(); beaten.length = flying.length = stuck.length = later.length = 0; } },
     clear() { flying.length = stuck.length = later.length = beaten.length = 0; bolts.count = 0; bolts.visible = false; },
     shot,
     burst(type, p, k, n) {
@@ -152,7 +152,7 @@ export function createHeathEffects(kit) {
       if (dt > 0) {
         for (let i = later.length - 1; i >= 0; i--) if ((later[i][0] -= dt) <= 0) { const [, fn] = later[i]; later.splice(i, 1); fn(); }
         for (const a of G.enemies ?? []) {
-          const id = a.visual?.id; if (!PEOPLE.has(id) || !a.visual.real?.active || a.removed) continue;
+          const id = a.visual?.id; if (!PEOPLE.has(id) || a.removed) continue;
           const s = state(a), near = Math.hypot(a.pos.x - camera.position.x, a.pos.z - camera.position.z), act = a.act ? a._act : null, def = act?.def ?? null;
           s.vx = (a.pos.x - s.x) / dt; s.vz = (a.pos.z - s.z) / dt; s.speed = Math.min(20, Math.hypot(s.vx, s.vz)); s.x = a.pos.x; s.z = a.pos.z;
           s.fresh = !!def && (s.act !== def || act.t < s.t); s.was = s.fresh ? -1 : s.t; s.at = act?.t ?? 0; s.def = def; s.act = def; s.t = s.at;

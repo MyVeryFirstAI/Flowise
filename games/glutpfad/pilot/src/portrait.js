@@ -40,6 +40,7 @@ export function realPortrait(id, o = 160) {
   if (!three || three.getContext().isContextLost()) return null;
   const hero = buildCharacter(id, { seed: 0.3 }), body = dress(hero);
   if (!body) { hero.dispose?.(); return null; }
+  o.vary?.(hero);                                          // tools: one certain person among those who share this body (variety.js)
   const scene = new THREE.Scene(), target = new THREE.WebGLRenderTarget(width, height, { samples: 4, colorSpace: THREE.SRGBColorSpace });
   const old = { target: three.getRenderTarget(), alpha: three.getClearAlpha(), color: three.getClearColor(new THREE.Color()), shadow: three.shadowMap.autoUpdate };
   const at = G.player?.pos, level = G.level;

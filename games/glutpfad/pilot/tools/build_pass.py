@@ -91,7 +91,7 @@ T = {
     'schuetze': dict(woman=True, rig='raeuber_schuetze', h=1.70, belt=.155, hem='knee', hemup=.13, sleeve='cuff', cuff=1.86, wide=.080, scarf=True, bracers=True, quiver='bolts', hair='tail', band=True, left='half', right='grip', crossbow=True),
     'schlaeger': dict(woman=False, rig='raeuber_schlaeger', h=1.99, belt=.100, hem=None, sleeve='bare', cuff=.30, wide=.02, vest='open', scarf=True, pauldron='L', door=True, club=True, hair='crest', beard='short', left='grip', right='grip'),
     'prisoner': dict(woman=False, rig='prisoner', h=1.72, belt=.100, hem=None, sleeve='rolled', cuff=1.30, wide=.10, wraps=True, hair='wild', beard='full', rope=True, left='half', right='half'),
-    'varga': dict(woman=True, rig='varga', h=1.85, belt=.150, hem='shin', hemup=-.10, split=True, sleeve='cuff', cuff=1.86, wide=.075, vest='plate', cape=dict(open=.80, top=.012, len=lambda a: .98 + .05 * np.sin(a * 3 + 1) - .25 * np.exp(-((np.abs(a) - .8) / .35) ** 2), pleats=11, deep=.024, slope=.10, off=.010, rows=15, to=1.25),
+    'varga': dict(woman=True, rig='varga', h=1.85, belt=.150, hem='shin', hemup=-.10, split=True, sleeve='cuff', cuff=1.86, wide=.075, vest='plate', cape=dict(open=.80, behind=1.05, top=.012, len=lambda a: .98 + .05 * np.sin(a * 3 + 1) - .25 * np.exp(-((np.abs(a) - .8) / .35) ** 2), pleats=11, deep=.024, slope=.10, off=.010, rows=15, to=1.25),
                   scarf=True, bracers=True, pauldron='LR', hair='mane', left='grip', right='grip', sabres=True),
     'borgrim': dict(woman=False, rig='dwarf_smith', h=1.36, dwarf=True, belt=.120, hem='knee', hemup=.03, sleeve='bare', cuff=.42, wide=.05, apron=True, bracers=True, hair='ring', beard='braided', left='half', right='grip', hammer=True)}[WHO]
 WEAR = T.get
@@ -103,7 +103,7 @@ FACE = {
         'nose/nose-hump-incr': .32, 'nose/nose-scale-vert-incr': .10, 'nose/nose-scale-depth-incr': .20, 'nose/nose-point-width-incr': .10, 'nose/nose-width2-incr': .05, 'nose/nose-flaring-incr': .08,
         **pair('cheek/@-cheek-bones-incr', .80, .74), **pair('cheek/@-cheek-volume-decr', .30, .34), **pair('cheek/@-cheek-trans-up', .20),
         **pair('eyes/@-eye-bag-incr', .32, .36), **pair('eyes/@-eye-eyefold-down', .35, .30), **pair('eyes/@-eye-height2-incr', .18), **pair('eyes/@-eye-scale-incr', .24), **pair('eyes/@-eye-corner2-down', .16, .12), **pair('eyes/@-eye-trans-out', .08),
-        'eyebrows/eyebrows-trans-down': .12, 'eyebrows/eyebrows-trans-forward': .18, 'eyebrows/eyebrows-angle-up': .16, 'forehead/forehead-scale-vert-decr': .05,
+        'eyebrows/eyebrows-trans-down': .06, 'eyebrows/eyebrows-trans-forward': .18, 'forehead/forehead-scale-vert-decr': .05,
         'mouth/mouth-scale-horiz-incr': .22, 'mouth/mouth-laugh-lines-in': .34, 'mouth/mouth-lowerlip-volume-incr': .22, 'mouth/mouth-upperlip-volume-decr': .10, 'mouth/mouth-angles-up': .30,
         **pair('ears/@-ear-scale-decr', .08), 'neck/neck-scale-horiz-incr': .06, EX + 'eyebrows-right-up': .20,
         'asym/asym-nose-1-l': .40, 'asym/asym-nose-3-r': .20, 'asym/asym-brown-1-r': .35, 'asym/asym-eye-2-r': .22, 'asym/asym-cheek-1-l': .25, 'asym/asym-jaw-2-r': .28, 'asym/asym-mouth-1-l': .38, 'asym/asym-temple-1-r': .20},
@@ -841,6 +841,14 @@ def cape_weights(v, t):
     side = smoothstep(.095, .175, x)
     low = smoothstep(P['upperArmL'][1] - .02, P['upperArmL'][1] - .20, yr)
     arm = side * lerp(.60, .97, low)
+    if CS_.get('behind'):                        # long: only the shoulders move it
+        down = smoothstep(P['upperArmL'][1] + .02, P['upperArmL'][1] - .16, yr)
+        arm = side * .45 * (1 - down)
+        hang = smoothstep(P['cape1'][1] + .10, P['cape1'][1] - .04, yr)
+        k2, k3 = smoothstep(P['cape1'][1], P['cape2'][1] - .02, yr), smoothstep(P['cape2'][1], P['cape3'][1] - .02, yr)
+        bk = (1 - arm) * hang
+        g_ = v[:, 0] > 0
+        return rig.mix(len(v), chest=1 - arm - bk, shoulderL=arm * g_, shoulderR=arm * ~g_, cape1=bk * (1 - k2), cape2=bk * k2 * (1 - k3), cape3=bk * k2 * k3)
     bk = (1 - side) * smoothstep(.02, -.03, v[:, 2]) * smoothstep(P['cape1'][1] + .10, P['cape1'][1] - .04, yr)
     k2 = smoothstep(P['cape1'][1], P['cape2'][1] - .02, yr)
     sg = v[:, 0] > 0
@@ -854,8 +862,11 @@ CNC, CNR = 31, CS_.get('rows', 11) if CAPE else 11
 
 
 def build_cape():
-    src_ = [(up_v, up_f, up_w)] + ([(ve_v, VE_F, ve_w)] if VEST else []) + [(parts[k].pos, parts[k].tris, parts[k].w) for k in ('strapL', 'strapR', 'bib') if k in parts]
+    src_ = [(up_v, up_f, up_w)] + ([(ve_v, VE_F, ve_w)] if VEST else []) + [(parts[k].pos, parts[k].tris, parts[k].w) for k in ('strapL', 'strapR', 'bib') + (('belt',) if CS_.get('behind') else ()) if k in parts]
     vs, fs, n0 = [], [], 0
+    if CS_.get('behind'):                        # a long cloak hangs behind the arms, not over them
+        fc_ = up_v[tri_faces(up_f)].mean(1)
+        src_[0] = (up_v, tri_faces(up_f)[np.max([np.where(np.sign(fc_[:, 0]) == sd, arm_param(fc_, s)[0], -1) for s, sd in SIDES], 0) < .22], up_w)
     for v, f, w in src_:
         vs.append(rig.skin(v, pad_w(w)))
         fs.append(tri_faces(f) + n0)
@@ -867,7 +878,9 @@ def build_cape():
     al = np.where(al > math.pi, al - 2 * math.pi, al)              # 0 = front, left positive
     ys = np.linspace(y_top, y_top - CS_.get('to', .66) * HK, 45)
     c0 = lambda y: V(0, y, lerp(J['neck'][2] - .006, J['chest'][2] + .010, smoothstep(y_top - .02, y_top - .14, y)))
-    R_ = np.array([[np.linalg.norm(hs.out(c0(y), V(math.sin(a), 0, math.cos(a)), .5, default=c0(y) + V(math.sin(a), 0, math.cos(a)) * .055) - c0(y)) for a in al] for y in ys])
+    back_ = lambda a, y: math.copysign(lerp(abs(a), math.pi - (math.pi - abs(a)) * (math.pi - CS_['open'] - CS_.get('behind', 0)) / (math.pi - CS_['open']), smoothstep(y_top - .05, y_top - .26, y)), a)      # its front edges run back under the arms
+    dir_ = lambda a, y: V(math.sin(back_(a, y)), 0, math.cos(back_(a, y)))
+    R_ = np.array([[np.linalg.norm(hs.out(c0(y), dir_(a, y), .5, default=c0(y) + dir_(a, y) * .055) - c0(y)) for a in al] for y in ys])
     for i in range(1, len(R_)):                                    # it hangs from the widest place above and sinks back towards the body below it: heavy wool, no bell
         R_[i] = np.maximum(R_[i] + .004, R_[i - 1] - CS_['slope'] * abs(ys[i] - ys[i - 1]))
     for _ in range(3):
@@ -875,8 +888,7 @@ def build_cape():
     R_ = R_ + .006 + CS_['off'] * smoothstep(.05, .5, np.linspace(0, 1, 45))[:, None]
     pts, meta = np.zeros((CNR, CNC, 3)), np.zeros((CNR, CNC, 2))
     for c, a in enumerate(al):
-        d = V(math.sin(a), 0, math.cos(a))
-        line = np.array([c0(y) + d * r for y, r in zip(ys, R_[:, c])])
+        line = np.array([c0(y) + dir_(a, y) * r for y, r in zip(ys, R_[:, c])])
         s_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
         t_ = np.linspace(0, 1, CNR) ** .9
         s0_ = .046 * HK * np.exp(-((abs(a) - CS_['open']) / .75) ** 2)                                                        # the collar falls away towards the front edges
@@ -1408,8 +1420,8 @@ if ROLLED:                                       # bare forearms below the rolle
         t_ = arm_param(bc, s)[0]
         arm_f[s] = bf[is_trunk & (np.sign(bc[:, 0]) == sd) & (t_ > T_CUFF - .20) & (np.abs(bc[:, 0]) > J['upperArmL'][0] * (1.05 if BARE else 1.5)) & (bc[:, 1] > KNEE)]     # (feet lie in line with the arms, too)
 hv_all = vertex_normals(body.v, body.f[bf])
-MORPH = {'blink': {EX + 'eye-left-closure': 1, EX + 'eye-right-closure': 1}, 'browUp': {EX + 'eyebrows-left-up': .9, EX + 'eyebrows-right-up': 1},
-         'browDown': {EX + 'eyebrows-left-down': 1, EX + 'eyebrows-right-down': .9}, 'smile': {EX + 'mouth-corner-puller': .9, EX + 'mouth-elevation': .25},
+MORPH = {'blink': {EX + 'eye-left-closure': 1, EX + 'eye-right-closure': 1}, 'browUp': {EX + 'eyebrows-left-up': .45, EX + 'eyebrows-right-up': .55, EX + 'eyebrows-left-inner-up': .85, EX + 'eyebrows-right-inner-up': .80},
+         'browDown': {EX + 'eyebrows-left-down': 1, EX + 'eyebrows-right-down': .9}, 'smile': {EX + 'mouth-corner-puller': .60, EX + 'mouth-elevation': .15},
          'mouthOpen': {EX + 'mouth-open': .66, EX + 'mouth-part-later': .15}, 'mouthWide': {EX + 'mouth-retraction': .75, EX + 'mouth-part-later': .55, EX + 'mouth-open': .10},
          'mouthRound': {EX + 'mouth-pursing': .75, EX + 'mouth-protusion': .45, EX + 'mouth-open': .34},
          'fear': {EX + 'eyebrows-left-inner-up': .8, EX + 'eyebrows-right-inner-up': .95, EX + 'eyebrows-left-up': .3, EX + 'eyebrows-right-up': .25,
@@ -1588,7 +1600,7 @@ def comb(p, n, t):
     if style == 'mane':                          # from the brow back, then it falls
         sd = 1 if p[0] > .012 * HS else -1
         up = smoothstep(.0, .07, q[1])
-        return norm(V(sd * (.35 + .5 * up * (q[2] > 0)), -.15 - 1.3 * (1 - up) - .5 * smoothstep(-.02, -.08, q[2]), -1.0 * smoothstep(-.10, .02, q[2]) - .10))
+        return norm(V(sd * min(1, abs(q[0]) / .030) * (.35 + .5 * up * (q[2] > 0)), -.15 - 1.3 * (1 - up) - .5 * smoothstep(-.02, -.08, q[2]), -1.0 * smoothstep(-.10, .02, q[2]) - .10))
     if style == 'ring':
         return norm(V(q[0] * .5, -1.0, -.9 * smoothstep(-.05, .03, q[2])))
     c = (p - CROWN) / HS
@@ -2029,6 +2041,10 @@ if WEAR('hood'):                                 # laid back: a thick soft roll 
     G = smooth_grid(np.array(rows), 1, .3, wrap=True)
     for k in range(4, nr):
         G[k] = top_s.push_out(G[k], .008 if k < nr - 1 else .003, 2)
+    for k in range(2, nr):                       # over the shoulders it lies on the cape and does not sink into it
+        for c in range(nc):
+            hit = top_s.out(G[k, c] - V(0, .12, 0), V(0, 1, 0), .22, default=G[k, c] - V(0, 1, 0))
+            G[k, c, 1] += np.clip(hit[1] + np.interp(k, [2, 5, nr - 1], [.022, .015, .005]) - G[k, c, 1], 0, .07) * math.sin(a[c]) ** 2
     w_ = transfer_weights(G.reshape(-1, 3), ck_rest, ck_f, ck_w)
     ne_ = np.repeat(np.interp(np.arange(nr), [0, 2, 4], [.8, .5, 0]), nc)[:, None]
     w_ = pad_w(w_) * (1 - ne_) + ne_ * rig.one(len(w_), 'neck')
@@ -2066,7 +2082,7 @@ if MODE == 'geo':
     for what in [x for x in ('all', 'close', 'pose') if x in sys.argv] or ('all', 'close'):
         pose = {'foreArmR': euler_yxz(-1.2), 'foreArmL': euler_yxz(-.5), 'upperArmL': euler_yxz(-.15, 0, .10), 'upperArmR': euler_yxz(-.5, 0, -.12), 'thighL': euler_yxz(-.3), 'shinL': euler_yxz(.3)} if what == 'pose' else None
         gs = lambda v, w: rig.skin(v, pad_w(w), pose)
-        its = [dict(v=gs(up_v, up_w), f=up_f, color=top_), dict(v=gs(tr_v, tr_w), f=tr_f, color=(.3, .24, .2)), dict(v=gs(body.v, w_body), f=body.f[np.concatenate([head_f, NECK_F, hand_f['L'], hand_f['R']])], color=(.72, .55, .46), rough=.55),
+        its = [dict(v=gs(up_v, up_w), f=up_f, color=top_), dict(v=gs(tr_v, tr_w), f=tr_f, color=(.3, .24, .2)), dict(v=gs(body.v, w_body), f=body.f[np.concatenate([head_f, NECK_F, hand_f['L'], hand_f['R'], *([arm_f['L'], arm_f['R']] if ROLLED else [])])], color=(.72, .55, .46), rough=.55),
                dict(v=gs(bo_v, bo_w), f=bo_f, color=(.25, .16, .1)), dict(v=gs(bo_v * [-1, 1, 1], pad_w(bo_w)[:, SWAP()]), f=bo_f[:, ::-1], color=(.25, .16, .1))]
         if SKIRT:
             its.append(dict(v=gs(sk_v, skirt_weights(sk_meta[:, 0], sk_meta[:, 1])), f=sk_f, color=(.35, .42, .50)))

@@ -4,6 +4,7 @@
 //   forest.shot(p, o) a projectile was launched · forest.update(dt, camera) · forest.clear() · forest.setActive(on)
 // Reads the running actions of the foes and the game's own calls; sounds and rules stay with the game.
 import * as THREE from '../../src/three.js';
+import { chapterInfo } from './chapters.js';
 import { G } from '../../src/core/ctx.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
 
@@ -312,7 +313,7 @@ export function createForestEffects(kit) {
   function owner(p) { let best = null, d = 0.75; for (const a of G.actors ?? []) { const q = Math.hypot(a.pos.x - p.x, a.pos.z - p.z); if (q < d) { d = q; best = a; } } return best; }
 
   return {
-    quads, /** it is night: flashes are damped */ dark: true,
+    quads, /** it is night (chapter 2): flashes are damped. Chapters 3 and 4 use this file by day. */ dark: chapterInfo().id === 'ch02',
     burst(type, p, k, n) {
       if (type !== 'shadow' && type !== 'light' && type !== 'heal') return false;
       const who = owner(p), id = who?.visual?.id, foe = who && !who.isPlayer && !who.isHalfling && who.def?.fahl;

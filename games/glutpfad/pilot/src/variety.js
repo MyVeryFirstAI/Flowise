@@ -1,7 +1,7 @@
 // People of the later chapters who share one model of the game but shall not look alike: another body for a certain person, and small
 // differences between several of one kind (hood up or down, beard, second face, colours, size). Nothing here costs a draw call.
-//   bodyFor(actor)   → id of the body he wears (his model, or an own one); teach the game that id once with alias()
-//   vary(actor)      once per dressed body: what makes this one different, by his name in the story or by turns
+//   bodyFor(actor)   → id of the body he wears (his model, or an own one); the game learns that id here
+//   vary(visual, who, actor)   once per dressed body: what makes this one different, by his name in the story or by turns
 import { hasModel, registerModel, buildCharacter } from '../../src/entities/characters.js';
 
 /** Who has a body of his own although the script gives him a model that somebody else wears, too: person → [model of the script, body]. */
@@ -32,18 +32,20 @@ const LOOKS = {
     hanne: {}, schuetze: {},
     any: [{ other: 1, cloth: [1.05, 0.92, 0.80], hair: [0.65, 0.62, 0.62], size: 1.02 }, { other: 0.45, cloth: [0.88, 0.90, 1.06], hair: [1.4, 1.0, 0.7], size: 0.98 }],
   },
+  villager_f: { gerda: { cloth: [0.80, 1.02, 0.86], hair: [2.3, 2.2, 1.9], size: 1.02 } },                     // chapter 4: not Grete, though she wears her dress
   raeuber_schlaeger: { any: [{}, { cloth: [0.88, 0.94, 1.02], hair: [1.6, 1.25, 0.9], skin: [0.95, 0.93, 0.92], size: 0.98 }] },
   prisoner: { any: [{}, { cloth: [0.86, 0.94, 1.04], hair: [0.65, 0.6, 0.6], beard: 0 }, { cloth: [1.05, 0.93, 0.84], hair: [1.3, 1.2, 1.1] }] },
 };
 const done = new WeakSet(), turns = {};
 
-export function vary(actor) {
-  const real = actor.visual?.real, table = LOOKS[actor.visual?.id];
+/** @param {object} visual the figure (actor.visual), dressed already  @param {string} [who] his name in the story  @param {object} [keep] where his turn is remembered, so that he looks the same when he is dressed again */
+export function vary(visual, who, keep = {}) {
+  const real = visual?.real, table = LOOKS[visual?.id];
   if (!table || !real || done.has(real)) return;
   done.add(real);
-  const id = actor.visual.id, own = table[actor.npcId];
-  let n = 0;
-  if (!own) { n = actor.userLook ??= turns[id] = (turns[id] ?? -1) + 1; }                    // the same one keeps his look when he is dressed again
+  const own = table[who], id = visual.id;
+  if (!own && !table.any) return;
+  const n = own ? 0 : keep.userLook ??= turns[id] = (turns[id] ?? -1) + 1;
   const o = { ...PLAIN, ...(own ?? table.any[n % table.any.length]) };
   for (const [joint, share] of [['v_hood', o.hood], ['v_beard', o.beard]]) if (real.bones[joint]) real.bones[joint].scale.setScalar(Math.max(share, 1e-4));
   for (const m of real.meshes) { const i = m.morphTargetDictionary?.other; if (i !== undefined) m.morphTargetInfluences[i] = o.other; }
@@ -51,5 +53,5 @@ export function vary(actor) {
     const t = /_own/.test(m.name) ? o.own : /^cloth/.test(m.name) ? o.cloth : /^hair/.test(m.name) ? o.hair : /^skin/.test(m.name) ? o.skin : null;
     if (t) { m.color.r *= t[0]; m.color.g *= t[1]; m.color.b *= t[2]; }
   }
-  if (o.size !== 1 && !actor.userSized) { actor.userSized = true; real.rig.group.scale.multiplyScalar(o.size); }
+  if (o.size !== 1 && !visual.userSized) { visual.userSized = true; real.rig.group.scale.multiplyScalar(o.size); }
 }

@@ -6,6 +6,7 @@
 import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { getNoiseTexture } from '../../src/render/materials.js';
+import { createPools } from './pools.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + (b - a) * Math.random(), clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -14,9 +15,6 @@ const _a = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quatern
 const DEEP = new Set(['russling', 'steinling', 'aschenschuetze', 'schlackenwaechter']);
 
 // ── pools of slag on the floor: a skin that tears, fire under it, grey and still at the end: one draw
-const VERT = /* glsl */`
-attribute vec4 iAt, iK; varying vec2 vQ; varying vec4 vK; varying float vDist;
-void main() { vQ = position.xy * 2.0; vK = iK; vec3 p = iAt.xyz; p.xz += vQ * iAt.w; vec4 mv = viewMatrix * vec4(p, 1.0); vDist = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const FRAG = /* glsl */`
 layout(location = 1) out highp vec4 fxExtra;                 // second output of post.js, see effects.js
 #define FX_MAIN main
@@ -43,14 +41,11 @@ function stoneShape() {
 }
 
 export function createMineEffects(kit) {
-  const { root, puff, bit, spark, gleam, blaze, lick, mote, mark, count, groundAt } = kit, seen = new WeakMap(), pools = [], stones = [], later = [];
+  const { root, puff, bit, spark, gleam, blaze, lick, mote, mark, count, groundAt } = kit, seen = new WeakMap(), stones = [], later = [];
   let active = false, time = 0, lampT = 0, sootT = 0;
 
-  const g = new THREE.InstancedBufferGeometry(), plane = new THREE.PlaneGeometry(1, 1); g.index = plane.index; g.setAttribute('position', plane.attributes.position);
-  const [tAt, tK] = ['iAt', 'iK'].map((n) => { const t = new THREE.InstancedBufferAttribute(new Float32Array(POOLS * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, t); return t; }); g.instanceCount = 0;
   const U = { uTime: { value: 0 }, uFogDensity: { value: 0 }, uSky: { value: new THREE.Color(0.5, 0.5, 0.5) }, tNoise: { value: getNoiseTexture() } };
-  const quads = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'real:molten', uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
-  quads.frustumCulled = false; quads.matrixAutoUpdate = false; quads.renderOrder = 6; quads.name = 'real:fx:molten'; quads.visible = false;
+  const field = createPools({ max: POOLS, fragment: FRAG, uniforms: U, groundAt, name: 'molten' }), quads = field.mesh, pools = field.list;
 
   const heatOf = new THREE.InstancedBufferAttribute(new Float32Array(STONES), 1).setUsage(THREE.DynamicDrawUsage), sg = stoneShape(); sg.setAttribute('iHeat', heatOf);
   const sm = new THREE.MeshStandardMaterial({ name: 'real:rubble', color: 0x5a534c, roughness: 0.9 });
@@ -73,7 +68,7 @@ export function createMineEffects(kit) {
       stones.push({ x: x + Math.cos(a) * wide * Math.random(), y: y + rnd(0, 0.2), z: z + Math.sin(a) * wide * Math.random(), vx: vx * rnd(0.4, 1.1) + Math.cos(a) * v, vy: up * rnd(0.4, 1.1), vz: vz * rnd(0.4, 1.1) + Math.sin(a) * v, rx: rnd(0, 6), ry: rnd(0, 6), wx: rnd(-9, 9), wy: rnd(-7, 7), size: size * rnd(0.45, 1.25), heat: heat * rnd(0.6, 1.2), t: 0, life: life * rnd(0.7, 1.2), rest: false });
     }
   }
-  function molten(x, z, r, life = 6, heat = 1) { if (pools.length >= POOLS) pools.shift(); const p = { x, z, y: groundAt(x, z, 0) + 0.03, r, life, heat, t: 0, seed: Math.random() }; pools.push(p); return p; }
+  const molten = (x, z, r, life = 6, heat = 1) => field.add(x, z, r, life, heat);
   const dust = (x, y, z, n, vx, vz, size, alpha = 0.42, tone = DUST) => { for (let i = count(n); i > 0; i--) puff(x + rnd(-0.3, 0.3) * size, y + rnd(0.05, 0.3), z + rnd(-0.3, 0.3) * size, vx * rnd(0.2, 1) + rnd(-0.8, 0.8), rnd(0.15, 0.7), vz * rnd(0.2, 1) + rnd(-0.8, 0.8), rnd(1.0, 2.0), 0.25 * size, rnd(0.8, 1.3) * size, tone, alpha, { drag: 2, rise: 0.12 }); };
   const smoke = (x, y, z, n, up, size, alpha = 0.5, tone = SOOT) => { for (let i = count(n); i > 0; i--) puff(x + rnd(-0.08, 0.08), y, z + rnd(-0.08, 0.08), rnd(-0.2, 0.2), up * rnd(0.6, 1.2), rnd(-0.2, 0.2), rnd(1.3, 2.4), 0.16 * size, rnd(0.7, 1.2) * size, tone, alpha, { drag: 0.9, rise: 0.5 }); };
   const chips = (x, y, z, n, vx, vz, up) => { for (let i = count(n); i > 0; i--) bit(kit.CHIP, x + rnd(-0.1, 0.1), y + rnd(-0.1, 0.1), z + rnd(-0.1, 0.1), vx * rnd(0.3, 1.2) + rnd(-1.3, 1.3), rnd(0, 1) * up, vz * rnd(0.3, 1.2) + rnd(-1.3, 1.3), rnd(0.6, 1.4), rnd(0.012, 0.04), 0.6, { fall: 9.8, drag: 0.4, turb: 0, bounce: 0.3 }); };
@@ -137,6 +132,7 @@ export function createMineEffects(kit) {
   }
   /** Burning floor: slag that boils as long as it bites, then sets. */
   function ground(a, dt) {
+    const own = a.hazards.mesh; if (own) own.visible = a.hazards.rings.some((h) => h.active) || a.hazards.beams.some((h) => h.active);      // the game's flat discs
     for (const zn of a.hazards?.zones ?? []) {
       if (!zn.active) { if (zn.pool) { zn.pool.t = Math.max(zn.pool.t, zn.pool.life * 0.55); zn.pool = null; } continue; }
       if (!zn.pool || !pools.includes(zn.pool) || Math.hypot(zn.pool.x - zn.x, zn.pool.z - zn.z) > 0.3) { zn.pool = molten(zn.x, zn.z, zn.r * 1.28, (zn.left ?? 6) + 5, 1); zn.pool.keep = true; }
@@ -172,9 +168,7 @@ export function createMineEffects(kit) {
   const boss = () => (G.enemies ?? []).find((e) => e.alive && e.visual?.id === 'schlackenwaechter') ?? null;
 
   function write(dt) {
-    let n = 0;
-    for (let i = pools.length - 1; i >= 0; i--) { const s = pools[i]; s.t += dt; if (s.t >= s.life) { pools.splice(i, 1); continue; } tAt.setXYZW(n, s.x, s.y + n * 0.0006, s.z, s.r); tK.setXYZW(n, clamp(s.t / s.life, 0, 1), s.seed, s.heat, s.r); n++; }
-    g.instanceCount = n; quads.visible = n > 0; if (n) for (const t of [tAt, tK]) { t.clearUpdateRanges(); t.addUpdateRange(0, n * 4); t.needsUpdate = true; }
+    field.update(dt);
     let r = 0;
     for (let i = stones.length - 1; i >= 0; i--) {
       const s = stones[i]; s.t += dt; if (s.t >= s.life) { stones.splice(i, 1); continue; }
@@ -191,7 +185,7 @@ export function createMineEffects(kit) {
   return {
     quads, rocks, rubble, molten,
     setActive(on) { if (on === active) return; active = on; if (on) root.add(quads, rocks); else { quads.removeFromParent(); rocks.removeFromParent(); } },
-    clear() { pools.length = stones.length = later.length = 0; g.instanceCount = 0; rocks.count = 0; quads.visible = rocks.visible = false; },
+    clear() { field.clear(); stones.length = later.length = 0; rocks.count = 0; rocks.visible = false; },
     burst(type, p, k, n) {
       const who = owner(p), id = who?.visual?.id, ours = DEEP.has(id);
       if (type === 'fire') {                                 // slag that falls from above, fists that burn: heavy, wet fire
