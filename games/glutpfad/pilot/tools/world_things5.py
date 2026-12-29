@@ -976,27 +976,18 @@ def ladle():
 
 
 def hood():
-    """Hood and chimney of the Große Esse (same frame as great_forge): eight stone horns on corbels, a mantle of masonry with a carved ring, the shaft up to y 24."""
+    """Hood and chimney of the Große Esse (same frame as great_forge): eight stone horns in pairs, a mantle of masonry with a carved ring, the shaft up to y 24."""
     M = Mesh(512)
     r = np.random.default_rng(56)
     for k in range(8):
-        a = (k + .5) / 8 * TAU
-        M.push(yaw=a)
+        a, horn = (k + .5) / 8 * TAU, k % 2 == 0
+        M.push(yaw=a + (TAU / 16 if horn else -TAU / 16) * .55)               # in pairs, so that the fire is seen between them
         for i in range(7):                                                  # buttresses that swell from above a head's height
-            block(M, .78 + .05 * i, .64, .9 + .10 * i, 0, 2.15 + i * .63, 2.72 + .125 * i, ASH * r.uniform(.62, .8), CUT, seg=9, cham=.10, wob=.01)
+            block(M, .84 + .06 * i, .64, .9 + .10 * i, 0, 2.15 + i * .63, 2.72 + .125 * i, ASH * r.uniform(.62, .8), CUT, seg=9, cham=.10, wob=.01)
         for i in range(4):
-            block(M, .86 - .03 * i, .98, .86, 0, 6.56 + i * .98, 3.62 - .02 * i, ASH * r.uniform(.6, .85), CUT, seg=9, cham=.14, wob=.012)
-        block(M, 1.16, .40, 1.2, 0, 10.4, 3.5, ASH * .8, CUT, seg=9, cham=.1)
-        lozenge(M, 0, 8.5, 4.05, .22, .34, .07, ASH * .9)
-        M.pop()
-    for k in range(8):                                                      # round arches between the horns
-        M.push(yaw=k * TAU / 8)
-        for i in range(5):
-            a, b = np.pi * i / 5, np.pi * (i + 1) / 5
-            p = lambda t, q, z: [-np.cos(t) * q, 9.35 + np.sin(t) * q * 1.05, z]
-            c = ASH * r.uniform(.55, .78)
-            M.quad(p(b, .98, 3.92), p(b, 1.42, 3.92), p(a, 1.42, 3.92), p(a, .98, 3.92), CUT, tint=c)
-            M.quad(p(a, .98, 3.92), p(a, .98, 3.2), p(b, .98, 3.2), p(b, .98, 3.92), CUT, tint=c * .7)
+            block(M, .92 - .04 * i, .98, .90, 0, 6.56 + i * .98, 3.62 - .02 * i, ASH * r.uniform(.6, .85), CUT, seg=9, cham=.14, wob=.012)
+        block(M, 1.30, .40, 1.24, 0, 10.4, 3.5, ASH * .8, CUT, seg=9, cham=.1)
+        lozenge(M, 0, 8.5, 4.09, .24, .36, .07, ASH * .9)
         M.pop()
     prof = [(10.75, 4.15), (11.3, 4.15), (11.9, 3.85), (12.8, 3.35), (13.7, 2.85), (14.6, 2.42), (15.4, 2.12)]
     for (y0, R0), (y1, R1) in zip(prof, prof[1:]):

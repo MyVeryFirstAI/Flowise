@@ -12,7 +12,7 @@ export const HALLS = [
   { name: 'kaue', line: [[194, 209], [190, 226], [178, 244], [165, 262], [150, 278], [136, 292], [126, 301]], r: 19, L: 10.5, spring: 6.9, top: 14.5 },
   { name: 'kammer', line: [[112, 317]], r: 18, L: 12, spring: 5.9, top: 11 },
   { name: 'halle', line: [[160, 453], [152, 474], [150, 490]], r: 33, L: 22, spring: 9.8, top: 28 },
-  { name: 'halle2', line: [[164, 508], [168, 517]], r: 14, L: 12, spring: 9.8, top: 17 },
+  { name: 'halle2', line: [[164, 508], [168, 525]], r: 14, L: 12, spring: 9.8, top: 17 },
 ];
 /** Cross walls with a gate in them: the vault comes down to them. */
 export const GATES = [[[174, 206], [216, 206], 9.6], [[144, 443.5], [178, 452.5], 8.5]];
@@ -23,6 +23,8 @@ export function hallAt(x, z) {
   let k = 0, h = null; for (const e of HALLS) { const q = smooth(e.r + 2.5, e.r - 1.5, toLine(x, z, e.line)); if (q > k) { k = q; h = e; } }
   return { k, h };
 }
+/** Nobody looks over a gate: the camera stays under its lintel. */
+export const underGate = (x, z) => (GATES.some(([a, b]) => toLine(x, z, [a, b]) < 8) ? 5.3 : 99);
 /** Height of the vault over the floor, s metres from the edge (negative inside); where two halls meet they pass into each other. */
 export function vaultOver(x, z, s, raw) {
   let sum = 0, y = 0, most = 0;

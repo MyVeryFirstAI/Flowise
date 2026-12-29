@@ -54,7 +54,7 @@ export function createThings4(ctx) {
   const KIND = { sperrtor: ['log', 1, 1.72, 0.055], lagertor: ['camp', 1.35, 1.68, 0.14], zolltor: ['toll', 0.80, 1.62, 0.03] };       // model, quickness, how far, how it sways back
   for (const o of byId('gate')) {
     const [kind, quick, wide, back] = KIND[o.id] ?? KIND.sperrtor, base = at(o.x, o.y, o.z, o.yaw), leaf = part(`leaf_${kind}`); stand(`gate_${kind}`, base); soil(o.x, o.z, 5.5, 0.9); kit.block(o.x, o.z, 9, 2.4, o.yaw);
-    const m = kit.mover([{ part: leaf, id: 0 }, { part: mirrored(leaf), id: 1 }], `gate:${o.id}`, o, 130, base), set = (a, b, up) => m.pose((id) => (id ? at(2.3, 0.02 + up, 0, -b) : at(-2.3, 0.02 + up, 0, a)));
+    const m = kit.mover([{ part: leaf, id: 0 }, { part: mirrored(leaf), id: 1 }], `gate:${o.id}`, o, 112, base), set = (a, b, up) => m.pose((id) => (id ? at(2.3, 0.02 + up, 0, -b) : at(-2.3, 0.02 + up, 0, a)));
     const swing = (t) => wide * (0.018 * smooth(0, 0.10, t) + 0.982 * smooth(0.22, 1.85, t) ** 1.25) - (t > 1.75 && t < 90 ? back * Math.exp(-(t - 1.75) * 3.2) * Math.abs(Math.sin((t - 1.75) * 5.2)) : 0);
     kit.follow(o, 'open', 5, (t, on) => { const q = t * quick; if (on) set(swing(q), swing(q - 0.13), t < 9 ? 0.006 * Math.sin(t * 40) * Math.exp(-t * 3) : 0); else { const a = wide * (1 - smooth(0, 1.7, q)); set(a, a, 0); } });
   }

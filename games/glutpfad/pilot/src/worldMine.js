@@ -8,7 +8,7 @@ import * as THREE from '../../src/three.js';
 import { G } from '../../src/core/ctx.js';
 import { propsOf } from './rewind.js';
 import { CHUNK, planCave } from './worldCave.js';
-import { hallAt, vaultOver } from './worldHalls.js';
+import { hallAt, underGate, vaultOver } from './worldHalls.js';
 import { clamp01, item, makeRandom, noise, smooth } from './worldScatter.js';
 import { planBoulders } from './worldRock.js';
 import { HASH, NO_ENV, patch, pick, SHINE, U } from './worldMaterials.js';
@@ -24,7 +24,7 @@ export const MIST = [400, 500], SETTLES = [0.02, 0.02, 0.021], SHINING = 0.5;
 
 const M = (o) => ({ sky: [1, 0, 0], stars: 0, ash: 0, mist: 0.1, ...o });
 export const MOODS2 = {
-  mund: M({ ambientSky: 0xa2afc4, ambientGround: 0x4c5058, ambientIntensity: 1.15, fogColor: 0x2a3038, fogDensity: 0.014, exposure: 1.55 }),
+  mund: M({ ambientSky: 0xa2afc4, ambientGround: 0x5a606a, ambientIntensity: 1.35, fogColor: 0x2a3038, fogDensity: 0.014, exposure: 1.55 }),
   stollen: M({ ambientIntensity: 1.20, fogColor: 0x121316, fogDensity: 0.020 }),
   weiche: M({ ambientIntensity: 1.25, ambientSky: 0x8e8f98, ambientGround: 0x6a5440, fogColor: 0x1b1613, fogDensity: 0.016 }),
   schmelze: M({ ambientIntensity: 2.3, exposure: 2.05, ambientSky: 0x7f8fa6, ambientGround: 0x34383f, fogColor: 0x171c23, fogDensity: 0.015 }),
@@ -32,11 +32,11 @@ export const MOODS2 = {
   kaue: M({ ambientIntensity: 0.95, ambientSky: 0x7c88a0, ambientGround: 0x302e33, fogColor: 0x15151a, fogDensity: 0.015 }),
   flucht: M({ ambientIntensity: 0.72, ambientSky: 0x6c7a9a, ambientGround: 0x3a3a42, fogColor: 0x07080c, fogDensity: 0.030, exposure: 1.66, saturation: 0.82, vignette: 0.52 }),
   kammer: M({ ambientIntensity: 0.95, ambientSky: 0x8c8a96, ambientGround: 0x4a382a, fogColor: 0x1f1712, fogDensity: 0.015 }),
-  licht: M({ ambientIntensity: 1.45, ambientSky: 0xa89a90, ambientGround: 0x6a5038, fogColor: 0x2c2018, fogDensity: 0.013 }),          // all lamps of the shift burn again
+  licht: M({ ambientIntensity: 1.40, ambientSky: 0xb49a82, ambientGround: 0x7e5c40, fogColor: 0x2c2018, fogDensity: 0.013 }),          // all lamps of the shift burn again
   schacht: M({ ambientIntensity: 1.4, ambientSky: 0x9fb2cc, ambientGround: 0x5c626c, fogColor: 0x28313d, fogDensity: 0.013, exposure: 1.56 }),
   glutgang: M({ ambientIntensity: 1.5, ambientSky: 0x92807a, ambientGround: 0x7a4c30, fogColor: 0x1f110b, fogDensity: 0.018 }),
-  halle: M({ ambientIntensity: 1.55, ambientSky: 0x7f86a0, ambientGround: 0x4a2a1e, fogColor: 0x26140e, fogDensity: 0.0115, exposure: 1.60, bloom: 0.70 }),
-  esse: M({ ambientIntensity: 2.3, ambientSky: 0xc8a688, ambientGround: 0x9a6038, fogColor: 0x54301a, fogDensity: 0.0085, exposure: 1.52, saturation: 1.04, bloom: 0.75, vignette: 0.30 }),
+  halle: M({ ambientIntensity: 1.70, ambientSky: 0x7f86a0, ambientGround: 0x4a2a1e, fogColor: 0x26140e, fogDensity: 0.0110, exposure: 1.74, bloom: 0.70 }),
+  esse: M({ ambientIntensity: 2.45, ambientSky: 0xc8a688, ambientGround: 0x9a6038, fogColor: 0x54301a, fogDensity: 0.0085, exposure: 1.52, saturation: 1.04, bloom: 0.75, vignette: 0.30 }),
   nord: M({ ambientIntensity: 1.02, ambientSky: 0xa2b2c8, ambientGround: 0x5e6066, fogColor: 0x2c343e, fogDensity: 0.015 }),
   grotte: M({ ambientIntensity: 0.80, ambientSky: 0x8a90c4, ambientGround: 0x4c5474, fogColor: 0x141828, fogDensity: 0.015, saturation: 1.05 }),
   nische: M({ ambientIntensity: 0.90, ambientSky: 0x8692b8, ambientGround: 0x505468, fogColor: 0x141722, fogDensity: 0.018 }),
@@ -62,7 +62,7 @@ export function wayOf(level) {
 /** Rooms [x, z, radius, height], ways into the open [x, z, x, z, half width] and the shaft. */
 export const PLAN = {
   tunnel: 5.35, rooms: [[126, 110, 17, 12.5], [150, 378, 19, 14], [62, 146, 11, 8.5], [208, 418, 9, 6.0]],
-  mouths: [[150, 30, 150, 4, 0.7], [164, 560, 164, 592, 0.9]], shaft: { x: 153, z: 374, r: 4.6, top: 38 }, hall: (x, z) => hallAt(x, z).k, vault: vaultOver,
+  mouths: [[150, 30, 150, 4, 0.7], [164, 560, 164, 592, 0.9]], shaft: { x: 153, z: 374, r: 4.6, top: 38 }, hall: (x, z) => hallAt(x, z).k, vault: vaultOver, low: underGate,
 };
 /** Daylight: cards that hang where the rock ends, and the light they throw into the mine. */
 const DAY = [
@@ -102,13 +102,13 @@ const ROCK = /* glsl */`
   vec3 gN = normalize(vWN), aN = abs(gN), dX = dFdx(vW), dY = dFdy(vW), flatN = normalize(cross(dX, dY)); if (dot(flatN, gN) < 0.0) flatN = -flatN;
   vec4 soft = texture2D(tMask, vec2(vW.x + vW.z * 0.8, vW.y * 1.3 - vW.z * 0.3) * 0.047), mids = texture2D(tMask, vec2(vW.x - vW.z, vW.y * 1.2 + vW.x * 0.2) * 0.21);
   vec3 bw = pow(aN + 0.0001, vec3(5.0)); bw /= bw.x + bw.y + bw.z;
-  float hall = clamp(vK.w, 0.0, 1.0), pit = smoothstep(25.0, 17.0, distance(vW.xz, vec2(150.0, 377.0))) * (1.0 - hall), glass = max(smoothstep(19.0, 13.0, distance(vW.xz, vec2(62.0, 146.0))), smoothstep(16.0, 11.0, distance(vW.xz, vec2(208.0, 418.0))));
+  float hall = smoothstep(0.0, 0.7, vK.w), pit = smoothstep(25.0, 17.0, distance(vW.xz, vec2(150.0, 377.0))) * (1.0 - hall), glass = max(smoothstep(24.0, 17.0, distance(vW.xz, vec2(62.0, 146.0))), smoothstep(20.0, 14.0, distance(vW.xz, vec2(208.0, 418.0))));
   vec3 stone = vec3(0.0), nq = vec3(0.0); float S = 1.0 / mix(mix(3.1, 5.6, step(0.5, hall)), 7.3, step(0.5, max(pit, glass)));
   if (bw.x > 0.12) { vec3 q = vec3(vW.zy * S, 4.0); stone += textureGrad(tGround, q, dX.zy * S, dY.zy * S).rgb * bw.x; vec2 t = textureGrad(tGroundN, q, dX.zy * S, dY.zy * S).xy * 2.0 - 1.0; nq += vec3(0.0, t.y, t.x) * bw.x; }
   if (bw.y > 0.12) { vec3 q = vec3(vW.xz * S, 4.0); stone += textureGrad(tGround, q, dX.xz * S, dY.xz * S).rgb * bw.y; vec2 t = textureGrad(tGroundN, q, dX.xz * S, dY.xz * S).xy * 2.0 - 1.0; nq += vec3(t.x, 0.0, t.y) * bw.y; }
   if (bw.z > 0.12) { vec3 q = vec3(vW.xy * S, 4.0); stone += textureGrad(tGround, q, dX.xy * S, dY.xy * S).rgb * bw.z; vec2 t = textureGrad(tGroundN, q, dX.xy * S, dY.xy * S).xy * 2.0 - 1.0; nq += vec3(t.x, t.y, 0.0) * bw.z; }
   vec2 wall = vec2(aN.x > aN.z ? vW.z : vW.x, aN.y > 0.72 ? (aN.x > aN.z ? vW.x : vW.z) : vW.y);
-  { vec3 plain = textureLod(tGround, vec3(vW.xz * 0.04, 4.0), 6.0).rgb; float grain = dot(texture(tGround, vec3(wall / 1.7, 2.0)).rgb, vec3(1.1)); stone = mix(stone, plain * (0.55 + 2.0 * grain), 0.62 * max(hall, 0.6 * glass)); nq *= 1.0 - 0.45 * hall; }      // what was dressed has lost its cracks
+  { vec3 plain = textureLod(tGround, vec3(vW.xz * 0.04, 4.0), 6.0).rgb; float grain = dot(texture(tGround, vec3(wall / 1.7, 2.0)).rgb, vec3(1.1)); stone = mix(stone, plain * (0.55 + 2.0 * grain), 0.62 * max(max(hall, 0.6 * glass), 0.30)); nq *= 1.0 - 0.45 * hall; }      // what was dressed has lost its cracks
   float grey = dot(stone, vec3(0.333)), dist = length(vViewPosition), close = smoothstep(16.0, 5.0, dist);
   // strokes of the pick, in bundles that lean this way and that
   vec2 lot = floor(wall / vec2(0.9, 0.7) + mids.a * 1.5); float lean = (ign(lot * 17.0) - 0.5) * 1.5, sw = sin(lean), cw = cos(lean), line = dot(wall, vec2(cw, sw)) * 34.0 + mids.g * 5.0, stroke = sin(line) * smoothstep(0.35, 0.65, ign(lot * 7.0 + 3.0)) * max(hall, 1.0 - smoothstep(0.6, 0.85, aN.y)) * mix(close, smoothstep(30.0, 9.0, dist), hall);
@@ -164,7 +164,7 @@ const FLOOR = /* glsl */`
   vec3 bent = normalize(gN + vec3(nq.x, 0.0, nq.y) * 1.15 + tip * (1.0 - pool));
   if (P.y > 455.0) for (int i = 0; i < 5; i++) {                    // channels of embers under iron gratings
     vec4 C = uChan[i]; vec2 along = C.zw - C.xy; float len = length(along); along /= len; float t = dot(P - C.xy, along), a = abs(dot(P - C.xy, vec2(-along.y, along.x))); if (t < 0.0 || t > len || a > 0.75) continue;
-    float w = 0.8 * fwidth(t) + 0.004, soft2 = min(1.0, 0.035 / w), bars = max(smoothstep(0.030 + w, 0.030, abs(fract(t / 0.21) - 0.5) * 0.21) * soft2 + 0.28 * (1.0 - soft2), smoothstep(0.03 + w, 0.03, abs(a - 0.15))), kerb = smoothstep(0.34, 0.36, a) * smoothstep(0.62, 0.60, a), in2 = smoothstep(0.36, 0.34, a);
+    float w = 0.8 * fwidth(t) + 0.004, soft2 = min(1.0, 0.035 / w), wa = 0.8 * fwidth(a) + 0.004, bars = max(smoothstep(0.022 + wa, 0.022, abs(a - 0.13)) * min(1.0, 0.05 / wa), smoothstep(0.035 + w, 0.035, abs(fract(t / 0.95) - 0.5) * 0.95) * soft2), kerb = smoothstep(0.34, 0.36, a) * smoothstep(0.62, 0.60, a), in2 = smoothstep(0.36, 0.34, a);
     vec4 q = texture2D(tMask, vec2(t * 0.55 - uTime * 0.012, a * 0.9 + float(i) * 0.37)); float live = smoothstep(0.30, 0.75, q.r * 0.7 + q.a * 0.5) * (0.8 + 0.2 * sin(uTime * 1.1 + t * 1.7));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.020), in2); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.088, 0.095) * (0.7 + 0.6 * fine.g), kerb); gWet *= 1.0 - in2;
     gEmber += (vec3(1.0, 0.20, 0.022) * (0.22 + 1.9 * live * live) * in2 * (1.0 - bars) + vec3(1.0, 0.22, 0.03) * 0.10 * smoothstep(0.75, 0.35, a) * (diffuseColor.rgb * 9.0)) * uEmber.w;
@@ -197,10 +197,10 @@ function marksOf(level) {
   return (x, z) => { let d = 9; for (const [a, b] of rails) d = Math.min(d, toLine(x, z, a, b)[0]); return [smooth(1.9, 0.9, d), hallAt(x, z).k]; };
 }
 /** The embers in the hall of the forge: middle and radius of the ring of troughs, how strong; the channels under the gratings (from, to). */
-export const EMBER = { value: new THREE.Vector4(150, 486, 30.5, 1) }, CHANNELS = { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, -99, 0, -98)) };
+export const EMBER = { value: new THREE.Vector4(150, 486, 30.5, 1.5) }, CHANNELS = { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, -99, 0, -98)) };
 export const EMBER_LIGHT = /* glsl */`
 uniform vec4 uEmber;
-vec3 emberLight(vec3 w) { float d = distance(w.xz, uEmber.xy), a = atan(w.x - uEmber.x, w.z - uEmber.y); return vec3(1.0, 0.25, 0.045) * uEmber.w * exp(-max(uEmber.z - d, 0.0) / 6.0 - max(w.y, 0.0) / 2.7) * smoothstep(uEmber.z + 9.0, uEmber.z + 4.0, d) * (0.62 + 0.38 * sin(a * 18.0 + 0.8)); }
+vec3 emberLight(vec3 w) { float d = distance(w.xz, uEmber.xy), a = atan(w.x - uEmber.x, w.z - uEmber.y); return vec3(1.0, 0.25, 0.045) * uEmber.w * exp(-max(uEmber.z - d, 0.0) / 6.0 - max(w.y, 0.0) / 2.7) * smoothstep(uEmber.z + 9.0, uEmber.z + 4.0, d) * (0.62 + 0.38 * sin(a * 18.0 + 0.8)) * smoothstep(-0.2, 1.2, w.z - 448.0 - (w.x - 161.0) * 0.265); }
 `;
 
 /** Ground and rock of the whole mine. world.js hangs the meshes in. */
@@ -285,9 +285,9 @@ export function createForest(c) {
   flakes.name = 'real:snow'; flakes.frustumCulled = false; flakes.renderOrder = 1200; group.add(flakes);
   const beam = new THREE.Mesh(own(new THREE.CylinderGeometry(shaft.r * 0.86, shaft.r * 1.1, 24, 24, 1, true).translate(shaft.x, ground + 12, shaft.z)), own(new THREE.ShaderMaterial({ ...ADD, side: THREE.DoubleSide, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { ...pick('tMask', 'uTime', 'uEye'), uTone: { value: new THREE.Color(0.10, 0.13, 0.175) } } })));
   beam.name = 'real:beam'; beam.renderOrder = 1190; group.add(beam);
-  // two more holes in the mountain, narrow ones: over the smelting hall and over the hall of the forge
+  // two more holes in the mountain, narrow ones: over the smelting hall and over the lamp room
   const ray = (x, z, r0, r1, high, tone, lean = 0) => { const y = cave.floorAt(x, z), g = own(new THREE.CylinderGeometry(r0, r1, high, 18, 1, true).translate(0, high / 2, 0)); g.applyMatrix4(new THREE.Matrix4().makeShear(0, 0, lean, 0, 0, 0)); g.translate(x, y, z); const m = new THREE.Mesh(g, own(new THREE.ShaderMaterial({ ...ADD, side: THREE.DoubleSide, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { ...pick('tMask', 'uTime', 'uEye'), uTone: { value: new THREE.Color(...tone) } } }))); m.name = 'real:beam'; m.renderOrder = 1190; group.add(m); return { o: m, x, z, r: 3 }; };
-  const rays = [ray(203, 172, 0.9, 1.8, 21, [0.075, 0.10, 0.135], 0.10), ray(157, 474, 0.7, 1.5, 22, [0.060, 0.080, 0.110], -0.12), ray(170, 251, 0.45, 1.0, 13, [0.045, 0.060, 0.085], 0.10)];
+  const rays = [ray(203, 172, 0.9, 1.8, 21, [0.075, 0.10, 0.135], 0.10), ray(170, 251, 0.45, 1.0, 13, [0.045, 0.060, 0.085], 0.10)];
   // haze that takes the light of the fires: soft cards that turn to the eye, one draw
   const fumes = (c.works ?? []).flatMap((w) => w.haze ?? []), FUMES = 36, fg = own(new THREE.InstancedBufferGeometry()); fg.setAttribute('position', quad.attributes.position); fg.setIndex([0, 1, 2, 0, 2, 3]);
   const fAt = new THREE.InstancedBufferAttribute(new Float32Array(FUMES * 4), 4), fTone = new THREE.InstancedBufferAttribute(new Float32Array(FUMES * 4), 4); fg.setAttribute('aAt', fAt); fg.setAttribute('aTone', fTone); fg.instanceCount = 0;
@@ -298,7 +298,7 @@ export function createForest(c) {
   // ── what shines: { x, y, z, r: how far, k: how strong, c: colour, on(): 0…1 }
   const glows = [
     ...DAY.flatMap((d) => d.glow.map(([x, z, y, k, r]) => ({ x, y: cave.floorAt(x, z) + y, z, r, k, c: COLD }))),
-    { x: shaft.x, y: ground + 13, z: shaft.z, r: 30, k: 9, c: COLD }, { x: shaft.x, y: ground + 3.5, z: shaft.z, r: 17, k: 0.9, c: COLD }, { x: 205, y: 5, z: 172, r: 15, k: 2.6, c: COLD }, { x: 154.5, y: 5, z: 474, r: 13, k: 1.7, c: COLD }, { x: 171, y: 4.5, z: 251, r: 9, k: 1.3, c: COLD },
+    { x: shaft.x, y: ground + 13, z: shaft.z, r: 30, k: 9, c: COLD }, { x: shaft.x, y: ground + 3.5, z: shaft.z, r: 17, k: 0.9, c: COLD }, { x: 205, y: 5, z: 172, r: 15, k: 2.6, c: COLD }, { x: 171, y: 4.5, z: 251, r: 9, k: 1.3, c: COLD },
     ...(c.works ?? []).flatMap((w) => w.glows ?? []),
   ].map((g) => ({ ...g, now: 0 }));
   const known = new Set();

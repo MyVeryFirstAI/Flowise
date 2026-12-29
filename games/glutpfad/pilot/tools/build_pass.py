@@ -408,14 +408,14 @@ def build_upper():
     if WHO == 'borgrim':                         # heavy old linen: it lies on the shoulders and hangs, nothing stands up
         for s, sd in SIDES:
             t, ax = arm_param(sim, s)
-            k = smoothstep(-.10, .16, t) * (1 - .35 * smoothstep(.45, .75, t)) * (np.sign(sim[:, 0]) == sd) * (t > -.5)
-            sim = ax * (.17 * k)[:, None] + sim * (1 - .17 * k)[:, None]
+            k = smoothstep(-.10, .16, t) * (1 - .25 * smoothstep(.45, .75, t)) * (np.sign(sim[:, 0]) == sd) * (t > -.5)
+            sim = ax * (.25 * k)[:, None] + sim * (1 - .25 * k)[:, None]
     fv, ff = subdivide(sim, hf, 1)
     fn = vertex_normals(fv, ff)
     lo_ = lambda r_, a, b: r_.uniform(a, b)
 
     def spec(r_, L1, L2, R0, sd):
-        out, k = [], 1.9 if WHO == 'borgrim' else 1.0
+        out, k = [], 2.5 if WHO == 'borgrim' else 1.0
         for i in range(9):                       # crook of the elbow
             out.append((r_.normal(0, .025), L1 + r_.normal(0, .04), r_.normal(0, .35), lo_(r_, .09, .16), lo_(r_, .008, .013), k * lo_(r_, .005, .008), r_.normal(0, .5)))
         for i in range(12):                      # fullness gathered at the shoulder seam and above the cuff
@@ -1656,7 +1656,7 @@ in_face = lambda P_: ((np.abs(P_[..., 0]) < .062 * HS) & (P_[..., 1] < EY + .044
 def layer(radius, length, lift, width, lanes, depth, start=.003, share=None, flow=None, **kw):
     """One layer of locks. length = (from, to) or a function of the roots."""
     i = np.nonzero(keep_for(cand) & (hh_ > start) & (r_.random(len(cand)) < (1 if share is None else share(cand))))[0]
-    i = i[poisson(cand[i], radius * HS * (1.27 if LEAN else 1.18 if WHO == 'borgrim' and not ULTRA else 1))]
+    i = i[poisson(cand[i], radius * HS * (1.42 if WHO == 'arnt' else 1.27 if LEAN else 1.18 if WHO == 'borgrim' and not ULTRA else 1))]
     n = len(i)
     width *= 1.16 if LEAN else 1
     L = (length(cand[i]) if callable(length) else r_.uniform(*length, n) * HS)
@@ -1758,7 +1758,7 @@ if WEAR('beard'):                                # a full moustache in rows that
         if LEAN and ly_ == 1.0:
             continue
         first = ly_ < .4
-        i_ = poisson(bcand, rad * HS * ((1.24 if first else 1.42) if LEAN else sg(.85, 1.52 if WHO == 'borgrim' else 1)))
+        i_ = poisson(bcand, rad * HS * ((1.24 if first else 1.42) * (1.1 if WHO == 'arnt' else 1) if LEAN else sg(.93 if WHO == 'borgrim' else .85, 1.52 if WHO == 'borgrim' else 1)))
         wd *= (1.35 if first else 1.25) if LEAN else sg(1, 1.2)
         if LEAN:                                 # fewer but longer tufts that cover each other
             L0, L1 = L0 * (1.55 if first else 1.3), L1 * (1.45 if first else 1.25)
@@ -2348,9 +2348,9 @@ def paint_skin(size, ao=None):
         burns = hand * smoothstep(.66, .72, hb_) * smoothstep(.09, .03, dt)
         rimb = hand * np.exp(-((hb_ - .65) / .014) ** 2) * smoothstep(.09, .03, dt)
         fore = hand * smoothstep(.55, .85, tW) * (1 - smoothstep(2.1, 2.5, tW))                 # the arms: old burns, healed pale with a dark border, and scratches
-        ha_ = fbm(p.reshape(-1, 3) * 34 + 3, 2, 45).reshape(size, size)
-        burns = np.maximum(burns, fore * smoothstep(.665, .70, ha_))
-        rimb = np.maximum(rimb, fore * np.exp(-((ha_ - .655) / .010) ** 2))
+        ha_ = fbm(p.reshape(-1, 3) * 66 + 3, 2, 45).reshape(size, size)
+        burns = np.maximum(burns, fore * smoothstep(.70, .75, ha_) * .5)
+        rimb = np.maximum(rimb, fore * np.exp(-((ha_ - .695) / .014) ** 2) * .7)
         cut_ = np.abs(fbm(np.stack([p[..., 0] * 22, p[..., 1] * 60, p[..., 2] * 22], -1).reshape(-1, 3), 2, 46).reshape(size, size) - .5) + .3 * (fbm(p.reshape(-1, 3) * 16, 2, 47).reshape(size, size) < .60)
         cr = np.maximum(cr, fore * np.exp(-(cut_ / .006) ** 2) * .8)
         col = lerp(col, np.array([.62, .46, .40]), (fore * np.exp(-(cut_ / .008) ** 2) * .55)[..., None])
@@ -2744,7 +2744,7 @@ def paint_cloth(k, L):
         if WHO == 'borgrim':                     # sweat, coal dust and holes of sparks
             L.tint((.46, .39, .33), smoothstep(.42, .70, L.noise(7, 4, 91)) * .85)
             L.cover((.075, .062, .054), smoothstep(.54, .80, L.noise(13, 4, 92)) * .60)
-            L.cover((.05, .04, .035), smoothstep(.735, .76, L.noise(70, 2, 93)) * .8)
+            L.cover((.07, .055, .045), smoothstep(.74, .78, L.noise(190, 2, 93)) * .65)
         if k == 'shirt':
             for s, sd in SIDES:
                 t, ax = arm_param(L.p.astype(float), s)

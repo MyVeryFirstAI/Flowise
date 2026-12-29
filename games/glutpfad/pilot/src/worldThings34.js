@@ -138,7 +138,7 @@ export function createKit(ctx, more = {}) {
       update(dt, camera) {
         camAt.copy(camera.position); fog.value = G.scene?.fog?.density ?? 0;
         for (const f of steps) f(dt, camera);
-        for (const m of movers) { m.mesh.visible = !m.gone && far(m.o) < m.reach; m.casts ??= m.mesh.castShadow; m.mesh.castShadow = m.casts && far(m.o) < 60; }      // far off nobody sees the shadow, but it costs a draw
+        for (const m of movers) { m.mesh.visible = !m.gone && far(m.o) < m.reach; m.casts ??= m.mesh.castShadow; m.mesh.castShadow = m.casts && far(m.o) < 45; }      // far off nobody sees the shadow, but it costs a draw
         const t = G.state === 'playing' ? G.player?.interactTarget ?? null : null;                        // what the button would use gets a warm edge
         if (t !== chosen) { for (const m of movers) if (m.o === chosen || m.o === t) m.extra(3, m.o === t && t ? 1 : 0); chosen = t; }
       },

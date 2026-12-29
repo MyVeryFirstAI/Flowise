@@ -18,26 +18,26 @@ export const SCENES = {
     1: { from: [161.5, 2.0, 405.5], look: [152, 1, 414], to: [158, 1.6, 408.4], lookTo: [151.4, 0.9, 414.4], fov: 32, flow: 'on' },
   } },
   // The night at the pass shrine: a flame as small as a thumb between two people
-  104: { line: ['milo', 'hero'], side: 1, faces: { hero: 'milo' }, shots: {
-    0: { on: 'milo', of: 'hero', two: 'hero', share: 0.42, ang: 66, H: 1.9, fov: 32, up: 0.0, x: 0, y: 0.12, push: 0.9, focus: 'milo' },
-    1: { on: 'milo', of: 'hero', ang: 26, H: 0.66, fov: 28, up: -0.08, x: 0.1, y: 0.28, push: 0.94, mood: { milo: 'grief' } },
+  104: { faces: { hero: 'milo' }, shots: {
+    0: { on: 'milo', turn: 24, ang: 0, H: 2.5, fov: 34, up: 0.25, x: -0.1, y: 0.06, push: 0.84, focus: 'milo', lantern: 0.35 },
+    1: { on: 'milo', turn: 34, ang: 0, H: 0.72, fov: 28, up: -0.1, x: 0.1, y: 0.28, push: 0.93, mood: { milo: 'grief' }, lantern: 0.45 },
     2: { on: 'hero', of: 'milo', ang: 30, H: 0.8, fov: 28, up: -0.08, x: -0.12, y: 0.28, push: 0.95, mood: { hero: 'tender' } },
   } },
-  105: { line: ['milo', 'hero'], side: 1, faces: { hero: 'milo' }, shots: {
-    0: [{ on: 'milo', of: 'hero', ang: 34, H: 0.82, fov: 28, up: -0.08, x: 0.12, y: 0.28, push: 0.95, mood: { milo: 'grief' } }, { at: 5.8, on: 'milo', of: 'hero', ang: 18, H: 0.6, fov: 28, up: -0.06, x: 0.08, y: 0.27, push: 0.94, mood: { milo: 'grief' } }],
+  105: { faces: { hero: 'milo' }, shots: {
+    0: [{ on: 'milo', turn: -30, ang: 0, H: 0.86, fov: 28, up: -0.1, x: -0.12, y: 0.28, push: 0.95, mood: { milo: 'grief' }, lantern: 0.4 }, { at: 5.8, on: 'milo', turn: 20, ang: 0, H: 0.6, fov: 28, up: -0.06, x: 0.08, y: 0.27, push: 0.93, mood: { milo: 'grief' }, lantern: 0.5 }],
     1: { on: 'hero', of: 'milo', ang: 24, H: 0.72, fov: 28, up: -0.06, x: -0.1, y: 0.28, push: 0.93, mood: { hero: 'tender' } },
   } },
-  106: { line: ['milo', 'hero'], side: 1, faces: { hero: 'milo' }, shots: {
+  106: { faces: { hero: 'milo' }, shots: {
     0: { on: 'hero', of: 'milo', ang: 24, H: 0.72, fov: 28, up: -0.06, x: -0.1, y: 0.28, push: 0.98 },
-    1: { on: 'milo', of: 'hero', two: 'hero', share: 0.45, ang: 72, H: 1.8, fov: 32, up: 0.0, x: 0, y: 0.12, push: 0.95, focus: 'hero' },
-    2: { on: 'milo', of: 'hero', ang: 24, H: 0.62, fov: 28, up: -0.06, x: 0.1, y: 0.28, push: 0.95, mood: { milo: 'tender' } },
-    3: { on: 'milo', of: 'hero', two: 'hero', share: 0.5, ang: 74, H: 2.1, fov: 34, up: 0.1, x: 0, y: 0.1, push: 1.08, focus: 'milo' },
+    1: { on: 'milo', of: 'hero', two: 'hero', share: 0.45, ang: 72, H: 1.8, fov: 32, up: 0.0, x: 0, y: 0.12, push: 0.95, focus: 'hero', lantern: 0.4 },
+    2: { on: 'milo', turn: 26, ang: 0, H: 0.62, fov: 28, up: -0.06, x: 0.1, y: 0.28, push: 0.95, mood: { milo: 'tender' }, lantern: 0.5 },
+    3: { on: 'milo', turn: 30, ang: 0, H: 2.4, fov: 34, up: 0.2, x: -0.08, y: 0.06, push: 1.1, focus: 'milo', lantern: 0.4 },
   } },
   // Morning: the mountain in the north
   121: { shots: { 0: { from: [232, 4.6, 598], look: [214, 3, 640], to: [226, 6.4, 612], lookTo: [196, 9, 680], fov: 44, flow: 'on' } } },
   // They come out of the dusk
   fahle: { faces: { hero: [246, 304], milo: [246, 304] }, shots: {
-    0: { from: [239.6, 0.7, 316], look: [246.5, 1.0, 304], to: [238.8, 0.72, 318.6], lookTo: [244, 0.95, 308], fov: 32, flow: 'on' },
+    0: { from: [242.6, 0.65, 311.4], look: [246.5, 0.9, 304], to: [240.6, 0.7, 315], lookTo: [244.4, 0.9, 307.4], fov: 30, flow: 'on', air: { fogDensity: 0.012, mist: 0.8 } },
     1: { on: 'hanne', yaw: 150, ang: 0, H: 0.8, fov: 28, up: -0.08, x: 0.12, y: 0.28, push: 0.94, mood: { hanne: 'urgent' } },
   } },
 };

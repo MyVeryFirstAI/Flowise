@@ -3,7 +3,7 @@
 // the ceiling that stops the camera (terrain.ceiling) is always a hand lower than the one that is seen.
 //   const cave = planCave(level, { rooms, tunnel, mouths, shaft, hall, vault, mark })      rooms: [[x, z, r, height]…]
 //   hall(x, z) 0…1: built, not only dug: walls stand further back (behind the arcade, worldHalls.js), the roof is `vault`; mark(x, z, s) → two
-//   numbers 0…1 for the floor (ballast, slabs)
+//   numbers 0…1 for the floor (ballast, slabs); low(x, z): the camera must not climb higher here
 //   cave.shell(chunk), cave.floor(chunk) → geometry arrays · cave.look(x, z) → what can be seen from there: cave.sees(x, z, r)
 import { clamp01, noise, smooth } from './worldScatter.js';
 
@@ -18,7 +18,7 @@ function noise3(x, y, z, s) {
 export const CHUNK = 24;                                     // metres: pieces that are drawn or not
 const WALL = 2.35, SAFE = 0.30, STEP = 0.75, SEE = 4;         // where walls begin (metres beyond the edge), hand between the two ceilings, size of the net, cells of the view
 
-export function planCave(level, { rooms, tunnel = 5.8, mouths = [], shaft = null, hall = () => 0, vault = null, mark = () => [0, 0] }) {
+export function planCave(level, { rooms, tunnel = 5.8, mouths = [], shaft = null, hall = () => 0, low = () => 99, vault = null, mark = () => [0, 0] }) {
   const T = level.terrain, { nx, nz, cell, heights: H, edge: E } = T, n = nx * nz;
   // the floor goes on under the walls as it was in front of them, and out through the mouths
   const out = (x, z) => { let d = 99; for (const [ax, az, bx, bz, w] of mouths) { const ex = bx - ax, ez = bz - az, t = clamp01(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)); d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t) - w); } return d; };
@@ -48,7 +48,7 @@ export function planCave(level, { rooms, tunnel = 5.8, mouths = [], shaft = null
   };
   const K = new Float32Array(n), R = new Float32Array(n), BACK = 2.1, LOW = 14;                 // hall or not; the roof that is seen (the camera stops earlier, at LOW)
   const was = T.ceiling ? T.ceiling.slice() : null, C = T.ceiling ?? new Float32Array(n).fill(99);
-  for (let i = 0; i < n; i++) { const x = i % nx * cell, z = Math.floor(i / nx) * cell, s = Math.min(E[i], out(x, z)); if (s > 10) { C[i] = R[i] = H[i] - 4; continue; } K[i] = hall(x, z); const raw = high(x, z, s), y = vault && K[i] > 0 ? vault(x, z, s, raw) : raw; R[i] = F[i] + y; C[i] = F[i] + Math.min(y, Math.max(LOW, raw)); }
+  for (let i = 0; i < n; i++) { const x = i % nx * cell, z = Math.floor(i / nx) * cell, s = Math.min(E[i], out(x, z)); if (s > 10) { C[i] = R[i] = H[i] - 4; continue; } K[i] = hall(x, z); const raw = high(x, z, s), y = vault && K[i] > 0 ? vault(x, z, s, raw) : raw; R[i] = F[i] + y; C[i] = F[i] + Math.min(y, Math.max(LOW, raw), low(x, z)); }
   if (shaft) for (let i = 0; i < n; i++) if (Math.hypot(i % nx * cell - shaft.x, Math.floor(i / nx) * cell - shaft.z) < shaft.r) { C[i] += 3; R[i] += 3; }
   const roofAt = (x, z) => mean(R, x, z), wallAt = (x, z) => WALL + BACK * mean(K, x, z);
 

@@ -192,7 +192,7 @@ export async function createThings5(ctx) {
   for (const p of of('forge')) { const m = stand('forge', p.x, p.z, p.yaw, p.s), o = { x: p.x, z: p.z }, q = out(m, 0, 1.25, 0.5); hot('forge_hot', o, m, () => (burning() ? 1 : 0.42), 70, 0.5); glows.push({ x: q.x, y: q.y, z: q.z, r: 11, k: 2.4, c: GLUT, on: () => (burning() ? 1 : 0.42) }); soil(p.x, p.z, 3.4, 0.9); }
   for (const p of of('anvil')) { stand(`anvil${p.variant ? 1 : 0}`, p.x, p.z, p.yaw, p.s); soil(p.x, p.z, 1.8, 0.7); }
   // piers that carry the vault: foot, shaft and capital, and above it as many drums as it takes
-  const shade = (over) => 1 - 0.74 * smooth(7, 21, over), tower = (x, z, yaw, s, sy) => { stand('column', x, z, yaw, [s, sy, s], drape(x, z, 0.5)); const y0 = H(x, z), top = cave.roofAt(x, z) - y0 + 0.6; for (let y = 8.4 * sy; y < top; y += 2) cell(x, z).add(parts.drum.solid, place(x, y0 + y, z, yaw, [s, 1, s]), { tint: shade(y) }); };
+  const shade = (over) => 1.22 - 0.92 * smooth(7, 21, over), tower = (x, z, yaw, s, sy) => { stand('column', x, z, yaw, [s, sy, s], drape(x, z, 0.5)); const y0 = H(x, z), top = cave.roofAt(x, z) - y0 + 0.6; for (let y = 8.4 * sy; y < top; y += 2) cell(x, z).add(parts.drum.solid, place(x, y0 + y, z, yaw, [s, 1, s]), { tint: shade(y) }); };
   for (const p of of('pillar')) tower(p.x, p.z, p.yaw, Math.min(1.12, 0.72 * p.s + 0.12), p.s > 1.2 ? 1.12 : 1);
   for (const p of of('ruin_pillar')) stand('broken', p.x, p.z, p.yaw + (p.variant ?? 0), p.s);
   for (const p of of('wall')) {
@@ -214,7 +214,7 @@ export async function createThings5(ctx) {
   const inBay = (b, name, lx, y, lz, s = 1, opt = {}) => { const m = place(b.mid[0], H(...b.mid) + y, b.mid[1], b.yaw, s).multiply(new THREE.Matrix4().makeTranslation(lx, 0, lz)); cell(...b.mid).add(parts[name].solid, m, opt); return m; };
   bays.forEach((b, i) => {
     const sy = b.hall.spring / HIGH, sx = b.len / 5.2, [x, z] = b.mid, low = { ...drape(x, z, 0.5), tint: 0.94 }, fire = /^halle/.test(b.hall.name);
-    inBay(b, 'arch', 0, 0, 0, [sx, sy, 1], low); inBay(b, 'bay', 0, 0, -1.55, [sx * 1.06, sy, 1], { ...low, tint: 0.82 });
+    inBay(b, 'arch', 0, 0, 0, [sx, sy, 1], { ...low, tint: 1.22 }); inBay(b, 'bay', 0, 0, -1.55, [sx * 1.06, sy, 1], { ...low, tint: 1.04 });
     if (fire && forges.every((p) => Math.hypot(p.x - x, p.z - z) > 4.2)) {
       const heap = i % 4 === 2; inBay(b, heap ? 'emberheap' : 'trough', 0, 0, heap ? 0.05 : -0.72, 1, drape(x, z, 0.4)); const q = out(place(x, H(x, z), z, b.yaw), 0, 1.0, 0.5);
       glows.push({ x: q.x, y: q.y, z: q.z, r: 9.5, k: heap ? 2.4 : 1.7, c: GLUT }); haze.push({ x: q.x, y: q.y + 1.6, z: q.z, w: 9, h: 6.5, k: 0.055, c: [1, 0.30, 0.08] });
@@ -222,7 +222,7 @@ export async function createThings5(ctx) {
     if (b.hall.name === 'kaue') { const near = b.yaw, forty = Math.hypot(x - 126, z - 292) < 15 && cave.edge(x + 1, z + 1) < cave.edge(x - 1, z - 1); if (forty || i % 2) racks.push({ b, front: forty, near }); }
   });
   for (const p of piersOf(bays)) {
-    const sy = p.hall.spring / HIGH; stand('column', p.x, p.z, p.yaw, [0.94, sy, 0.94], { ...drape(p.x, p.z, 0.5), tint: 0.94 });
+    const sy = p.hall.spring / HIGH; stand('column', p.x, p.z, p.yaw, [0.94, sy, 0.94], { ...drape(p.x, p.z, 0.5), tint: 1.24 });
     for (const q of ribOf(cave, p, H)) { _n.makeRotationX(q.pitch); cell(p.x, p.z).add(parts.rib.solid, place(q.x, q.y, q.z, q.yaw).multiply(_n).multiply(new THREE.Matrix4().makeScale(p.hall.top > 20 ? 1.25 : 1, p.hall.top > 20 ? 1.2 : 1, q.long * 1.02)), { tint: shade(q.over) }); }
   }
   const hangs = (x, z, y, s = 1) => { for (let q = H(x, z) + y; q < cave.roofAt(x, z) + 1; q += 6 * s) cell(x, z).add(parts.longchain.solid, place(x, q, z, hash(x + z) * 3, s), { tint: shade(q) }); };
@@ -280,12 +280,13 @@ export async function createThings5(ctx) {
   if (esse) {
     const s = esse.scale ?? 1, m = stand('great_forge', esse.x, esse.z, esse.yaw, s); cell(esse.x, esse.z).add(parts.hood.solid, m, { tint: 0.80 });
     of('forge').slice(0, 5).forEach((p, i) => { const l = Math.hypot(p.x - esse.x, p.z - esse.z), e = 3.95 / l, f = 1.7 / l; CHANNELS.value[i].set(p.x + (esse.x - p.x) * f, p.z + (esse.z - p.z) * f, esse.x + (p.x - esse.x) * e, esse.z + (p.z - esse.z) * e); });
-    let live = burning() ? 1.9 : 1; steps.push((dt) => { live += ((burning() ? 1.9 : 1) - live) * Math.min(1, dt * 0.7); EMBER.value.w = live * (0.94 + 0.06 * U.uFlick.value); });
-    for (const [w, h, y, q] of [[34, 20, 9, 0.15], [20, 12, 13, 0.16], [44, 8, 3.5, 0.07]]) haze.push({ x: esse.x, y: esse.y + y, z: esse.z - 3, w, h, k: q, c: [1, 0.52, 0.20], on: () => (burning() ? clamp01(esse.blaze?.light ?? 1) : 0) }); soil(esse.x, esse.z, 7, 1);
-    const blaze = createGreatFire({ x: esse.x, y: esse.y + 6.9 * s, z: esse.z, scale: s * 1.42, own }); group.add(blaze.group); blazes.push(blaze); esse.blaze = blaze;
+    { const f = out(m, 0, 0.35, 2.75), low = { x: f.x, y: f.y, z: f.z, scale: 1, state: { get lit() { return burning(); } } }; kit?.hearth?.(low, 0.1, 2.3, [[0, 0, 1.5, 1.1, 0], ...RING(5, 0.55, 0.95)], { catch: 5, smoke: 0.3, embers: 1.5 }); }
+    let live = burning() ? 2.1 : 1.5; steps.push((dt) => { live += ((burning() ? 2.1 : 1.5) - live) * Math.min(1, dt * 0.7); EMBER.value.w = live * (0.94 + 0.06 * U.uFlick.value); });
+    for (const [w, h, y, q] of [[36, 22, 9, 0.055], [18, 12, 12, 0.11], [46, 8, 3.5, 0.06]]) haze.push({ x: esse.x, y: esse.y + y, z: esse.z - 3, w, h, k: q, c: [1, 0.52, 0.20], on: () => (burning() ? clamp01(esse.blaze?.light ?? 1) : 0) }); soil(esse.x, esse.z, 7, 1);
+    const blaze = createGreatFire({ x: esse.x, y: esse.y + 6.9 * s, z: esse.z, scale: s * 1.22, bend: 0.10, own }); group.add(blaze.group); blazes.push(blaze); esse.blaze = blaze;
     hot('great_forge_hot', esse, m, () => (burning() ? 1 : 0.10), 130, 0.35); let was = null; const mouth = out(m, 0, 1.4, 4.2), k = () => (burning() ? clamp01(blaze.light ?? 1) : 0);
     flames.push({ x: esse.x, y: esse.y + 9, z: esse.z, strength: 6, reach: 40, lit: () => burning() && blaze.light > 0, glow: false });
-    glows.push({ x: esse.x, y: esse.y + 10.5, z: esse.z, r: 66, k: 38, c: [1, 0.56, 0.24], on: k }, { x: esse.x + 3, y: esse.y + 4, z: esse.z - 13, r: 40, k: 9, c: [1, 0.50, 0.19], on: k }, { x: mouth.x, y: mouth.y, z: mouth.z, r: 15, k: 4, c: GLUT, on: k });
+    glows.push({ x: esse.x, y: esse.y + 10.5, z: esse.z, r: 70, k: 62, c: [1, 0.56, 0.24], on: k }, { x: esse.x + 3, y: esse.y + 4, z: esse.z - 13, r: 42, k: 14, c: [1, 0.50, 0.19], on: k }, { x: mouth.x, y: mouth.y, z: mouth.z, r: 15, k: 4, c: GLUT, on: k });
     steps.push((dt, camera) => { const on = burning(); if (on !== was) { blaze.set(on, was === null || atOnce(esse, on)); was = on; } blaze.update(dt, camera); });
     for (const e of [-1, 1]) { const q = out(m, e * 4.6, 0, -4.4); if (cave.edge(q.x, q.z) < 3) stand('bellows', q.x, q.z, esse.yaw + (e > 0 ? Math.PI - 0.6 : 0.6), 1.1); solid.push(level.addCollider?.({ x: q.x, z: q.z, r: 1.5, h: 2.6 })); }
   }
@@ -302,8 +303,10 @@ export async function createThings5(ctx) {
   for (const p of of('tent')) { stand('tent', p.x, p.z, p.yaw, p.s); soil(p.x, p.z, 3, 0.7); }
   for (const p of of('cage')) { stand('cage', p.x, p.z, p.yaw, p.s, undefined, p.variant ? 0.35 : 0); if (p.variant) for (let y = H(p.x, p.z) + 2.4; y < cave.roofAt(p.x, p.z) + 1; y += 3) cell(p.x, p.z).add(parts.chain.solid, place(p.x, y, p.z, p.yaw)); }
   const spoons = () => { for (const mesh of G.script?.things?.byId?.values?.() ?? []) if (mesh.userData.kind === 'spoon' && mesh.userData.real !== true) { mesh.userData.real = true; mesh.name = `real:${mesh.name}`; mesh.geometry = spoon; mesh.material = mat(); mesh.castShadow = mesh.receiveShadow = true; movers.push({ mesh, o: null }); } };
-  const spoonParts = new Merge().add(parts.spoon.solid, place(0, -0.145, 0.050, 0, 1.45)), spoon = own(withFx(spoonParts.build(mat(), 'spoon').geometry)); steps.push(spoons);
-  { const yaw = -0.6; stand('lamppost', 126.25 - Math.sin(yaw) * 0.085, 298.45 - Math.cos(yaw) * 0.085, yaw, 0.56); }          // the post at hook 41
+  const spoonParts = new Merge().add(parts.spoon.solid, place(0, 0.50, 0.0, 0, 1.55)), spoon = own(withFx(spoonParts.build(mat(), 'spoon').geometry)); steps.push(spoons);
+  { const yaw = -0.5, m = stand('hookpost', 126.25 - Math.sin(yaw) * 0.12, 298.45 - Math.cos(yaw) * 0.12, yaw, 1, undefined);          // hook 41: free between four lamps, until a spoon hangs there; one lamp stands over it
+    for (const i of [-2, -1, 1, 2]) { const q = out(m, i * 0.30, 1.965 - 0.37, 0.12); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: i, s: 1, on: 2, wait: 0.3 + 0.1 * i }); }
+    const q = out(m, 0, 2.085, 0); lampSpots.push({ x: q.x, y: q.y, z: q.z, yaw: 0.3, s: 1.15, on: 3, lit: () => (objects.l41?.state?.lit ? 1 : 0) }); }
 
   /** The first point from (x, z) towards a wall where nobody can walk any more. */
   const atWall = (x, z, a, s = 1.95) => { const dx = Math.sin(a), dz = Math.cos(a); for (let d = 0; d < 40; d += 0.2) if (cave.edge(x + dx * d, z + dz * d) > s) return [x + dx * d, z + dz * d, a + Math.PI]; return null; };
@@ -312,7 +315,7 @@ export async function createThings5(ctx) {
   for (const { b, front } of racks) {
     const m = inBay(b, 'lampwall', 0, 0, front ? 1.22 : -0.72, [b.len / 4.75 * (front ? 1 : 0.92), 1, 1], drape(...b.mid, 0.4));
     for (let r = 0; r < 4; r++) for (let i = 0; i < 12; i++) { const h = hash(i * 3.1 + r * 17 + b.mid[0]); if (h < 0.07 || !front && (i < 1 || i > 10)) continue; hangOn(m, -1.98 + i * 0.36, 1.30 + r * 0.65, 0.205, h, b.yaw); }
-    const q = out(m, 0, 2, 1.2); glows.push({ x: q.x, y: q.y, z: q.z, r: 9.5, k: front ? 3.6 : 2.8, c: AMBER, on: () => shift }); haze.push({ x: q.x, y: q.y + 0.6, z: q.z, w: 8, h: 5, k: 0.05, c: [1, 0.55, 0.2], on: () => shift });
+    const q = out(m, 0, 2, 1.2); glows.push({ x: q.x, y: q.y, z: q.z, r: 9.5, k: front ? 5 : 4.4, c: AMBER, on: () => shift }); haze.push({ x: q.x, y: q.y + 0.6, z: q.z, w: 8, h: 5, k: 0.05, c: [1, 0.55, 0.2], on: () => shift });
   }
   { const fx = 0.462, fz = -0.887, yaw = Math.atan2(-0.462, 0.887); let k = 0;          // rails behind hook 41, across the view of the one who hangs up the spoon
     for (const [far2, side, y] of [[1.9, -1.9, 2.80], [2.6, 2.1, 2.95], [4.3, 0.1, 3.05], [6.4, -2.2, 3.2], [6.9, 2.0, 3.1], [9.2, 0.3, 3.35], [12, -1.8, 3.5], [12.6, 2.4, 3.4]]) {
@@ -325,21 +328,21 @@ export async function createThings5(ctx) {
   { const w = atWall(112, 317, -1.9, 1.3); if (w) stand('bench', w[0], w[1], w[2]); }
   let shift = burning() ? 1 : 0, since = burning() ? 9 : 0;
   const glowing = own(solidMaterial({ instanced: true, glow: true })), crowd = (name, chain) => { const c = new Crowd(own(baseGeometry(parts[name].solid)), glowing, 900, name); group.add(c.mesh); meshes.push(c.mesh); c.chain = chain; c.mesh.castShadow = false; c.mesh.geometry.boundingSphere = new THREE.Sphere(V(), 1e5); return c; };
-  const lamps = { near: crowd('lamp'), nearOff: crowd('lamp_off'), hang: crowd('hang'), hangOff: crowd('hang_off'), far: crowd('hang_far'), farOff: crowd('hang_far_off') };
+  const lamps = { near: crowd('lamp'), nearOff: crowd('lamp_off'), hang: crowd('hang'), hangOff: crowd('hang_off'), far: crowd('hang_far'), farOff: crowd('hang_far_off'), small: crowd('lamp_far'), smallOff: crowd('lamp_far_off') };
   // the lamps of the lamp room follow the brazier that stands next to them: they wake with it and go out with it, one after the other
   { const bowls = byId('brazier').filter((o) => /^l\d+$/.test(o.id) && (o.scale ?? 1) > 0.5); for (const l of lampSpots) if (l.on === 2 && l.z > 212 && l.z < 306) { let d = 13; for (const o of bowls) { const q = Math.hypot(o.x - l.x, o.z - l.z); if (q < d) { d = q; l.bowl = o; } } l.k = 0; } }
   for (const l of lampSpots) Object.assign(l, item(l.x, l.y, l.z, l.yaw ?? 0, l.s ?? 1, 1));
   const eye = V(1e9, 0, 0); let shownLamps = -1;
   function hangLamps(dt, camera) {
     for (const l of lampSpots) if (l.bowl) l.k = clamp01(l.k + (l.bowl.state.lit ? dt : -dt * 1.6) / 1.5);
-    const on = burning(); since = on ? since + dt : 0; if (on && since < 0.05 && far(esse) > 1e5) since = 9; if (on && far(esse) > 120) since = Math.max(since, 1.9); shift = on ? clamp01((since - 1.2) / 2.5) : 0;
+    const on = burning(); since = on ? since + dt : 0; if (on && since < 0.05 && far(esse) > 1e5) since = 9; if (on && far(esse) > 120) since = Math.max(since, 2.3); shift = on ? clamp01((since - 1.2) / 2.5) : 0;
     let key = Math.round(shift * 30); for (const l of lampSpots) { if (l.on === 3) key += 100 * l.lit(); if (l.bowl && l.k > l.wait) key += 1000; }
     if (camera.position.distanceToSquared(eye) < 0.36 && key === shownLamps) return;
     eye.copy(camera.position); shownLamps = key; for (const k in lamps) lamps[k].begin();
     for (const l of lampSpots) {
       const d = Math.hypot(l.x - eye.x, l.z - eye.z); if (d > 62 || !cave.sees(l.x, l.z, 0.5)) continue;
-      const lit = l.on === 1 || l.on === 3 && l.lit() || l.on === 2 && (shift > (l.wait ?? 0) * 0.98 || l.bowl && l.k > l.wait * 0.95 + 0.02), near = d < (FEATURES[tier].rockDetail > 1 ? 15 : 9);
-      lamps[l.chain ? (near ? (lit ? 'hang' : 'hangOff') : lit ? 'far' : 'farOff') : near || d < 22 ? (lit ? 'near' : 'nearOff') : lit ? 'far' : 'farOff'].push(l, 1);
+      const lit = l.on === 1 || l.on === 3 && l.lit() || l.on === 2 && (shift > (l.wait ?? 0) * 0.98 || l.bowl && l.k > l.wait * 0.95 + 0.02), near = d < (FEATURES[tier].rockDetail > 1 ? 14 : 7.5);
+      lamps[l.chain ? (near ? (lit ? 'hang' : 'hangOff') : lit ? 'far' : 'farOff') : near ? (lit ? 'near' : 'nearOff') : lit ? 'small' : 'smallOff'].push(l, 1);
     }
     for (const k in lamps) lamps[k].end();
   }
